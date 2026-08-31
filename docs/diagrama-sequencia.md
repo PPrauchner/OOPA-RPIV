@@ -8,7 +8,7 @@ Registro de uma ocorrência (categoria, gravidade, descrição, fotos) associada
 
 <img width="2076" height="2453" alt="Registrar Ocorrência Animal" src="https://github.com/user-attachments/assets/62c1e7d6-ffc5-4869-83b5-64e5b98a5996" />
 
---------------------------------------------------------
+------------------------------------------------------
 #### UC02 — Gerenciar denúncia pública
 Registro de uma denúncia anônima pelo público, sem login, e triagem feita pelo Coordenador da ONG, que converte a denúncia em ocorrência interna ou a arquiva.
 
