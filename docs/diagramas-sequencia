@@ -1,1 +1,13 @@
+## Diagramas de Sequência
 
+### Caso de uso
+UC01 — Registrar ocorrência
+UC02 — Gerenciar denúncia
+UC03 — Conduzir adoção
+UC04 — Gerenciar resgate
+UC05 — Fila de castração
+UC06 — Atendimento veterinário
+UC07 — Identificar microchip
+UC08 — Gerenciar equipe
+UC09 — Provisionar ONG
+UC10 — Relatórios operacionais
