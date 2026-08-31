@@ -2,7 +2,7 @@
 
 > Este documento acompanha o diagrama de casos de uso elaborado através da ferramenta Astah:
 
-![Diagrama de Casos de Uso do Sistema OOPA](../assets/diagrama-de-casos-de-uso-sistemaONG.png)
+![Diagrama de Casos de Uso do Sistema OOPA](../assets/diagrama-de-casos-de-uso-sistema.png)
 
 ## Atores
 
