@@ -1,4 +1,3 @@
-<img width="2854" height="4156" alt="Gerenciar denúncia pública" src="https://github.com/user-attachments/assets/c45e1666-926c-4a65-b828-83833c8706d4" />
 ## Diagramas de Sequência
 
 ### Caso de uso
@@ -17,7 +16,7 @@ Registro de uma denúncia anônima pelo público, sem login, e triagem feita pel
 
 **Atores Secundários:** Denunciante anônimo (inicia o processo ao registrar a denúncia)
 
-<img width="2854" height="4156" alt="Gerenciar denúncia pública" src="https://github.com/user-attachments/assets/b73cb082-0376-4b84-8258-79e5996ab189" />
+<img width="2854" height="4156" alt="Gerenciar denúncia pública" src="https://github.com/user-attachments/assets/6cb9366c-cf84-4ce9-9ee6-c22a0a107fd7" />
 
 --------------------------------------------------------
 #### UC03 — Conduzir Fluxo de Adoção
