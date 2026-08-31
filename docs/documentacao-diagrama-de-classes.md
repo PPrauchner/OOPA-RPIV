@@ -1,20 +1,12 @@
-# Documentação dos Diagramas de Classes — Sistema OOPA
+# Diagramas de Classes 
 
-Este documento descreve os cinco diagramas de classes do sistema OOPA. O modelo foi separado em visões menores para facilitar a leitura, mas todas elas representam partes do mesmo domínio. Assim, classes repetidas em mais de um diagrama, como `Pessoa`, `Animal`, `Ocorrencia`, `Usuario` e `Bairro`, correspondem às mesmas entidades e não a classes duplicadas.
-
-## Convenções utilizadas
-
-- `1`: associação obrigatória com exatamente uma instância.
-- `0..1`: associação opcional com, no máximo, uma instância.
-- `0..*`: associação opcional com várias instâncias.
-- Losango preenchido: composição, indicando que a parte pertence ao ciclo de vida da classe que contém o losango.
-- Seta tracejada: dependência entre classes.
-- Associação iniciada por `/`: propriedade derivada de outros dados do modelo.
-- A indicação `[0..1]` em um atributo representa um valor opcional; `[0..*]` representa uma coleção que pode estar vazia.
+Este documento descreve os cinco diagramas de classes. O modelo foi separado em visões menores para facilitar a leitura, mas todas elas representam partes do mesmo domínio. Assim, classes repetidas em mais de um diagrama, como `Pessoa`, `Animal`, `Ocorrencia`, `Usuario` e `Bairro`, correspondem às mesmas entidades e não a classes duplicadas.
 
 ## 1. Núcleo do Sistema
 
 O núcleo concentra as entidades compartilhadas pelos demais módulos: pessoas, animais, ocorrências, tipos de ocorrência e o histórico de responsabilidade por um animal. Essa visão estabelece a identidade dos principais registros e permite reconstruir tanto a situação atual quanto o histórico de vínculos e fatos relevantes.
+
+![Diagrama de classes 01 — Núcleo do Sistema](../assets/diagrama-de-classes-nucleo-do-sistema.png)
 
 ### Entidades
 
@@ -45,11 +37,12 @@ O núcleo concentra as entidades compartilhadas pelos demais módulos: pessoas, 
 | `PorteAnimal` | `PEQUENO`, `MEDIO`, `GRANDE` |
 | `Gravidade` | `INFORMATIVA`, `BAIXA`, `MEDIA`, `ALTA` |
 
-![Diagrama de classes 01 — Núcleo do Sistema](../assets/diagrama-de-classes-nucleo-do-sistema.png)
 
 ## 2. Denúncias e Resgates
 
 Esta visão representa a entrada de informações vindas do público e o atendimento de pedidos de resgate. Ela diferencia uma denúncia pública, que passa por triagem e pode originar uma ocorrência interna, de uma solicitação de resgate, que acompanha um pedido de atendimento e pode ser relacionada a uma pessoa, um animal e uma localização.
+
+![Diagrama de classes 02 — Denúncias e Resgates](../assets/diagrama-de-classes-denuncias-e-resgates.png)
 
 ### Entidades
 
@@ -72,11 +65,12 @@ Esta visão representa a entrada de informações vindas do público e o atendim
 - Um animal pode estar relacionado a várias solicitações de resgate e ocorrências; cada solicitação ou ocorrência possui no máximo um animal.
 - Os atributos de estado de `DenunciaPublica` e `SolicitacaoResgate` permitem acompanhar a evolução da triagem e do atendimento sem perder os dados originalmente recebidos.
 
-![Diagrama de classes 02 — Denúncias e Resgates](../assets/diagrama-de-classes-denuncias-e-resgates.png)
 
 ## 3. Castrações
 
 O módulo de castrações registra pedidos feitos por pessoas, identifica o usuário responsável pelo cadastro e permite associar o pedido a um animal já existente. Quando essa associação ainda não é possível, a própria solicitação mantém uma descrição do animal informado pelo solicitante.
+
+![Diagrama de classes 03 — Castrações](../assets/diagrama-de-classes-castracoes.png)
 
 ### Entidades
 
@@ -97,11 +91,12 @@ O módulo de castrações registra pedidos feitos por pessoas, identifica o usu�
 - A data de agendamento é opcional, permitindo cadastrar inicialmente a demanda e definir a execução posteriormente.
 - A separação entre `Pessoa` e `Usuario` distingue quem pede o serviço de quem opera o sistema para registrá-lo.
 
-![Diagrama de classes 03 — Castrações](../assets/diagrama-de-classes-castracoes.png)
 
 ## 4. Usuários e Segurança
 
 Esta visão reúne as classes responsáveis por acesso ao sistema, convites, redefinição de senha, permissões, notificações e auditoria. O objetivo é representar tanto o ciclo de acesso de um usuário quanto os registros necessários para segurança e rastreabilidade.
+
+![Diagrama de classes 04 — Usuários e Segurança](../assets/diagrama-de-classes-usuarios-e-seguranca.png)
 
 ### Entidades
 
@@ -124,11 +119,12 @@ Esta visão reúne as classes responsáveis por acesso ao sistema, convites, red
 - Convites e redefinições armazenam `tokenHash`, data de expiração e data opcional de utilização, permitindo validar o uso único e evitar a persistência direta do token original.
 - A notificação mantém `lida` e `dataLeitura`, possibilitando diferenciar mensagens pendentes das já visualizadas.
 
-![Diagrama de classes 04 — Usuários e Segurança](../assets/diagrama-de-classes-usuarios-e-seguranca.png)
 
 ## 5. Configuração e Catálogos
 
 Esta visão concentra os dados institucionais da ONG e os catálogos administrativos reutilizados por outros módulos. A configuração mantém identidade, endereço e contato da organização, enquanto serviços e insumos fornecem referências padronizadas e valores para operações futuras.
+
+![Diagrama de classes 05 — Configuração e Catálogos](../assets/diagrama-de-classes-configuracao-e-catalogos.png)
 
 ### Entidades
 
@@ -148,8 +144,4 @@ Esta visão concentra os dados institucionais da ONG e os catálogos administrat
 - Os campos `ativo` de bairro, serviço e insumo permitem retirar opções de uso sem apagar os registros já referenciados historicamente.
 - Os valores padrão de serviços e insumos centralizam a precificação de referência, evitando que a mesma informação precise ser repetida em cada operação.
 
-![Diagrama de classes 05 — Configuração e Catálogos](../assets/diagrama-de-classes-configuracao-e-catalogos.png)
 
-## Visão integrada
-
-Os cinco diagramas formam um único modelo de domínio. O núcleo fornece as entidades compartilhadas; denúncias, resgates e castrações registram demandas operacionais; usuários e segurança controlam acesso e rastreabilidade; configuração e catálogos mantêm os dados institucionais e as referências administrativas. A divisão em visões reduz a quantidade de relacionamentos exibidos simultaneamente sem alterar a unidade do modelo.
