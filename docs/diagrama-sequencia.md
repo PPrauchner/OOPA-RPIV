@@ -40,7 +40,7 @@ Organização da fila de solicitações de castração por ordem de chegada, com
 
 **Ator Principal:** Coordenador da ONG ou Veterinário
 
-imagem
+<img width="2498" height="4554" alt="Gerenciar Fila de Castração" src="https://github.com/user-attachments/assets/c069baee-6474-452c-adc8-e9e03000893c" />
 
 --------------------------------------------------------
 #### UC06 — Registrar Atendimento Veterinário
@@ -61,22 +61,6 @@ imagem
 --------------------------------------------------------
 #### UC08 — Gerenciar Acesso e Equipe da ONG
 Convite de novos usuários com permissões granulares por módulo (ou templates de perfil), aceite do convite e desativação de usuários.
-
-**Ator Principal:** Coordenador da ONG
-
-imagem
-
---------------------------------------------------------
-#### UC09 — Gerenciar Acesso e Equipe da ONG
-Criação de uma nova ONG (tenant) na plataforma, com dados institucionais e o primeiro usuário administrador, garantindo isolamento de dados frente às demais organizações.
-
-**Ator Principal:** Administrador da Plataforma |
-
-imagem
-
---------------------------------------------------------
-#### UC10 — Gerar Relatórios Operacionais
-Consulta consolidada de indicadores operacionais (castrações, denúncias, atendimentos urgentes, atendimentos veterinários/financeiros, acompanhamento pós-adoção), com filtro por período e exportação em CSV.
 
 **Ator Principal:** Coordenador da ONG
 
