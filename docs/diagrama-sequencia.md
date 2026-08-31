@@ -48,7 +48,7 @@ Registro de um atendimento clínico com seleção de serviços e insumos, cálcu
 
 **Ator Principal:** Veterinário
 
-imagem
+<img width="3285" height="2954" alt="Registrar Atendimento Veterinário" src="https://github.com/user-attachments/assets/c291aedf-bdcd-4b51-83d0-3b200c16383c" />
 
 --------------------------------------------------------
 #### UC07 — Identificar Animal por Microchip
@@ -56,12 +56,4 @@ Localização de um animal a partir do número do microchip, digitado ou lido po
 
 **Ator Principal:** Voluntário de Campo
 
-imagem
-
---------------------------------------------------------
-#### UC08 — Gerenciar Acesso e Equipe da ONG
-Convite de novos usuários com permissões granulares por módulo (ou templates de perfil), aceite do convite e desativação de usuários.
-
-**Ator Principal:** Coordenador da ONG
-
-imagem
+<img width="1482" height="1856" alt="Identificar animal por microchip" src="https://github.com/user-attachments/assets/3a31b8df-ed07-4e97-9499-683fce352e8d" />
