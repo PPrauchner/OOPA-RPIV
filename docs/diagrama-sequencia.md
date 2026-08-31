@@ -32,7 +32,7 @@ Registro de uma solicitação de resgate (atropelamento, animal preso, comportam
 
 **Ator Principal:** Voluntário de Campo ou Coordenador da ONG
 
-imagem
+<img width="2690" height="3388" alt="Gerenciar Solicitação de Resgate" src="https://github.com/user-attachments/assets/fcadd998-98b5-4207-af4b-0d6321e1b35a" />
 
 --------------------------------------------------------
 #### UC05 — Gerenciar Fila de Castração
