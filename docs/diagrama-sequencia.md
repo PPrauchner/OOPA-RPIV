@@ -1,3 +1,4 @@
+<img width="2854" height="4156" alt="Gerenciar denúncia pública" src="https://github.com/user-attachments/assets/c45e1666-926c-4a65-b828-83833c8706d4" />
 ## Diagramas de Sequência
 
 ### Caso de uso
@@ -16,7 +17,7 @@ Registro de uma denúncia anônima pelo público, sem login, e triagem feita pel
 
 **Atores Secundários:** Denunciante anônimo (inicia o processo ao registrar a denúncia)
 
-<img width="2854" height="4156" alt="Gerenciar denúncia pública" src="https://github.com/user-attachments/assets/00c2b289-25de-4cec-8b69-09e1fe455d19" />
+<img width="2854" height="4156" alt="Gerenciar denúncia pública" src="https://github.com/user-attachments/assets/b73cb082-0376-4b84-8258-79e5996ab189" />
 
 --------------------------------------------------------
 #### UC03 — Conduzir Fluxo de Adoção
@@ -24,7 +25,7 @@ valiação do tutor, aviso de compatibilidade com o bairro, upload do termo assi
 
 **Ator Principal:** Coordenador da ONG
 
-<img width="2233" height="3840" alt="Conduzir fluxo de adoção" src="https://github.com/user-attachments/assets/a4838545-26fa-407b-897f-4a500ecac58e" />
+<img width="2233" height="3840" alt="Conduzir fluxo de adoção" src="https://github.com/user-attachments/assets/0bbe1f3a-83b8-4250-91db-3772a91c915b" />
 
 --------------------------------------------------------
 #### UC04 — Gerenciar Solicitação de Resgate
@@ -32,7 +33,7 @@ Registro de uma solicitação de resgate (atropelamento, animal preso, comportam
 
 **Ator Principal:** Voluntário de Campo ou Coordenador da ONG
 
-<img width="2690" height="3388" alt="Gerenciar Solicitação de Resgate" src="https://github.com/user-attachments/assets/fcadd998-98b5-4207-af4b-0d6321e1b35a" />
+<img width="2690" height="3388" alt="Gerenciar Solicitação de Resgate" src="https://github.com/user-attachments/assets/d4c24aec-a96f-4a78-9bea-b971985270b6" />
 
 --------------------------------------------------------
 #### UC05 — Gerenciar Fila de Castração
@@ -40,7 +41,7 @@ Organização da fila de solicitações de castração por ordem de chegada, com
 
 **Ator Principal:** Coordenador da ONG ou Veterinário
 
-<img width="2498" height="4554" alt="Gerenciar Fila de Castração" src="https://github.com/user-attachments/assets/c069baee-6474-452c-adc8-e9e03000893c" />
+<img width="2498" height="4554" alt="Gerenciar Fila de Castração" src="https://github.com/user-attachments/assets/4b02bc5f-6d13-4e36-95ff-f8296035fd1f" />
 
 --------------------------------------------------------
 #### UC06 — Registrar Atendimento Veterinário
@@ -48,7 +49,7 @@ Registro de um atendimento clínico com seleção de serviços e insumos, cálcu
 
 **Ator Principal:** Veterinário
 
-<img width="3285" height="2954" alt="Registrar Atendimento Veterinário" src="https://github.com/user-attachments/assets/c291aedf-bdcd-4b51-83d0-3b200c16383c" />
+<img width="3285" height="2954" alt="Registrar Atendimento Veterinário" src="https://github.com/user-attachments/assets/e25fe182-4820-4675-bd68-2d753e080df6" />
 
 --------------------------------------------------------
 #### UC07 — Identificar Animal por Microchip
