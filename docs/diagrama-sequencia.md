@@ -26,22 +26,58 @@ valiação do tutor, aviso de compatibilidade com o bairro, upload do termo assi
 
 <img width="2233" height="3840" alt="Conduzir fluxo de adoção" src="https://github.com/user-attachments/assets/a4838545-26fa-407b-897f-4a500ecac58e" />
 
-#### UC04 — Gerenciar resgate
+--------------------------------------------------------
+#### UC04 — Gerenciar Solicitação de Resgate
 Registro de uma solicitação de resgate (atropelamento, animal preso, comportamento agressivo, ferimento, filhotes abandonados) com gravidade, disparo de alerta imediato para gravidade alta e registro do desfecho do atendimento.
 
 **Ator Principal:** Voluntário de Campo ou Coordenador da ONG
 
 imagem
 
-#### UC05 — Fila de castração
+--------------------------------------------------------
+#### UC05 — Gerenciar Fila de Castração
 Organização da fila de solicitações de castração por ordem de chegada, com reordenação manual auditável, registro de conclusão e criação opcional do cadastro do animal.
 
 **Ator Principal:** Coordenador da ONG ou Veterinário
 
 imagem
 
-#### UC06 — Atendimento veterinário
-#### UC07 — Identificar microchip
-#### UC08 — Gerenciar equipe
-#### UC09 — Provisionar ONG
-UC10 — Relatórios operacionais
+--------------------------------------------------------
+#### UC06 — Registrar Atendimento Veterinário
+Registro de um atendimento clínico com seleção de serviços e insumos, cálculo automático do valor total, atualização do prontuário do animal e emissão de comprovante.
+
+**Ator Principal:** Veterinário
+
+imagem
+
+--------------------------------------------------------
+#### UC07 — Identificar Animal por Microchip
+Localização de um animal a partir do número do microchip, digitado ou lido por câmera com OCR, sempre com confirmação manual antes da busca.
+
+**Ator Principal:** Voluntário de Campo
+
+imagem
+
+--------------------------------------------------------
+#### UC08 — Gerenciar Acesso e Equipe da ONG
+Convite de novos usuários com permissões granulares por módulo (ou templates de perfil), aceite do convite e desativação de usuários.
+
+**Ator Principal:** Coordenador da ONG
+
+imagem
+
+--------------------------------------------------------
+#### UC09 — Gerenciar Acesso e Equipe da ONG
+Criação de uma nova ONG (tenant) na plataforma, com dados institucionais e o primeiro usuário administrador, garantindo isolamento de dados frente às demais organizações.
+
+**Ator Principal:** Administrador da Plataforma |
+
+imagem
+
+--------------------------------------------------------
+#### UC10 — Gerar Relatórios Operacionais
+Consulta consolidada de indicadores operacionais (castrações, denúncias, atendimentos urgentes, atendimentos veterinários/financeiros, acompanhamento pós-adoção), com filtro por período e exportação em CSV.
+
+**Ator Principal:** Coordenador da ONG
+
+imagem
