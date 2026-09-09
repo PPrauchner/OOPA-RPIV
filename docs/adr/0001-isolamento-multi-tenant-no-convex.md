@@ -89,8 +89,18 @@ esquece.
 - O isolamento vive na aplicação, não no banco. Um bug nas próprias regras do
   wrapper vaza dados, e nenhuma camada abaixo o pega.
 - Os testes de isolamento continuam **não-negociáveis**, no mesmo nível dos testes
-  de permissão: cada lane prova que a ONG A não lê, não lista e não altera nada da
-  ONG B.
+  de permissão: cada lane prova, sobre dado da ONG B, as **quatro formas** —
+  **não lista, não abre, não altera e não revela**.
+  - *Não revela* é a forma mais nova e a mais fácil de esquecer: a resposta para
+    dado de outra ONG tem de ser **indistinguível** da resposta para dado que não
+    existe. Busca por microchip que devolve "não encontrado" quando o animal está
+    em outra ONG; erro de unicidade que denuncia um CPF alheio; contagem de
+    resultado que não fecha com a lista — todos vazam sem entregar um único
+    registro.
+  - O limite dessa forma: ela protege **dado de domínio**, não a existência do
+    tenant. O slug de uma ONG é público por desenho (é o link que ela distribui),
+    então distinguir "slug inexistente" de "ONG suspensa" é decisão de produto, e
+    não vazamento.
 - Dependência nova (`convex-helpers`) no caminho crítico de segurança.
 
 ## Referências
