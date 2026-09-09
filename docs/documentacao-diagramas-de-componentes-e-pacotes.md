@@ -2,6 +2,10 @@
 
 ## 1. Diagrama de Componentes
 
+![Diagrama de Componentes do Sistema OOPA](../assets/diagrama-de-componentes.png)
+
+[Versão em PDF](../assets/diagrama-de-componentes.pdf)
+
 ### 1.1 O que este tipo de diagrama mostra
 
 Um diagrama de componentes UML mostra as peças de software que existem fisicamente em execução (interfaces web, serviços de backend, sistemas de terceiros) e as dependências de chamada entre elas. Ele não mostra classes nem lógica interna, mostra "caixas que conversam com caixas".
@@ -47,6 +51,10 @@ As setas tracejadas rotuladas `«call»` indicam que a Convex API invoca esses s
 
 
 ## 2. Diagrama de Pacotes
+
+![Diagrama de Pacotes do Sistema OOPA](../assets/diagrama-de-pacotes.png)
+
+[Versão em PDF](../assets/diagrama-de-pacotes.pdf)
 
 ### 2.1 Estereótipos de pacote 
 
