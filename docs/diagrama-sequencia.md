@@ -6,7 +6,7 @@ Registro de uma ocorrência (categoria, gravidade, descrição, fotos) associada
 
 **Ator Principal** Voluntário de Campo, Veterinário ou Coordenador da ONG — qualquer um pode executar
 
-<img width="2076" height="2453" alt="Registrar Ocorrência Animal" src="https://github.com/user-attachments/assets/62c1e7d6-ffc5-4869-83b5-64e5b98a5996" />
+![Registrar Ocorrência Animal](../assets/diagrama-de-sequencia-uc01-registrar-ocorrencia-animal.png)
 
 ------------------------------------------------------
 #### UC02 — Gerenciar denúncia pública
@@ -16,7 +16,7 @@ Registro de uma denúncia anônima pelo público, sem login, e triagem feita pel
 
 **Atores Secundários:** Denunciante anônimo (inicia o processo ao registrar a denúncia)
 
-<img width="2854" height="4156" alt="Gerenciar denúncia pública" src="https://github.com/user-attachments/assets/6cb9366c-cf84-4ce9-9ee6-c22a0a107fd7" />
+![Gerenciar denúncia pública](../assets/diagrama-de-sequencia-uc02-gerenciar-denuncia-publica.png)
 
 --------------------------------------------------------
 #### UC03 — Conduzir Fluxo de Adoção
@@ -24,7 +24,7 @@ valiação do tutor, aviso de compatibilidade com o bairro, upload do termo assi
 
 **Ator Principal:** Coordenador da ONG
 
-<img width="2233" height="3840" alt="Conduzir fluxo de adoção" src="https://github.com/user-attachments/assets/0bbe1f3a-83b8-4250-91db-3772a91c915b" />
+![Conduzir fluxo de adoção](../assets/diagrama-de-sequencia-uc03-conduzir-fluxo-de-adocao.png)
 
 --------------------------------------------------------
 #### UC04 — Gerenciar Solicitação de Resgate
@@ -32,7 +32,7 @@ Registro de uma solicitação de resgate (atropelamento, animal preso, comportam
 
 **Ator Principal:** Voluntário de Campo ou Coordenador da ONG
 
-<img width="2690" height="3388" alt="Gerenciar Solicitação de Resgate" src="https://github.com/user-attachments/assets/d4c24aec-a96f-4a78-9bea-b971985270b6" />
+![Gerenciar Solicitação de Resgate](../assets/diagrama-de-sequencia-uc04-gerenciar-solicitacao-de-resgate.png)
 
 --------------------------------------------------------
 #### UC05 — Gerenciar Fila de Castração
@@ -40,7 +40,7 @@ Organização da fila de solicitações de castração por ordem de chegada, com
 
 **Ator Principal:** Coordenador da ONG ou Veterinário
 
-<img width="2498" height="4554" alt="Gerenciar Fila de Castração" src="https://github.com/user-attachments/assets/4b02bc5f-6d13-4e36-95ff-f8296035fd1f" />
+![Gerenciar Fila de Castração](../assets/diagrama-de-sequencia-uc05-gerenciar-fila-de-castracao.png)
 
 --------------------------------------------------------
 #### UC06 — Registrar Atendimento Veterinário
@@ -48,7 +48,7 @@ Registro de um atendimento clínico com seleção de serviços e insumos, cálcu
 
 **Ator Principal:** Veterinário
 
-<img width="3285" height="2954" alt="Registrar Atendimento Veterinário" src="https://github.com/user-attachments/assets/e25fe182-4820-4675-bd68-2d753e080df6" />
+![Registrar Atendimento Veterinário](../assets/diagrama-de-sequencia-uc06-registrar-atendimento-veterinario.png)
 
 --------------------------------------------------------
 #### UC07 — Identificar Animal por Microchip
@@ -56,4 +56,4 @@ Localização de um animal a partir do número do microchip, digitado ou lido po
 
 **Ator Principal:** Voluntário de Campo
 
-<img width="1482" height="1856" alt="Identificar animal por microchip" src="https://github.com/user-attachments/assets/3a31b8df-ed07-4e97-9499-683fce352e8d" />
+![Identificar animal por microchip](../assets/diagrama-de-sequencia-uc07-identificar-animal-por-microchip.png)
