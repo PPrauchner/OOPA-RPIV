@@ -95,7 +95,7 @@ esquece.
 
 ## Referências
 
-- `Arquitetura-OOPA-MultiTenant.md`, seções 2.2.1–2.2.4 e 2.3.4 — comparação
+- [`docs/arquitetura-multi-tenant.md`](../arquitetura-multi-tenant.md), seções 2.2.1–2.2.4 e 2.3.4 — comparação
   completa entre Convex e Postgres/Supabase.
 - Convex Stack — *Authorization Best Practices* (stack.convex.dev/authorization),
   padrão de customFunctions por time/organização.
