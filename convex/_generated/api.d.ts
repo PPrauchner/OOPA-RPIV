@@ -1,0 +1,153 @@
+/* eslint-disable */
+/**
+ * Generated `api` utility.
+ *
+ * THIS CODE IS AUTOMATICALLY GENERATED.
+ *
+ * To regenerate, run `npx convex dev`.
+ * @module
+ */
+
+import type * as adoptionFollowups from "../adoptionFollowups.js";
+import type * as adoptions from "../adoptions.js";
+import type * as appointments from "../appointments.js";
+import type * as audit from "../audit.js";
+import type * as auth from "../auth.js";
+import type * as bairros from "../bairros.js";
+import type * as bootstrap from "../bootstrap.js";
+import type * as calendar from "../calendar.js";
+import type * as castration from "../castration.js";
+import type * as crons from "../crons.js";
+import type * as dogPhotos from "../dogPhotos.js";
+import type * as dogs from "../dogs.js";
+import type * as domainValidators from "../domainValidators.js";
+import type * as emails from "../emails.js";
+import type * as errors from "../errors.js";
+import type * as exports from "../exports.js";
+import type * as http from "../http.js";
+import type * as lib_adoptionFollowups from "../lib/adoptionFollowups.js";
+import type * as lib_adoptions from "../lib/adoptions.js";
+import type * as lib_auth from "../lib/auth.js";
+import type * as lib_csv from "../lib/csv.js";
+import type * as lib_dogs from "../lib/dogs.js";
+import type * as lib_nfe from "../lib/nfe.js";
+import type * as lib_notifications from "../lib/notifications.js";
+import type * as lib_occurrences from "../lib/occurrences.js";
+import type * as lib_ocr from "../lib/ocr.js";
+import type * as lib_pagination from "../lib/pagination.js";
+import type * as lib_people from "../lib/people.js";
+import type * as lib_personDogHistory from "../lib/personDogHistory.js";
+import type * as lib_reportLabels from "../lib/reportLabels.js";
+import type * as lib_storage from "../lib/storage.js";
+import type * as lib_tokens from "../lib/tokens.js";
+import type * as notifications from "../notifications.js";
+import type * as occurrenceTypes from "../occurrenceTypes.js";
+import type * as occurrences from "../occurrences.js";
+import type * as ocr from "../ocr.js";
+import type * as ocrInternals from "../ocrInternals.js";
+import type * as ocrRecognize from "../ocrRecognize.js";
+import type * as organization from "../organization.js";
+import type * as people from "../people.js";
+import type * as permissionTemplates from "../permissionTemplates.js";
+import type * as permissions from "../permissions.js";
+import type * as publicReports from "../publicReports.js";
+import type * as reports from "../reports.js";
+import type * as rescues from "../rescues.js";
+import type * as search from "../search.js";
+import type * as seeds from "../seeds.js";
+import type * as services from "../services.js";
+import type * as storage from "../storage.js";
+import type * as supplies from "../supplies.js";
+import type * as testFixtures from "../testFixtures.js";
+import type * as testHelpers from "../testHelpers.js";
+import type * as users from "../users.js";
+
+import type {
+  ApiFromModules,
+  FilterApi,
+  FunctionReference,
+} from "convex/server";
+
+declare const fullApi: ApiFromModules<{
+  adoptionFollowups: typeof adoptionFollowups;
+  adoptions: typeof adoptions;
+  appointments: typeof appointments;
+  audit: typeof audit;
+  auth: typeof auth;
+  bairros: typeof bairros;
+  bootstrap: typeof bootstrap;
+  calendar: typeof calendar;
+  castration: typeof castration;
+  crons: typeof crons;
+  dogPhotos: typeof dogPhotos;
+  dogs: typeof dogs;
+  domainValidators: typeof domainValidators;
+  emails: typeof emails;
+  errors: typeof errors;
+  exports: typeof exports;
+  http: typeof http;
+  "lib/adoptionFollowups": typeof lib_adoptionFollowups;
+  "lib/adoptions": typeof lib_adoptions;
+  "lib/auth": typeof lib_auth;
+  "lib/csv": typeof lib_csv;
+  "lib/dogs": typeof lib_dogs;
+  "lib/nfe": typeof lib_nfe;
+  "lib/notifications": typeof lib_notifications;
+  "lib/occurrences": typeof lib_occurrences;
+  "lib/ocr": typeof lib_ocr;
+  "lib/pagination": typeof lib_pagination;
+  "lib/people": typeof lib_people;
+  "lib/personDogHistory": typeof lib_personDogHistory;
+  "lib/reportLabels": typeof lib_reportLabels;
+  "lib/storage": typeof lib_storage;
+  "lib/tokens": typeof lib_tokens;
+  notifications: typeof notifications;
+  occurrenceTypes: typeof occurrenceTypes;
+  occurrences: typeof occurrences;
+  ocr: typeof ocr;
+  ocrInternals: typeof ocrInternals;
+  ocrRecognize: typeof ocrRecognize;
+  organization: typeof organization;
+  people: typeof people;
+  permissionTemplates: typeof permissionTemplates;
+  permissions: typeof permissions;
+  publicReports: typeof publicReports;
+  reports: typeof reports;
+  rescues: typeof rescues;
+  search: typeof search;
+  seeds: typeof seeds;
+  services: typeof services;
+  storage: typeof storage;
+  supplies: typeof supplies;
+  testFixtures: typeof testFixtures;
+  testHelpers: typeof testHelpers;
+  users: typeof users;
+}>;
+
+/**
+ * A utility for referencing Convex functions in your app's public API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = api.myModule.myFunction;
+ * ```
+ */
+export declare const api: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "public">
+>;
+
+/**
+ * A utility for referencing Convex functions in your app's internal API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = internal.myModule.myFunction;
+ * ```
+ */
+export declare const internal: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "internal">
+>;
+
+export declare const components: {};
