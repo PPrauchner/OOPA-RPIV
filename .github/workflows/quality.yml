@@ -14,7 +14,6 @@ jobs:
     # deployment nao deve exigir um commit.
     env:
       VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
-      VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
