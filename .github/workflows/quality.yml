@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - develop
 
 jobs:
   quality:
@@ -26,6 +27,15 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # Sem esta checagem o `vite build` inlina `undefined` e o job passa com um
+      # bundle que so quebra em runtime.
+      - name: Check required variables
+        run: |
+          if [ -z "$VITE_CONVEX_URL" ]; then
+            echo "::error::VITE_CONVEX_URL esta vazia. Configure-a em Settings > Secrets and variables > Actions > Variables."
+            exit 1
+          fi
 
       - name: Run quality gate
         run: npm run quality
