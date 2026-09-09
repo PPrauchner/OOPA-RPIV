@@ -9,7 +9,7 @@
 
 ## Contexto
 
-O OOPA foi construído deliberadamente single-tenant: `oopa/docs/architecture.md`
+O OOPA foi construído deliberadamente single-tenant: `docs/sistema/architecture.md`
 registra *"uma ONG e uma cidade; não desenhar multi-tenant até existir requisito
 real"*. O requisito passou a existir, e o trabalho de RP IV é implementá-lo.
 
