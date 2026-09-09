@@ -2,7 +2,7 @@
 
 > Este documento acompanha o diagrama de casos de uso elaborado através da ferramenta Astah:
 
-![Diagrama de Casos de Uso do Sistema OOPA](../assets/diagrama-de-casos-de-uso-sistemaONG.png)
+![Diagrama de Casos de Uso do Sistema OOPA](../assets/diagrama-de-casos-de-uso-sistema.png)
 
 ## Atores
 
@@ -283,7 +283,7 @@
 |---|---|
 | **Identificação** | UC07 – Identificar Animal por Microchip |
 | **Resumo** | Localização de um animal a partir do número do microchip, digitado ou lido por câmera com OCR, sempre com confirmação manual antes da busca. |
-| **Ator Principal** | Voluntário de Campo |
+| **Ator Principal** | Voluntário de Campo, Veterinário ou Coordenador da ONG |
 | **Atores Secundários** | — |
 | **Pré-condições** | Usuário autenticado com permissão de leitura no módulo Animais. |
 | **Pós-condições** | Animal localizado e ficha exibida, ou mensagem de "não encontrado". |
