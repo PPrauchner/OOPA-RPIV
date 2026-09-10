@@ -15,16 +15,16 @@ implementação**, conferido diretamente no código-fonte do repositório `oopa`
 
 | Fonte | O que define |
 |---|---|
-| `docs/product-brief.md` (10/06/2026) | Escopo inicial levantado com a ONG |
-| `docs/ajustes-cliente-modulos.md` (22/08/2026) | Lista formal de ajustes e módulos novos pedidos pelo cliente |
-| `docs/implementation-backlog.md` | Fases 0–11 (núcleo), congeladas |
-| `docs/implementation-backlog-v2.md` | Fases 12–27 (ajustes do cliente) |
+| `docs/sistema/product-brief.md` (10/06/2026) | Escopo inicial levantado com a ONG |
+| `docs/sistema/ajustes-cliente-modulos.md` (22/08/2026) | Lista formal de ajustes e módulos novos pedidos pelo cliente |
+| `docs/sistema/implementation-backlog.md` | Fases 0–11 (núcleo), congeladas |
+| `docs/sistema/implementation-backlog-v2.md` | Fases 12–27 (ajustes do cliente) |
 
 **Critérios de priorização** (MoSCoW), na ordem em que foram aplicados:
 
 1. **Pedido explícito e literal do cliente** nos documentos de levantamento.
 2. **Posição na ordem sugerida de implementação** acordada com a ONG
-   (`docs/ajustes-cliente-modulos.md`, seção 8), que reflete as dependências
+   (`docs/sistema/ajustes-cliente-modulos.md`, seção 8), que reflete as dependências
    técnicas entre módulos.
 3. **Pré-condição de outros requisitos** — por exemplo, a generalização de
    *tutor* para *pessoa* é *Must have* porque todo o restante do sistema

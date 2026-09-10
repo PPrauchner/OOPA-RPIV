@@ -1,0 +1,41 @@
+name: Quality
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - develop
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    # As URLs do deployment vivem como variaveis do repositorio (Settings >
+    # Secrets and variables > Actions > Variables), nao no codigo: trocar de
+    # deployment nao deve exigir um commit.
+    env:
+      VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Sem esta checagem o `vite build` inlina `undefined` e o job passa com um
+      # bundle que so quebra em runtime.
+      - name: Check required variables
+        run: |
+          if [ -z "$VITE_CONVEX_URL" ]; then
+            echo "::error::VITE_CONVEX_URL esta vazia. Configure-a em Settings > Secrets and variables > Actions > Variables."
+            exit 1
+          fi
+
+      - name: Run quality gate
+        run: npm run quality

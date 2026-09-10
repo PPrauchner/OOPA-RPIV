@@ -8,7 +8,7 @@ Parte 1: como a arquitetura atual está desenhada e por quê. Parte 2: o que mud
 
 ## Parte 1 — A arquitetura atual: como está e por que está assim
 
-Esta seção descreve a arquitetura do sistema OOPA exatamente como ela existe hoje no repositório, com base em `docs/architecture.md`, no schema do banco (`convex/schema.ts`), no módulo de permissões (`convex/permissions.ts`), nas rotas do frontend (`src/app/routes.tsx`) e na organização real dos arquivos do projeto. Nenhum código foi alterado para a produção deste documento — é um retrato do estado atual.
+Esta seção descreve a arquitetura do sistema OOPA exatamente como ela existe hoje no repositório, com base em `docs/sistema/architecture.md`, no schema do banco (`convex/schema.ts`), no módulo de permissões (`convex/permissions.ts`), nas rotas do frontend (`src/app/routes.tsx`) e na organização real dos arquivos do projeto. Nenhum código foi alterado para a produção deste documento — é um retrato do estado atual.
 
 ### 1.1 Visão geral e stack
 
@@ -18,7 +18,7 @@ O OOPA é uma SPA (aplicação de página única) mobile-first construída com V
 
 ### 1.2 Princípios de arquitetura declarados no projeto
 
-O arquivo `docs/architecture.md` registra formalmente os princípios que orientam toda decisão técnica do projeto:
+O arquivo `docs/sistema/architecture.md` registra formalmente os princípios que orientam toda decisão técnica do projeto:
 
 > "Mobile-first, responsivo, sem app nativo e sem funcionamento offline."
 
@@ -34,7 +34,7 @@ Esses cinco princípios explicam praticamente todas as decisões estruturais des
 
 ### 1.3 Organização de pastas e camadas
 
-A estrutura de diretórios segue exatamente as camadas descritas em `docs/architecture.md`:
+A estrutura de diretórios segue exatamente as camadas descritas em `docs/sistema/architecture.md`:
 
 ```
 src/app             Composição global, providers, rotas e bootstrap
@@ -103,7 +103,7 @@ A autenticação usa o pacote `@convex-dev/auth` com o provedor de senha (Passwo
 
 O controle de acesso é granular e modular, definido em `convex/permissions.ts`: existe um catálogo fechado de permissões (`PERMISSION_CATALOG`, ex.: `dogs.edit`, `occurrences.create_legal`, `users.manage_permissions`), agrupadas em módulos de UI (`UI_MODULES`: dogs, people, occurrences, adoptions, team, settings, system) e em quatro níveis por módulo (none/read/write/manage). Um usuário carrega um array de `permissions` diretamente no seu próprio documento em `users`; templates de permissão (`permission_templates`) só existem para facilitar a atribuição em lote, sem afetar a checagem em si. A validação acontece sempre no backend: funções como `requirePermission` e `requireAnyPermission` (`convex/lib/auth.ts`) são chamadas no início de cada query/mutation sensível, lançando um erro `forbidden` quando a permissão não está presente — a interface pode esconder botões, mas quem garante a regra é sempre o Convex.
 
-- **Por que está assim:** o princípio "toda regra de permissão deve ser validada no backend" (`docs/architecture.md`) existe porque controles só na interface são triviais de contornar. O modelo é hoje inteiramente global: uma permissão vale para o sistema inteiro, porque o sistema inteiro pertence a uma única ONG — não existe (nem precisa existir, hoje) o conceito de "permissão dentro da organização X".
+- **Por que está assim:** o princípio "toda regra de permissão deve ser validada no backend" (`docs/sistema/architecture.md`) existe porque controles só na interface são triviais de contornar. O modelo é hoje inteiramente global: uma permissão vale para o sistema inteiro, porque o sistema inteiro pertence a uma única ONG — não existe (nem precisa existir, hoje) o conceito de "permissão dentro da organização X".
 
 ### 1.7 Frontend e rotas
 
@@ -123,11 +123,11 @@ Reunindo os pontos acima, a arquitetura atual do OOPA é single-tenant por decis
 
 ## Parte 2 — Proposta de evolução para multi-tenant
 
-Esta seção propõe o que seria necessário mudar para o OOPA passar a atender mais de uma ONG (e mais de uma cidade) na mesma instalação do sistema, mantendo os dados de cada organização isolados entre si. É uma proposta de arquitetura — nada aqui foi implementado nem altera o código ou a documentação atual do repositório; `docs/architecture.md` continua refletindo o estado hoje.
+Esta seção propõe o que seria necessário mudar para o OOPA passar a atender mais de uma ONG (e mais de uma cidade) na mesma instalação do sistema, mantendo os dados de cada organização isolados entre si. É uma proposta de arquitetura — nada aqui foi implementado nem altera o código ou a documentação atual do repositório; `docs/sistema/architecture.md` continua refletindo o estado hoje.
 
 ### 2.1 O que "multi-tenant" significa neste contexto
 
-Multi-tenant, aqui, significa: várias ONGs (cada uma com sua própria cidade, bairros, equipe, animais, pessoas e ocorrências) usando a mesma aplicação e o mesmo banco de dados, sem que uma organização consiga ver, buscar ou modificar dados de outra. Isso reverte diretamente a decisão registrada em `docs/architecture.md` ("não desenhar multi-tenant até existir requisito real") e o requisito RNF06 da priorização atual (hoje Won't have) — ou seja, é uma mudança de escopo do produto, não apenas um ajuste técnico pontual.
+Multi-tenant, aqui, significa: várias ONGs (cada uma com sua própria cidade, bairros, equipe, animais, pessoas e ocorrências) usando a mesma aplicação e o mesmo banco de dados, sem que uma organização consiga ver, buscar ou modificar dados de outra. Isso reverte diretamente a decisão registrada em `docs/sistema/architecture.md` ("não desenhar multi-tenant até existir requisito real") e o requisito RNF06 da priorização atual (hoje Won't have) — ou seja, é uma mudança de escopo do produto, não apenas um ajuste técnico pontual.
 
 ### 2.2 Antes de tudo: continuar com o Convex, ou trocar de stack?
 
@@ -212,7 +212,7 @@ Toda consulta de listagem hoje escrita como `ctx.db.query("dogs").withIndex("by_
 
 #### 2.3.6 Armazenamento de arquivos
 
-Fotos de animais e de ocorrências (`dog_photos`, `occurrence_photos`) já são indiretamente escopadas hoje, porque cada foto referencia um `dog_id` ou `occurrence_id` que passaria a pertencer a uma organização. O ponto de atenção é a emissão de URLs assinadas de leitura/upload (`convex/lib/storage.ts` e a integração futura com Cloudflare R2, prevista em `docs/architecture.md`): a função que gera essas URLs precisa validar a organização do recurso antes de assinar, para que um link não vaze acesso a um arquivo de outra ONG.
+Fotos de animais e de ocorrências (`dog_photos`, `occurrence_photos`) já são indiretamente escopadas hoje, porque cada foto referencia um `dog_id` ou `occurrence_id` que passaria a pertencer a uma organização. O ponto de atenção é a emissão de URLs assinadas de leitura/upload (`convex/lib/storage.ts` e a integração futura com Cloudflare R2, prevista em `docs/sistema/architecture.md`): a função que gera essas URLs precisa validar a organização do recurso antes de assinar, para que um link não vaze acesso a um arquivo de outra ONG.
 
 #### 2.3.7 Auditoria
 
