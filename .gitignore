@@ -11,6 +11,7 @@ node_modules
 *.tsbuildinfo
 dist
 dist-ssr
+.vite
 coverage
 playwright-report
 test-results
