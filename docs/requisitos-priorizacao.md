@@ -1,7 +1,7 @@
 # OOPA — Requisitos e Priorização
 
 **Sistema de gestão para ONG de proteção animal · parceria com a ONG OPAA**
-Documentação de RP4 · atualizada em 30/08/2026
+Documentação **RP4** · requisitos revisados com a transformação multi-tenant
 
 ---
 
@@ -9,31 +9,18 @@ Documentação de RP4 · atualizada em 30/08/2026
 
 Consolida os requisitos funcionais (RF) e não funcionais (RNF) do sistema OOPA,
 com a priorização **MoSCoW** definida junto ao cliente e o **status real de
-implementação**, conferido diretamente no código-fonte do repositório `oopa`.
+implementação**.
+
 
 **Origem dos requisitos:**
 
 | Fonte | O que define |
 |---|---|
-| `docs/sistema/product-brief.md` (10/06/2026) | Escopo inicial levantado com a ONG |
-| `docs/sistema/ajustes-cliente-modulos.md` (22/08/2026) | Lista formal de ajustes e módulos novos pedidos pelo cliente |
-| `docs/sistema/implementation-backlog.md` | Fases 0–11 (núcleo), congeladas |
+| `docs/sistema/product-brief.md` | Escopo inicial levantado com a ONG |
+| `docs/sistema/ajustes-cliente-modulos.md` | Lista formal de ajustes e módulos novos pedidos pelo cliente |
+| `docs/sistema/implementation-backlog.md` | Fases 0–11 (núcleo, single-tenant), congeladas |
 | `docs/sistema/implementation-backlog-v2.md` | Fases 12–27 (ajustes do cliente) |
-
-**Critérios de priorização** (MoSCoW), na ordem em que foram aplicados:
-
-1. **Pedido explícito e literal do cliente** nos documentos de levantamento.
-2. **Posição na ordem sugerida de implementação** acordada com a ONG
-   (`docs/sistema/ajustes-cliente-modulos.md`, seção 8), que reflete as dependências
-   técnicas entre módulos.
-3. **Pré-condição de outros requisitos** — por exemplo, a generalização de
-   *tutor* para *pessoa* é *Must have* porque todo o restante do sistema
-   referencia essa entidade.
-
-**Método de verificação do status:** conferência estática contra
-`convex/schema.ts`, as funções de `convex/`, as rotas em `src/app/routes.tsx`,
-as páginas em `src/app/pages/` e o menu em `src/app/layouts/navigation.ts` —
-não contra o texto dos commits nem contra o backlog.
+| **RP4 — Parceria com a ONG OPAA** | Requisitos de transformação para multi-tenant (isolamento entre ONGs), priorização MoSCoW e status de implementação revisados |
 
 ---
 
@@ -80,15 +67,15 @@ não contra o texto dos commits nem contra o backlog.
   <tbody>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ <strong>Concluído</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Backend, interface e autorização implementados e verificados no código.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado, sem pendência conhecida.</td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 <strong>Em andamento</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Parcialmente implementado — a lacuna concreta está descrita na coluna de observação.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado no modelo single-tenant (ou parcialmente); falta o ajuste para multi-tenant — a lacuna concreta está descrita na coluna "O que já temos / falta".</td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ <strong>Planejado</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Especificado, ainda sem implementação.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Não implementado. Especificado e/ou com issue de acompanhamento aberta.</td>
     </tr>
   </tbody>
 </table>
@@ -104,44 +91,32 @@ não contra o texto dos commits nem contra o backlog.
     <tr>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">ID</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Requisito</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Módulo</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Prioridade</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Status</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Verificação no código</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">O que já temos / falta</th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF01</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Autenticação por e-mail e senha, com recuperação de senha</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Acesso</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Autenticação por e-mail e senha, com recuperação de senha mediante link temporário. O sistema não deve permitir cadastro público de usuários.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>convex/auth.ts</code>, <code>password_reset_tokens</code>, <code>RequestResetPage</code> / <code>ResetPasswordPage</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado — sem pendência</td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF02</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Convite de novos usuários por e-mail, com token de expiração</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Acesso</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Convite de novos usuários por e-mail, com token de expiração, sempre associado a uma ONG. Se o e-mail ainda não possuir conta, o convidado cria a própria senha (nova conta + vínculo); se já possuir conta, é criado apenas um novo vínculo pendente com a ONG, sem alterar a senha existente. O convite pode reaproveitar um modelo de permissão para pré-preencher as permissões do vínculo, ainda ajustável antes de enviar. A resposta mostrada a quem convida é idêntica nos dois casos, para não revelar se aquele e-mail já tem conta na plataforma.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>user_invites</code>, <code>convex/emails.ts</code> (Resend), <code>TeamInvitePage</code> / <code>AcceptInvitePage</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta o vínculo pendente por ONG e o reaproveito de modelo de permissão no convite</td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF03</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Permissões granulares por módulo (nenhum / leitura / escrita / gestão)</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Acesso</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Permissões granulares por módulo (nenhum / leitura / escrita / gestão), atribuídas ao vínculo do usuário com a ONG, e não à conta. A mesma pessoa pode ter permissões diferentes em cada ONG onde atua.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>convex/permissions.ts</code>, <code>users.permissions</code>, validação em toda mutation</td>
-    </tr>
-    <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF04</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Templates de permissão reutilizáveis para perfis recorrentes</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Acesso</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>permission_templates</code>, <code>convex/permissionTemplates.ts</code>, <code>PermissionTemplatesPage</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — permissão ainda fica na conta; falta migrar para o vínculo</td>
     </tr>
   </tbody>
 </table>
@@ -153,56 +128,28 @@ não contra o texto dos commits nem contra o backlog.
     <tr>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">ID</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Requisito</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Módulo</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Prioridade</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Status</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Verificação no código</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">O que já temos / falta</th>
     </tr>
   </thead>
   <tbody>
     <tr>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF04</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Cadastro e consultas de animais (espécie, porte, saúde, foto, status), escopados pela ONG ativa — nenhuma listagem, ficha ou edição alcança animal de outra ONG.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta escopo por ONG</td>
+    </tr>
+    <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF05</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Cadastro de animais (espécie, porte, saúde, foto, status)</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Animais</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Identificação de animal por número de microchip e leitura do microchip. Busca e unicidade do número passam a valer dentro da ONG (não mais na plataforma inteira); "não encontrado" é indistinguível entre animal inexistente e animal cadastrado em outra ONG.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>dogs</code>, <code>dog_photos</code>, <code>DogFormPage</code> / <code>DogDetailPage</code></td>
-    </tr>
-    <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF06</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Identificação de animal por número de microchip</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Animais</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Índice <code>by_microchip</code>, <code>IdentifyPage</code></td>
-    </tr>
-    <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF07</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Leitura de microchip por câmera com OCR</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Animais</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>convex/ocrRecognize.ts</code> (OpenAI), <code>ocr_logs</code>, confirmação manual na <code>IdentifyPage</code></td>
-    </tr>
-    <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF08</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Cadastro de animal sem exigir microchip</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Animais</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>dogs.microchip</code> é <code>v.optional</code> no schema; formulário não exige o campo</td>
-    </tr>
-    <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF09</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Status "comunitário" para animal de rua monitorado</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Animais</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>dogStatusValidator</code> inclui <code>comunitario</code>; rótulo e cor em <code>src/lib/domain-colors.ts</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta unicidade e busca por ONG</td>
     </tr>
   </tbody>
 </table>
-
 
 ### 3.3 Pessoas
 
@@ -211,44 +158,32 @@ não contra o texto dos commits nem contra o backlog.
     <tr>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">ID</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Requisito</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Módulo</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Prioridade</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Status</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Verificação no código</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">O que já temos / falta</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF10</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Cadastro de pessoas com CPF/RG únicos, endereço e bairro</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Pessoas</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>people</code>, <code>bairros</code>, <code>PersonFormPage</code></td>
-    </tr>
-    <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF11</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Generalização de tutor para pessoa, com múltiplos papéis</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Pessoas</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF06</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Cadastro de pessoas com CPF/RG únicos por ONG (a mesma pessoa pode existir, sem conflito, em mais de uma ONG), endereço e bairro, e registro da data de cadastro no CadÚnico (se estiver no CadÚnico).</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Rename concluído (<code>/people/*</code>); <code>people.papeis</code> existe no schema, é aceito por <code>people.create</code>/<code>update</code> e exibido na <code>PersonDetailPage</code> — <strong>falta o editor de papéis no formulário e a derivação automática</strong> ao registrar denúncia, resgate ou castração</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta CPF/RG único por ONG (hoje é único na plataforma)</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF12</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Registro da data de cadastro no CadÚnico</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Pessoas</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FCF3CF;color:#7D6608;font-weight:600;white-space:nowrap;">🟨 Could</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>people.data_cadastro_cadunico</code>; campo presente na <code>PersonFormPage</code></td>
-    </tr>
-    <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF13</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Alerta de tutor derivado do histórico de ocorrências</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Pessoas</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF07</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Alerta de tutor derivado do histórico de ocorrências, considerando apenas as ocorrências registradas na ONG ativa.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>person_dog_history</code>, alerta calculado no backend e exibido na ficha</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta considerar só ocorrências da ONG ativa</td>
+    </tr>
+    <tr>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF08</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Registrar papéis desempenhados pela pessoa (uma pessoa deve poder desempenhar simultaneamente diferentes papéis, como responsável por animal, denunciante ou solicitante de resgate ou castração).</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado parcialmente — falta derivação automática do papel para denunciante/solicitante de resgate/castração, e edição manual dos papéis na tela</td>
     </tr>
   </tbody>
 </table>
@@ -260,56 +195,44 @@ não contra o texto dos commits nem contra o backlog.
     <tr>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">ID</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Requisito</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Módulo</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Prioridade</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Status</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Verificação no código</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">O que já temos / falta</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF14</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Registro de ocorrência com categoria, gravidade e fotos (imutável)</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Ocorrências</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>occurrences</code>, <code>occurrence_photos</code>, retificação via <code>OccurrenceRectifyPage</code> (gera nova ocorrência vinculada)</td>
-    </tr>
-    <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF15</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Ocorrência sem animal e/ou sem pessoa vinculados</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Ocorrências</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF09</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Registro de ocorrência com categoria, gravidade e fotos; a ONG é determinada pelo contexto da sessão, nunca informada manualmente no registro. O registro é imutável — uma correção nunca edita o existente, sempre gera uma nova ocorrência vinculada à original (retificação).</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">O schema já aceita ocorrência sem pessoa, e a conversão de denúncia pública cria ocorrência sem animal — mas <strong><code>occurrences.create</code> autenticada ainda exige <code>dogId</code></strong>, e não há rota de detalhe para ocorrência sem animal</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta a ONG vir do contexto de sessão em vez de informada</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF16</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Visão geral consolidada de todas as ocorrências, com filtros</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Ocorrências</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>OccurrencesListPage</code> com filtros por categoria, gravidade, status, bairro e período</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF10</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Visão geral consolidada de todas as ocorrências da ONG ativa, com filtros.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant)</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF17</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Portal público de denúncia, sem necessidade de login</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Ocorrências</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Rotas públicas <code>/denuncia</code> e <code>/denuncia/:id/confirmacao</code> fora do <code>ProtectedRoute</code>; <code>publicReports.create</code> sem autenticação; denúncia anônima (nome e contato opcionais)</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF11</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Portal público de denúncia por ONG, acessado por link com o identificador (slug) da ONG, sem necessidade de login. Slug inválido ou ONG suspensa exibem uma mensagem de erro e nunca o formulário; a raiz pública do sistema não lista as ONGs cadastradas na plataforma.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta a rota pública por slug</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF18</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Triagem de denúncias públicas (converter em ocorrência ou arquivar)</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Ocorrências</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>publicReports.convertToOccurrence</code> e <code>publicReports.archive</code>, com <code>pendingCount</code> para o painel</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF12</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Triagem de denúncias públicas (converter em ocorrência ou arquivar), restrita às denúncias recebidas pelo link da própria ONG.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta restringir à própria ONG</td>
     </tr>
   </tbody>
 </table>
 
+*(RF13 removido — redundante com RF11.)*
 
 ### 3.5 Adoções e devoluções
 
@@ -318,44 +241,32 @@ não contra o texto dos commits nem contra o backlog.
     <tr>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">ID</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Requisito</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Módulo</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Prioridade</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Status</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Verificação no código</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">O que já temos / falta</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF19</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Fluxo de adoção com avaliação do tutor e aviso de bairro</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Adoções</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF14</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Fluxo de adoção com avaliação do tutor e aviso de bairro, conduzido apenas com animais e pessoas cadastrados na própria ONG.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>convex/adoptions.ts</code>, <code>AdoptionNewPage</code> (aviso não bloqueante), <code>ReturnNewPage</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta restringir a animais e pessoas da própria ONG</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF20</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Upload do termo de adoção assinado em PDF</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Adoções</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF15</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Acompanhamento pós-adoção automático (aos 3 meses e depois a cada 6 meses); animal sem resposta 7 dias após o vencimento do lembrete gera automaticamente uma ocorrência de visita. O job assíncrono que dispara os lembretes herda a ONG do registro de adoção de origem, não do contexto do usuário logado.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>termo_adocao_storage_id</code> com <code>validatePdfStorage</code>; upload na <code>AdoptionNewPage</code>, visível nas fichas</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — o job de lembrete precisa herdar a ONG do registro de origem</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF21</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Acompanhamento pós-adoção automático (3 meses, depois a cada 6)</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Adoções</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF16</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Registrar devolução do animal.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>adoption_followups</code>, <code>crons.ts</code> diário → <code>adoptionFollowups.runDaily</code>, <code>AdoptionFollowupsPage</code></td>
-    </tr>
-    <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF22</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Criação automática de ocorrência de visita sem resposta em 7 dias</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Adoções</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>ESCALATION_AFTER_DAYS = 7</code> em <code>convex/adoptionFollowups.ts</code>; grava <code>ocorrencia_visita_id</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado — sem pendência</td>
     </tr>
   </tbody>
 </table>
@@ -367,28 +278,25 @@ não contra o texto dos commits nem contra o backlog.
     <tr>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">ID</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Requisito</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Módulo</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Prioridade</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Status</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Verificação no código</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">O que já temos / falta</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF23</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Registro de solicitação de resgate com gravidade e descrição</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Resgates</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF17</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Registro de solicitação de resgate com gravidade e descrição, escopado pela ONG ativa; após o atendimento, a própria ONG pode descrever o que aconteceu na solicitação.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>rescue_requests</code>, <code>rescues.create</code>, <code>RescueNewPage</code> / <code>RescuesListPage</code>; <code>setOngDescription</code> registra o atendimento ao chamado</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant)</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF24</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Alerta imediato para gravidade alta (opcional por usuário)</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Resgates</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>fanOutNotification</code> em <code>rescues.create</code> quando <code>gravidade === "alta"</code>, respeitando <code>users.receber_alertas_resgate</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF18</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Alerta imediato para gravidade alta, in-app e opcional por usuário — a preferência de receber o alerta é definida por vínculo, podendo ser diferente em cada ONG em que a pessoa atua.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — preferência de alerta ainda é global, falta ficar por vínculo</td>
     </tr>
   </tbody>
 </table>
@@ -400,28 +308,25 @@ não contra o texto dos commits nem contra o backlog.
     <tr>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">ID</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Requisito</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Módulo</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Prioridade</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Status</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Verificação no código</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">O que já temos / falta</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF25</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Fila de solicitações de castração (ordem de chegada, reordenável)</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Castração</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF19</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Fila de solicitações de castração por ONG (ordem de chegada, reordenável manualmente pela equipe).</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>castration_requests</code> ordenada por <code>data_solicitacao</code>; <code>castration.updateDataSolicitacao</code> reordena e registra na auditoria</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta a fila ficar por ONG</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF26</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Criação de cadastro de animal ao concluir uma castração</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Castração</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF20</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Criação de cadastro de animal ao concluir uma castração, sem exigir microchip nesse momento.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>castration.markRealizada</code> insere em <code>dogs</code> quando não há <code>dog_id</code>, sem exigir microchip</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado — sem pendência</td>
     </tr>
   </tbody>
 </table>
@@ -433,60 +338,46 @@ não contra o texto dos commits nem contra o backlog.
     <tr>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">ID</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Requisito</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Módulo</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Prioridade</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Status</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Verificação no código</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">O que já temos / falta</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF27</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Cadastro de catálogos de Serviços e Insumos</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Atendimentos</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF21</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Registro de atendimento veterinário, com cálculo automático do valor total; fica associado à ONG em que o veterinário está atuando no momento (sua ONG ativa).</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>services</code>, <code>supplies</code>, <code>ServicesCatalogPage</code> / <code>SuppliesCatalogPage</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant)</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF28</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Registro de atendimento com cálculo automático do valor total</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Atendimentos</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>service_appointments.valor_total</code> calculado no backend a partir de serviços, insumos e desconto</td>
-    </tr>
-    <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF29</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Leitura automática de XML de nota fiscal (número, valor, data)</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Atendimentos</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF22</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Leitura automática de XML de nota fiscal (número, valor, data de emissão), com os campos pré-preenchidos para confirmação do usuário.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>convex/lib/nfe.ts</code> (<code>fast-xml-parser</code>) → <code>appointments.parseNotaFiscal</code>; XML inválido não bloqueia, cai em preenchimento manual</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado — sem pendência</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF30</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Prontuário médico por animal, com histórico cronológico</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Atendimentos</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>medical_records</code> (anamnese, diagnóstico, procedimentos, medicamentos, peso, temperatura, anexos), índice <code>by_dog_and_date</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF23</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Prontuário médico por animal, com histórico cronológico, escopado pela ONG do animal.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant)</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF31</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Emissão de comprovante de venda para impressão</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Atendimentos</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF24</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Emissão de comprovante de venda para impressão.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>AppointmentReceiptPage</code>, alimentada por <code>organization_settings</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado — sem pendência</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF32</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Notificação de microchip pendente após atendimento</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Atendimentos</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FCF3CF;color:#7D6608;font-weight:600;white-space:nowrap;">🟨 Could</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Notificação <code>microchip_pendente</code> disparada na conclusão do atendimento quando o animal não tem microchip</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF25</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Gerenciar catálogos de serviços e insumos próprios de cada ONG.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — catálogo ainda é único da plataforma</td>
     </tr>
   </tbody>
 </table>
@@ -498,52 +389,39 @@ não contra o texto dos commits nem contra o backlog.
     <tr>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">ID</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Requisito</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Módulo</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Prioridade</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Status</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Verificação no código</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">O que já temos / falta</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF33</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Cadastro dos dados institucionais da ONG (razão social, CNPJ, logo)</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Configurações</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>organization_settings</code>, <code>OrganizationSettingsPage</code></td>
-    </tr>
-    <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF34</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Hub de relatórios operacionais com exportação em CSV</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Relatórios</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF26</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Cadastro dos dados institucionais da ONG (razão social, CNPJ, endereço, contato, logo), usados na geração de comprovantes e demais documentos.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>convex/reports.ts</code> com <code>exportCsv</code>, permissão <code>reports.read</code>, <code>ReportsPage</code> / <code>ReportDetailPage</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — hoje é um registro único; precisa virar um por ONG</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF35</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Busca global entre módulos, respeitando permissões</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Navegação</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF27</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Hub de relatórios operacionais com exportação em CSV, consolidando apenas os dados da ONG ativa — inclusive em números agregados, não só em listagens.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FCF3CF;color:#7D6608;font-weight:600;white-space:nowrap;">🟨 Could</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>convex/search.ts</code>, componente <code>GlobalSearch</code> no header desktop e mobile</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta consolidar só a ONG ativa, inclusive em números agregados</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF36</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Calendário consolidando lembretes, agendamentos e atendimentos</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Navegação</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>convex/calendar.ts</code>, rota <code>/calendar</code>, filtros por período e tipo</td>
-    </tr>
-    <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF37</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Reorganização do menu em módulos agrupados</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Navegação</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF28</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Busca global entre módulos, respeitando permissões e escopada à ONG ativa; nenhum resultado, contagem ou sugestão revela dado de outra ONG.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FCF3CF;color:#7D6608;font-weight:600;white-space:nowrap;">🟨 Could</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>navigation.ts</code> com os grupos Cadastros, Ocorrências, Adoções e devoluções, Operação e Gestão; bottom nav de campo</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta escopo por ONG</td>
+    </tr>
+    <tr>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF29</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Calendário consolidando lembretes, agendamentos e atendimentos da ONG ativa.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FCF3CF;color:#7D6608;font-weight:600;white-space:nowrap;">🟨 Could</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta escopo por ONG</td>
     </tr>
   </tbody>
 </table>
@@ -555,39 +433,109 @@ não contra o texto dos commits nem contra o backlog.
     <tr>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">ID</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Requisito</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Módulo</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Prioridade</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Status</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Verificação no código</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">O que já temos / falta</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF38</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Gestão de equipe, com desativação de usuário</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Equipe</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF30</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Gestão de equipe da ONG, com desativação ou ativação do vínculo de um usuário e marcação de membros como veterinário (habilitando-os como responsável em atendimentos). Desativar o vínculo é sempre uma ação local de uma ONG (não afeta o vínculo do mesmo usuário com outra ONG, nem revela em que outras ONGs ele atua); desativar a conta em si é ação exclusiva do administrador da plataforma.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>users.ativo</code>, marcação de veterinário, <code>TeamPage</code> / <code>TeamUserPage</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — desativação de usuário ainda é global, falta ficar por vínculo</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF39</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Notificações internas (in-app)</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Equipe</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF31</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Notificações internas (in-app), escopadas pela ONG ativa — a lista muda ao trocar de organização.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>notifications</code>, <code>NotificationsPage</code>, tipos incluindo <code>rescue_alert</code> e <code>microchip_pendente</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta escopo por ONG</td>
     </tr>
     <tr>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF40</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Log de auditoria com exportação em CSV</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Equipe</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>audit_logs</code>, <code>recordAudit</code> em todas as ações sensíveis, <code>AuditPage</code>, <code>convex/exports.ts</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF32</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Log de auditoria com exportação em CSV, escopado por ONG.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — falta escopo por ONG</td>
     </tr>
   </tbody>
 </table>
+
+### 3.11 Plataforma e organizações (multi-tenant)
+
+<table style="border-collapse:collapse;width:100%;font-size:90%;">
+  <thead>
+    <tr>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">ID</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Requisito</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Prioridade</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Status</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">O que já temos / falta</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF33</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Cadastro de novas ONGs pelo administrador da plataforma — uma conta sem vínculo com nenhuma ONG, que opera um console separado da aplicação de qualquer organização — com identificador público (slug) único e imutável e CNPJ único.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ Planejado</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Não implementado — planejado (issue #26)</td>
+    </tr>
+    <tr>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF34</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Suspensão e reativação de ONGs pelo administrador da plataforma, preservando seus dados e bloqueando o acesso operacional e o recebimento de denúncias durante a suspensão.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ Planejado</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Não implementado — planejado (issue #29)</td>
+    </tr>
+    <tr>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF35</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Personalização da marca de cada ONG (logo, nome exibido e cor), com uma rampa de cor derivada automaticamente do matiz escolhido, preservando contraste e legibilidade; aplicada à interface e ao portal público de denúncia.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ Planejado</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Não implementado — planejado (issues #31, #32, #33, #45)</td>
+    </tr>
+    <tr>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF36</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Gerenciamento de bairros e tipos de ocorrência próprios de cada ONG. A existência do catálogo em si é indispensável (é usado por RF06/RF09); ser exclusivo de cada ONG, em vez de um catálogo inicial compartilhado, é o refinamento de isolamento tratado aqui.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant), catálogo único da plataforma — falta ficar por ONG</td>
+    </tr>
+    <tr>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF37</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Provisionamento automático de uma nova ONG ao ser cadastrada: tipos de ocorrência e modelos de permissão são copiados da semente da plataforma; bairros nascem vazios, por dependerem da cidade da ONG.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ Planejado</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Não implementado — planejado (issue #27)</td>
+    </tr>
+    <tr>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF38</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Convite (e reenvio de convite) do primeiro coordenador de uma ONG recém-criada, a partir do console da plataforma — sem ele, uma ONG cadastrada (RF33) fica sem ninguém que consiga operá-la.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ Planejado</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Não implementado — planejado (issue #28)</td>
+    </tr>
+    <tr>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF40</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Seleção da ONG ativa e troca de organização sem necessidade de novo login, para usuários com mais de um vínculo. Com um único vínculo válido, a ONG ativa é resolvida automaticamente no login; vínculos pendentes, desativados ou de uma ONG suspensa não contam como ativos. A troca de organização invalida os dados em cache da ONG anterior.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ Planejado</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Não implementado — planejado (issue #24)</td>
+    </tr>
+    <tr>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF41</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Modelos de permissão editáveis por ONG, usados para pré-preencher convites (RF02) e ajustáveis sem afetar outras ONGs.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FCF3CF;color:#7D6608;font-weight:600;white-space:nowrap;">🟨 Could</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant), modelos únicos da plataforma — falta ficar por ONG</td>
+    </tr>
+  </tbody>
+</table>
+
+*(RF39 removido — não era requisito funcional; virou garantia de isolamento no RNF03.)*
 
 ---
 
@@ -598,76 +546,67 @@ não contra o texto dos commits nem contra o backlog.
     <tr>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">ID</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Requisito</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Categoria</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Prioridade</th>
       <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Status</th>
-      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">Verificação</th>
+      <th style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#A85A20;color:#FFFFFF;text-align:left;">O que já temos / falta</th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RNF01</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Interface mobile-first, responsiva (360/390px, tablet, desktop)</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Qualidade</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Interface mobile-first, responsiva (360/390px, tablet, desktop).</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Tailwind CSS v4 + shadcn/ui; responsividade faz parte da definição de pronto de cada item</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado</td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RNF02</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Autorização sempre validada no backend, nunca só na interface</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Segurança</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Autorização sempre validada no backend, nunca só na interface.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>requirePermission</code> / <code>hasPermission</code> em todas as mutations e queries do Convex</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado</td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RNF03</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Cobertura de testes automatizados para regras e fluxos críticos</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Qualidade</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Isolamento entre ONGs, com quatro garantias sobre dado de domínio: uma ONG não lista, não abre, não altera e não revela a existência de dado de outra ONG (mensagem de erro, contagem, sugestão e tempo de resposta não podem diferenciar "não existe" de "existe em outra ONG"). A mesma garantia vale para o administrador da plataforma: por não ter vínculo com nenhuma ONG, ele não acessa dado de domínio de nenhuma delas — o impedimento é estrutural, não apenas uma verificação de permissão. A existência da própria ONG na plataforma é pública, por meio do seu slug.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">58 arquivos de teste (Vitest + Testing Library) e suíte E2E em Playwright; lacunas conhecidas: microchip opcional, status comunitário, UI de CadÚnico, papéis e upload do termo</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ Planejado</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Não implementado — fundação do isolamento ainda não existe no código (issues #13–#18)</td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RNF04</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Sistema web, sem aplicativo nativo e sem funcionamento offline</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Restrição</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Integridade do contexto da ONG ativa: a sessão carrega a ONG ativa; a troca de organização invalida o cache local da anterior; jobs e notificações assíncronas herdam a ONG do registro que as originou, nunca do ambiente de execução.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">SPA React + Vite, sem service worker de offline</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ Planejado</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Não implementado — depende da fundação de isolamento (issue #17)</td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RNF05</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Identidade visual "Caramelo": tema claro por padrão, tom acolhedor</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Experiência</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Identidade visual por ONG (logo, nome, cor de marca), com um tema padrão neutro para a ONG que não personalizar.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><code>DESIGN.md</code>, tokens em <code>src/index.css</code></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado parcialmente — tema único "Caramelo" já existe; falta ficar configurável por ONG</td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RNF06</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Suporte a uma única ONG e cidade (sem multi-tenant)</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Restrição</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6DCE4;color:#2C3E50;font-weight:600;white-space:nowrap;">⬜ Won't</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Schema sem chave de tenant; <code>users.organizacao</code> é rótulo, não isolamento</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Suporte a múltiplas ONGs (multi-tenant), com isolamento de dados entre elas. Revoga a versão anterior deste requisito, que previa suporte a uma única ONG e cidade.</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FADCE0;color:#A83248;font-weight:600;white-space:nowrap;">🟥 Must</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ Planejado</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Não implementado — é o objetivo desta etapa</td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RNF07</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Conformidade formal com a LGPD</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Restrição</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Conformidade formal com a LGPD fica fora do escopo desta etapa.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6DCE4;color:#2C3E50;font-weight:600;white-space:nowrap;">⬜ Won't</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ Planejado</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Fora do escopo desta fase, por decisão explícita do cliente</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Não implementado — fora de escopo</td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RNF08</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Proteção anti-spam no portal público de denúncia</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Segurança</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Proteção anti-spam no portal público de denúncia fica fora do escopo desta etapa; o formulário permanece 100% público, inclusive para denúncia anônima.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FCF3CF;color:#7D6608;font-weight:600;white-space:nowrap;">🟨 Could</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ Planejado</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Decisão registrada em <code>convex/publicReports.ts</code>: "sem proteção anti-spam na v1"</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Não implementado — fora de escopo, decisão confirmada com a ONG (registrado em <code>convex/publicReports.ts</code>: "sem proteção anti-spam na v1")</td>
     </tr>
   </tbody>
 </table>
@@ -690,30 +629,28 @@ não contra o texto dos commits nem contra o backlog.
   <tbody>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">38</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">5</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>43</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">2</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>7</strong></td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">2</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">28</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">1</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>3</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>29</strong></td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#EAECEE;color:#4D5656;font-weight:600;white-space:nowrap;">⏳ Planejado</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">0</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">2</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>2</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">6</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">5</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>11</strong></td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>Total</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>40</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>39</strong></td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>8</strong></td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>48</strong></td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>47</strong></td>
     </tr>
   </tbody>
 </table>
 
-Dos 23 requisitos *Must have* funcionais, **21 estão concluídos** e 2 estão
-parcialmente implementados (RF11 e RF15).
