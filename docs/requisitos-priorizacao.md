@@ -232,7 +232,6 @@ implementação**.
   </tbody>
 </table>
 
-*(RF13 removido — redundante com RF11.)*
 
 ### 3.5 Adoções e devoluções
 
@@ -535,7 +534,6 @@ implementação**.
   </tbody>
 </table>
 
-*(RF39 removido — não era requisito funcional; virou garantia de isolamento no RNF03.)*
 
 ---
 
