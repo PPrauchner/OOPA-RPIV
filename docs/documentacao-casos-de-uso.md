@@ -2,7 +2,7 @@
 
 > Este documento acompanha o diagrama de casos de uso elaborado através da ferramenta Astah:
 
-![Diagrama de Casos de Uso do Sistema OOPA](../assets/diagrama-de-casos-de-uso-sistema.png)
+![Diagrama de Casos de Uso do Sistema OOPA](../assets/diagrama-de-casos-de-uso-multitenant.png)
 
 ## Atores
 
@@ -160,7 +160,7 @@
 | **Identificação** | UC04 – Gerenciar Solicitação de Resgate |
 | **Resumo** | Registro de uma solicitação de resgate (atropelamento, animal preso, comportamento agressivo, ferimento, filhotes abandonados) com gravidade, disparo de alerta imediato para gravidade alta e registro do desfecho do atendimento. |
 | **Ator Principal** | Voluntário de Campo ou Coordenador da ONG |
-| **Atores Secundários** | — |
+| **Atores Secundários** | Veterinário — não registra nem executa a solicitação; apenas recebe o alerta imediato quando a gravidade é alta e ele optou por recebê-lo (RF18) |
 | **Pré-condições** | Usuário autenticado com permissão no módulo Resgates. |
 | **Pós-condições** | Solicitação registrada com gravidade; alerta disparado se gravidade alta; registro do desfecho do atendimento. |
 
@@ -168,7 +168,8 @@
 
 | Ações do Ator | Ações do Sistema |
 |---|---|
-| Registra a solicitação de resgate com tipo e gravidade | Grava a solicitação vinculada ao tenant e ao bairro informado; se a gravidade for alta, dispara alerta imediato para os usuários que optaram por recebê-lo |
+| Registra a solicitação de resgate com tipo e gravidade | Grava a solicitação vinculada ao tenant e ao bairro informado |
+| — | Se a gravidade for alta, notifica o Veterinário (ator secundário) e os demais usuários que optaram por receber o alerta |
 | Registra o que foi feito no atendimento ao chamado | Atualiza o status da solicitação para atendida |
 
 **Regras de Negócio, Restrições e Validações**
@@ -201,10 +202,10 @@
 |---|---|
 | **Identificação** | UC05 – Gerenciar Fila de Castração |
 | **Resumo** | Organização da fila de solicitações de castração por ordem de chegada, com reordenação manual auditável, registro de conclusão e criação opcional do cadastro do animal. |
-| **Ator Principal** | Coordenador da ONG ou Veterinário |
-| **Atores Secundários** | — |
+| **Ator Principal** | Veterinário |
+| **Atores Secundários** | Coordenador da ONG — não reordena nem opera a fila; é apenas notificado quando uma castração é concluída, para fins de acompanhamento |
 | **Pré-condições** | Usuário autenticado com permissão no módulo Castração. |
-| **Pós-condições** | Fila atualizada; ordem registrada; auditoria da reordenação, se houver; opcionalmente, novo cadastro de animal criado. |
+| **Pós-condições** | Fila atualizada; ordem registrada; auditoria da reordenação, se houver; opcionalmente, novo cadastro de animal criado; Coordenador notificado da conclusão. |
 
 **Cenário Principal**
 
@@ -212,12 +213,13 @@
 |---|---|
 | Adiciona uma solicitação de castração à fila | Insere a solicitação ao final da fila, em ordem de chegada — FIFO |
 | Reordena manualmente a fila, quando necessário | Atualiza a posição da solicitação e grava o evento no log de auditoria |
-| Registra a conclusão de uma castração | Marca a solicitação como concluída |
+| Registra a conclusão de uma castração | Marca a solicitação como concluída e notifica o Coordenador da ONG (ator secundário) sobre a conclusão |
 | Solicita, opcionalmente, a criação do cadastro do animal | Cria o cadastro do animal sem exigir microchip |
 
 **Regras de Negócio, Restrições e Validações**
 - A ordem padrão da fila é FIFO (ordem de chegada).
 - Toda reordenação manual precisa ficar auditável.
+- O Coordenador da ONG não reordena nem opera a fila diretamente; seu envolvimento se limita a receber a notificação de conclusão, para fins de acompanhamento operacional.
 
 **Cenário Alternativo I – Cancelamento de solicitação na fila**
 
@@ -292,7 +294,7 @@
 
 | Ações do Ator | Ações do Sistema |
 |---|---|
-| Aponta a câmera do celular para o microchip | *«include»* aciona "Ler microchip via OCR"; devolve o número lido para confirmação manual do ator |
+| Aponta a câmera do celular para o microchip | Lê o microchip via OCR e devolve o número reconhecido para confirmação manual do ator |
 | Confirma o número exibido | Busca o animal correspondente no cadastro do tenant atual e exibe a ficha completa |
 
 **Regras de Negócio, Restrições e Validações**
@@ -303,7 +305,7 @@
 
 | Ações do Ator | Ações do Sistema |
 |---|---|
-| Digita o número do microchip manualmente | Realiza a busca diretamente, sem acionar o caso de uso de OCR |
+| Digita o número do microchip manualmente | Realiza a busca diretamente, sem usar a leitura por câmera |
 
 **Cenário de Exceção I – Animal não encontrado**
 
@@ -319,11 +321,11 @@
 
 ---
 
-## UC08 — Gerenciar Acesso e Equipe da ONG
+## UC08 — Gerenciar Equipe da ONG
 
 | Campo | Descrição |
 |---|---|
-| **Identificação** | UC08 – Gerenciar Acesso e Equipe da ONG |
+| **Identificação** | UC08 – Gerenciar Equipe da ONG |
 | **Resumo** | Convite de novos usuários com permissões granulares por módulo (ou templates de perfil), aceite do convite e desativação de usuários. |
 | **Ator Principal** | Coordenador da ONG |
 | **Atores Secundários** | — |
@@ -334,8 +336,7 @@
 
 | Ações do Ator | Ações do Sistema |
 |---|---|
-| Informa o e-mail do novo membro e define permissões módulo a módulo | Gera um convite com token de expiração |
-| — | *«include»* aciona "Enviar e-mail transacional" para notificar o convidado |
+| Informa o e-mail do novo membro e define permissões módulo a módulo | Gera um convite com token de expiração e envia um e-mail transacional notificando o convidado |
 | — | Usuário convidado acessa o link, define a senha e a conta é ativada com as permissões definidas |
 | Desativa um usuário, quando necessário | Revoga o acesso imediatamente e registra a ação em auditoria |
 
@@ -380,7 +381,7 @@
 | Ações do Ator | Ações do Sistema |
 |---|---|
 | Inicia o cadastro de uma nova ONG | Exibe formulário com razão social, CNPJ, endereço e logotipo |
-| Preenche os dados institucionais e informa o e-mail do responsável | Cria o novo tenant, isolado dos demais, e associa a ele os dados informados; aciona "Enviar e-mail transacional" para convidar o responsável |
+| Preenche os dados institucionais e informa o e-mail do responsável | Cria o novo tenant, isolado dos demais, associa a ele os dados informados e envia um e-mail transacional convidando o responsável |
 | — | O responsável convidado aceita o convite, define a senha e a conta é ativada como administradora daquele tenant |
 
 **Regras de Negócio, Restrições e Validações**
@@ -444,8 +445,112 @@
 
 ---
 
-## Casos de uso secundários (`<<include>>`)
+## UC11 — Gerenciar Cadastro de Animais
 
-**Ler microchip via OCR** — incluído por UC07. Recebe uma foto do microchip e devolve o número reconhecido (ou falha, ver Exceção II de UC07); a confirmação final é sempre humana.
+| Campo | Descrição |
+|---|---|
+| **Identificação** | UC11 – Gerenciar Cadastro de Animais |
+| **Resumo** | Manutenção do cadastro de animais do tenant: registrar, consultar, editar dados (espécie, porte, saúde, foto, status) e encerrar o cadastro quando aplicável, mantendo o histórico consistente para os demais módulos (ocorrências, resgates, adoção, atendimentos). |
+| **Ator Principal** | Voluntário de Campo ou Coordenador|
+| **Atores Secundários** | Veterinário — não cadastra nem edita diretamente pelo módulo Animais; apenas consulta os dados gerais do cadastro (espécie, porte, status) ao preparar um atendimento, e é informado quando esses dados são alterados por outro membro da equipe |
+| **Pré-condições** | Usuário autenticado com permissão no módulo Animais. |
+| **Pós-condições** | Cadastro criado, atualizado ou consultado, sempre restrito ao tenant do usuário; ação registrada no log de auditoria quando há alteração. |
 
-**Enviar e-mail transacional** — incluído por UC08. Recebe um destinatário e um template (convite ou redefinição de senha) e envia o e-mail; se falhar, o caso de uso que o incluiu trata o erro.
+**Cenário Principal**
+
+| Ações do Ator | Ações do Sistema |
+|---|---|
+| Seleciona "Novo animal" ou acessa a ficha de um animal existente | Exibe formulário com espécie, porte, saúde, foto e status |
+| Preenche ou edita os dados e confirma | Valida os campos obrigatórios, grava o cadastro vinculado ao tenant do usuário, registra a alteração em auditoria e disponibiliza os dados atualizados para consulta do Veterinário (ator secundário) |
+| Consulta a listagem de animais, com filtros | Exibe apenas os animais cadastrados no tenant ativo |
+
+**Regras de Negócio, Restrições e Validações**
+- Todo animal pertence a exatamente um tenant; nenhuma listagem, ficha ou edição alcança animal de outra ONG.
+- O cadastro pode existir sem microchip (ver Cenário Alternativo I).
+
+**Cenário Alternativo I – Cadastro sem microchip no momento**
+
+| Ações do Ator | Ações do Sistema |
+|---|---|
+| Salva o cadastro sem informar o número de microchip | Permite salvar normalmente; o microchip pode ser adicionado depois |
+
+**Cenário de Exceção I – Usuário sem permissão**
+
+| Ações do Ator | Ações do Sistema |
+|---|---|
+| Tenta editar um cadastro sem permissão de escrita no módulo | Nega a ação no backend e exibe mensagem de acesso negado |
+
+---
+
+## UC12 — Gerenciar Cadastro de Pessoas
+
+| Campo | Descrição |
+|---|---|
+| **Identificação** | UC12 – Gerenciar Cadastro de Pessoas |
+| **Resumo** | Manutenção do cadastro de pessoas do tenant (tutores, denunciantes, solicitantes), incluindo dados pessoais, endereço/bairro, registro de CadÚnico quando aplicável, e os papéis que a pessoa desempenha. |
+| **Ator Principal** | Voluntário de Campo ou Coordenador |
+| **Atores Secundários** | — |
+| **Pré-condições** | Usuário autenticado com permissão no módulo Pessoas. |
+| **Pós-condições** | Cadastro de pessoa criado ou atualizado, restrito ao tenant; papéis da pessoa atualizados; alerta de tutor recalculado quando aplicável. |
+
+**Cenário Principal**
+
+| Ações do Ator | Ações do Sistema |
+|---|---|
+| Seleciona "Nova pessoa" ou acessa um cadastro existente | Exibe formulário com dados pessoais, CPF/RG, endereço e bairro |
+| Preenche ou edita os dados e confirma | Valida unicidade de CPF/RG dentro do tenant e grava o cadastro |
+| Ajusta manualmente os papéis da pessoa (tutor, denunciante, solicitante), quando necessário | Atualiza os papéis associados à pessoa |
+
+**Regras de Negócio, Restrições e Validações**
+- CPF/RG é único por tenant; a mesma pessoa pode existir, sem conflito, em ONGs diferentes.
+- Uma pessoa pode acumular múltiplos papéis simultaneamente.
+- O alerta de risco do tutor considera apenas o histórico de ocorrências do tenant ativo.
+
+**Cenário Alternativo I – Papel derivado automaticamente**
+
+| Ações do Ator | Ações do Sistema |
+|---|---|
+| Vincula a pessoa a uma ocorrência, denúncia ou solicitação de resgate/castração | Deriva e atribui automaticamente o papel correspondente, sem exigir edição manual |
+
+**Cenário de Exceção I – CPF/RG já cadastrado no tenant**
+
+| Ações do Ator | Ações do Sistema |
+|---|---|
+| Tenta cadastrar uma pessoa com CPF/RG já existente no mesmo tenant | Impede o cadastro duplicado e sugere o cadastro já existente |
+
+---
+
+## UC13 — Gerenciar Configurações da ONG
+
+| Campo | Descrição |
+|---|---|
+| **Identificação** | UC13 – Gerenciar Configurações da ONG |
+| **Resumo** | Administração dos parâmetros próprios do tenant: dados institucionais, identidade visual (marca), catálogos locais (bairros, tipos de ocorrência, serviços e insumos) e modelos de permissão usados nos convites. |
+| **Ator Principal** | Coordenador da ONG |
+| **Atores Secundários** | — |
+| **Pré-condições** | Coordenador autenticado com permissão de gestão no módulo Configurações. |
+| **Pós-condições** | Configuração do tenant atualizada; alteração registrada em auditoria; nenhuma outra ONG é afetada. |
+
+**Cenário Principal**
+
+| Ações do Ator | Ações do Sistema |
+|---|---|
+| Acessa a área de configurações e escolhe uma seção (dados institucionais, marca, catálogos ou modelos de permissão) | Exibe o formulário correspondente, pré-preenchido com os valores atuais do tenant |
+| Ajusta os dados e confirma | Valida os campos, grava a alteração restrita ao tenant e registra em auditoria |
+
+**Regras de Negócio, Restrições e Validações**
+- Toda configuração pertence a exatamente um tenant; alterações nunca afetam outras ONGs.
+- Catálogos locais (bairros, tipos de ocorrência, serviços, insumos) nascem de uma semente da plataforma no provisionamento (ver UC09) e depois evoluem de forma independente por ONG.
+- A cor de marca gera automaticamente uma rampa de cores com contraste e legibilidade preservados.
+
+**Cenário Alternativo I – ONG não personaliza a marca**
+
+| Ações do Ator | Ações do Sistema |
+|---|---|
+| Não define logo, nome de exibição ou cor | Aplica o tema neutro padrão da plataforma |
+
+**Cenário de Exceção I – Usuário sem permissão de gestão**
+
+| Ações do Ator | Ações do Sistema |
+|---|---|
+| Usuário com permissão apenas de leitura tenta alterar uma configuração | Bloqueia a ação no backend e exibe mensagem de acesso negado |
