@@ -11,10 +11,14 @@ vi.mock("resend", () => ({
 }));
 
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
 import { hashToken, INVITE_TTL_MS, RESET_TTL_MS } from "./lib/tokens";
-import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
+import {
+  insertMembership,
+  resolveMembershipPermissions,
+} from "./lib/memberships";
+import { insertOrganization } from "./lib/organizations";
 import schema from "./schema";
+import { asUser, seedAdmin, seedUser } from "./testHelpers";
 
 const modules = import.meta.glob("./**/*.ts");
 
@@ -50,37 +54,6 @@ afterAll(() => {
   }
 });
 
-async function seedAdmin(t: ReturnType<typeof convexTest>) {
-  const now = Date.now();
-  return await t.run(async (ctx) => {
-    return await ctx.db.insert("users", {
-      nome: "Admin",
-      name: "Admin",
-      email: "admin@ong.local",
-      organizacao: "ONG OOPA",
-      ativo: true,
-      permissions: moduleMapToPermissions(
-        SEED_PERMISSION_TEMPLATES[0].moduleMap,
-      ),
-      criado_em: now,
-    });
-  });
-}
-
-type ConvexTestClient = ReturnType<typeof convexTest>;
-type AuthenticatedTestClient = ReturnType<ConvexTestClient["withIdentity"]>;
-
-async function asUser<TReturn>(
-  t: ConvexTestClient,
-  userId: Id<"users">,
-  run: (apiClient: AuthenticatedTestClient) => Promise<TReturn>,
-) {
-  const client = t.withIdentity({
-    subject: `${userId}`,
-  });
-  return await run(client);
-}
-
 test("convite valido cria usuario inativo e token", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);
@@ -102,7 +75,15 @@ test("convite valido cria usuario inativo e token", async () => {
   });
 
   expect(users?.ativo).toBe(false);
-  expect(users?.permissions).toEqual(["dogs.read"]);
+
+  const membership = await t.run(async (ctx) => {
+    return await ctx.db
+      .query("memberships")
+      .withIndex("by_user", (q) => q.eq("user_id", users!._id))
+      .unique();
+  });
+
+  expect(membership?.permissions).toEqual(["dogs.read"]);
 });
 
 test("convite rejeita email duplicado", async () => {
@@ -181,7 +162,6 @@ test("token de convite expirado e reutilizado sao rejeitados", async () => {
       email: "convidado@ong.local",
       organizacao: "ONG OOPA",
       ativo: false,
-      permissions: ["dogs.read"],
       criado_em: now,
     });
     const token = "expired-token";
@@ -220,17 +200,10 @@ test("token de convite expirado e reutilizado sao rejeitados", async () => {
 
 test("usuario sem permissao nao pode convidar", async () => {
   const t = convexTest(schema, modules);
-  const now = Date.now();
-  const readerId = await t.run(async (ctx) => {
-    return await ctx.db.insert("users", {
-      nome: "Leitor",
-      name: "Leitor",
-      email: "leitor@ong.local",
-      organizacao: "ONG OOPA",
-      ativo: true,
-      permissions: ["dogs.read"],
-      criado_em: now,
-    });
+  const readerId = await seedUser(t, {
+    nome: "Leitor",
+    email: "leitor@ong.local",
+    permissions: ["dogs.read"],
   });
 
   await expect(
@@ -269,7 +242,6 @@ test("reset de senha cria token com expiracao curta", async () => {
       email: "reset@ong.local",
       organizacao: "ONG OOPA",
       ativo: true,
-      permissions: ["dogs.read"],
       criado_em: now,
     });
   });
@@ -286,17 +258,10 @@ test("reset de senha cria token com expiracao curta", async () => {
 
 test("usuario nao pode desativar a propria conta", async () => {
   const t = convexTest(schema, modules);
-  const now = Date.now();
-  const managerId = await t.run(async (ctx) => {
-    return await ctx.db.insert("users", {
-      nome: "Gestor",
-      name: "Gestor",
-      email: "gestor@ong.local",
-      organizacao: "ONG OOPA",
-      ativo: true,
-      permissions: ["users.invite", "users.manage_permissions", "users.deactivate"],
-      criado_em: now,
-    });
+  const managerId = await seedUser(t, {
+    nome: "Gestor",
+    email: "gestor@ong.local",
+    permissions: ["users.invite", "users.manage_permissions", "users.deactivate"],
   });
 
   await seedAdmin(t);
@@ -310,17 +275,10 @@ test("usuario nao pode desativar a propria conta", async () => {
 
 test("list exige permissao de equipe", async () => {
   const t = convexTest(schema, modules);
-  const now = Date.now();
-  const readerId = await t.run(async (ctx) => {
-    return await ctx.db.insert("users", {
-      nome: "Sem equipe",
-      name: "Sem equipe",
-      email: "sem@ong.local",
-      organizacao: "ONG OOPA",
-      ativo: true,
-      permissions: ["dogs.read"],
-      criado_em: now,
-    });
+  const readerId = await seedUser(t, {
+    nome: "Sem equipe",
+    email: "sem@ong.local",
+    permissions: ["dogs.read"],
   });
 
   await expect(
@@ -334,4 +292,71 @@ test("list exige permissao de equipe", async () => {
     client.query(api.users.list, { paginationOpts: { numItems: 25, cursor: null } }),
   );
   expect(list.page.length).toBeGreaterThan(0);
+});
+
+test("permissao vem do vinculo, nao da conta", async () => {
+  const t = convexTest(schema, modules);
+  const userId = await seedUser(t, {
+    nome: "Veterinaria",
+    email: "vet@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  const outraOng = await t.run(async (ctx) => {
+    const organizationId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: organizationId,
+      permissions: ["dogs.read", "dogs.edit", "people.read"],
+    });
+    return organizationId;
+  });
+
+  const perfil = await asUser(t, userId, async (client) => client.query(api.users.me, {}));
+
+  // A ONG ativa e a do vinculo mais antigo; o vinculo com a ONG vizinha existe
+  // e nao vaza permissao para dentro da ONG em que a conta esta operando.
+  expect(perfil?.permissions).toEqual(["dogs.read"]);
+  expect(
+    await t.run(async (ctx) => await resolveMembershipPermissions(ctx, userId, outraOng)),
+  ).toEqual(["dogs.read", "dogs.edit", "people.read"]);
+});
+
+test("organizacao do convite continua texto livre e nao vira ONG", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+
+  await asUser(t, adminId, async (client) => {
+    await client.action(api.users.invite, {
+      nome: "Bruno Agente",
+      email: "agente@prefeitura.local",
+      organizacao: "Prefeitura",
+      permissions: ["dogs.read"],
+    });
+  });
+
+  const { convidado, membership, organizacoes } = await t.run(async (ctx) => {
+    const convidado = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", "agente@prefeitura.local"))
+      .unique();
+    const membership = await ctx.db
+      .query("memberships")
+      .withIndex("by_user", (q) => q.eq("user_id", convidado!._id))
+      .unique();
+    return {
+      convidado,
+      membership,
+      organizacoes: await ctx.db.query("organizations").collect(),
+    };
+  });
+
+  // "Prefeitura" e afiliacao institucional, nao ONG: nenhuma organizacao nova.
+  expect(convidado?.organizacao).toBe("Prefeitura");
+  expect(organizacoes).toHaveLength(1);
+  expect(membership?.organization_id).toBe(organizacoes[0]._id);
 });

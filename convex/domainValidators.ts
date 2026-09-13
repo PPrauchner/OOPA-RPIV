@@ -196,7 +196,15 @@ export const paginationOptsValidator = v.object({
   numItems: v.number(),
 });
 
-export const permissionStringValidator = v.string();
+export const organizationStatusValidator = v.union(
+  v.literal("ativa"),
+  v.literal("suspensa"),
+);
+
+export const membershipAcceptanceValidator = v.union(
+  v.literal("pendente"),
+  v.literal("aceito"),
+);
 
 export function isValidMicrochip(value: string): boolean {
   return /^\d{15}$/.test(value);

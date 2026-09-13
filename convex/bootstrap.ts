@@ -2,10 +2,60 @@ import { createAccount } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, internalQuery } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import {
+  internalAction,
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+} from "./_generated/server";
+import {
+  getMembership,
+  insertMembership,
+  setMembershipPermissions,
+} from "./lib/memberships";
+import { findOrganizationBySlug, insertOrganization } from "./lib/organizations";
 import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
 
 const DEFAULT_ADMIN_EMAIL = "admin@ong.local";
+
+const BOOTSTRAP_ORGANIZATION = {
+  nome: "ONG OOPA",
+  cidade: "Bagé",
+  slug: "oopa",
+};
+
+async function ensureBootstrapOrganization(
+  ctx: MutationCtx,
+): Promise<Id<"organizations">> {
+  const existing = await findOrganizationBySlug(ctx, BOOTSTRAP_ORGANIZATION.slug);
+  return existing?._id ?? (await insertOrganization(ctx, BOOTSTRAP_ORGANIZATION));
+}
+
+/**
+ * O admin de desenvolvimento so pode alguma coisa pelo vinculo: e nele que a
+ * permissao mora.
+ */
+async function ensureBootstrapMembership(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+): Promise<string[]> {
+  const organizationId = await ensureBootstrapOrganization(ctx);
+  const permissions = moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap);
+  const membership = await getMembership(ctx, userId, organizationId);
+
+  if (membership) {
+    await setMembershipPermissions(ctx, membership._id, permissions);
+  } else {
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: organizationId,
+      permissions,
+    });
+  }
+
+  return permissions;
+}
 
 export const getUserByEmail = internalQuery({
   args: { email: v.string() },
@@ -28,13 +78,11 @@ export const syncBootstrapPermissions = internalMutation({
   args: { userId: v.id("users") },
   returns: v.array(v.string()),
   handler: async (ctx, args) => {
-    const permissions = moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap);
     await ctx.db.patch(args.userId, {
-      permissions,
       ativo: true,
       atualizado_em: Date.now(),
     });
-    return permissions;
+    return await ensureBootstrapMembership(ctx, args.userId);
   },
 });
 
@@ -46,16 +94,19 @@ export const insertBootstrapUser = internalMutation({
   returns: v.id("users"),
   handler: async (ctx, args) => {
     const now = Date.now();
-    return await ctx.db.insert("users", {
+    const userId = await ctx.db.insert("users", {
       nome: args.nome,
       name: args.nome,
       email: args.email,
       organizacao: "ONG OOPA",
       ativo: true,
-      permissions: moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap),
       criado_em: now,
       ultimo_acesso_em: now,
     });
+
+    await ensureBootstrapMembership(ctx, userId);
+
+    return userId;
   },
 });
 
@@ -92,8 +143,6 @@ export const ensureDevAdmin = internalAction({
       return { created: false, email };
     }
 
-    const permissions = moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap);
-
     await ctx.runMutation(internal.bootstrap.insertBootstrapUser, {
       email,
       nome: "Administrador",
@@ -111,7 +160,6 @@ export const ensureDevAdmin = internalAction({
         nome: "Administrador",
         organizacao: "ONG OOPA",
         ativo: true,
-        permissions,
         criado_em: Date.now(),
       },
     });

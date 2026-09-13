@@ -14,9 +14,10 @@ import {
   dogSpeciesValidator,
   dogStatusValidator,
   entityTypeValidator,
+  membershipAcceptanceValidator,
   notificationTypeValidator,
   occurrenceCategoryValidator,
-  permissionStringValidator,
+  organizationStatusValidator,
   personPapelValidator,
   personSnapshotValidator,
   publicReportStatusValidator,
@@ -50,6 +51,37 @@ void _authUsersTable;
 export default defineSchema({
   ...otherAuthTables,
 
+  // A raiz do tenant. O slug e publico por desenho — e o link que a ONG
+  // distribui — e imutavel depois de criado (ver `lib/organizations.ts`).
+  organizations: defineTable({
+    nome: v.string(),
+    cidade: v.string(),
+    slug: v.string(),
+    cnpj: v.optional(v.string()),
+    email: v.optional(v.string()),
+    telefone: v.optional(v.string()),
+    situacao: organizationStatusValidator,
+    ...timestampFields,
+  })
+    .index("by_slug", ["slug"])
+    .index("by_situacao", ["situacao"]),
+
+  // O vinculo entre uma conta e uma ONG. E aqui que a permissao mora: a mesma
+  // conta pode ser `manage` numa ONG e `read` em outra.
+  memberships: defineTable({
+    user_id: v.id("users"),
+    organization_id: v.id("organizations"),
+    permissions: v.array(permissionValidator),
+    ativo: v.boolean(),
+    aceite: membershipAcceptanceValidator,
+    aceito_em: v.optional(v.number()),
+    ...timestampFields,
+  })
+    .index("by_user", ["user_id"])
+    .index("by_user_and_organization", ["user_id", "organization_id"])
+    .index("by_organization", ["organization_id"])
+    .index("by_organization_and_active", ["organization_id", "ativo"]),
+
   users: defineTable({
     name: v.optional(v.string()),
     image: v.optional(v.string()),
@@ -62,7 +94,6 @@ export default defineSchema({
     telefone: v.optional(v.string()),
     organizacao: v.string(),
     ativo: v.boolean(),
-    permissions: v.array(permissionStringValidator),
     ultimo_acesso_em: v.optional(v.number()),
     veterinario: v.optional(v.boolean()),
     receber_alertas_resgate: v.optional(v.boolean()),

@@ -8,10 +8,21 @@ import {
   hasPermission,
   type Permission,
 } from "../permissions";
+import { isMembershipEffective, resolveDefaultMembership } from "./memberships";
 
 type AuthCtx = QueryCtx | MutationCtx;
 
-export async function getCurrentUser(ctx: AuthCtx): Promise<Doc<"users">> {
+/**
+ * A conta autenticada com o vinculo em que ela esta operando. Permissao e do
+ * vinculo, nao da conta: sem vinculo efetivo a conta existe, entra, e nao pode
+ * nada dentro de ONG nenhuma.
+ */
+export type AuthenticatedUser = Doc<"users"> & {
+  permissions: Permission[];
+  membership: Doc<"memberships"> | null;
+};
+
+export async function getCurrentUser(ctx: AuthCtx): Promise<AuthenticatedUser> {
   const userId = await getAuthUserId(ctx);
   if (!userId) {
     throw unauthenticated();
@@ -26,21 +37,27 @@ export async function getCurrentUser(ctx: AuthCtx): Promise<Doc<"users">> {
     throw userInactive();
   }
 
-  return user;
+  const membership = await resolveDefaultMembership(ctx, user._id);
+
+  return {
+    ...user,
+    membership,
+    permissions: membership ? [...membership.permissions] : [],
+  };
 }
 
-export async function requireActiveUser(ctx: AuthCtx): Promise<Doc<"users">> {
+export async function requireActiveUser(ctx: AuthCtx): Promise<AuthenticatedUser> {
   return await getCurrentUser(ctx);
 }
 
-export function requirePermission(user: Doc<"users">, permission: Permission): void {
+export function requirePermission(user: AuthenticatedUser, permission: Permission): void {
   if (!hasPermission(user.permissions, permission)) {
     throw forbidden();
   }
 }
 
 export function requireAnyPermission(
-  user: Doc<"users">,
+  user: AuthenticatedUser,
   permissions: readonly Permission[],
 ): void {
   if (!hasAnyPermission(user.permissions, permissions)) {
@@ -48,19 +65,50 @@ export function requireAnyPermission(
   }
 }
 
-export function hasTeamAccess(user: Doc<"users">): boolean {
-  return hasAnyPermission(user.permissions, [
+/**
+ * A ONG em que a conta esta operando. Sem vinculo efetivo nao ha ONG ativa, e
+ * nenhuma acao de dominio faz sentido.
+ */
+export function requireMembership(user: AuthenticatedUser): Doc<"memberships"> {
+  if (!user.membership) {
+    throw forbidden();
+  }
+  return user.membership;
+}
+
+export function hasTeamAccess(permissions: readonly string[]): boolean {
+  return hasAnyPermission(permissions, [
     "users.invite",
     "users.manage_permissions",
     "users.deactivate",
   ]);
 }
 
-export async function countActiveTeamManagers(ctx: MutationCtx): Promise<number> {
-  const users = await ctx.db
-    .query("users")
-    .withIndex("by_active", (q) => q.eq("ativo", true))
+/**
+ * Quantos vinculos efetivos daquela ONG ainda abrem a tela de Equipe. A conta
+ * pode estar ativa e mesmo assim nao contar: quem decide e o vinculo.
+ */
+export async function countActiveTeamManagers(
+  ctx: MutationCtx,
+  organizationId: Doc<"memberships">["organization_id"],
+): Promise<number> {
+  const memberships = await ctx.db
+    .query("memberships")
+    .withIndex("by_organization_and_active", (q) =>
+      q.eq("organization_id", organizationId).eq("ativo", true),
+    )
     .collect();
 
-  return users.filter((user) => hasTeamAccess(user)).length;
+  let count = 0;
+  for (const membership of memberships) {
+    if (!isMembershipEffective(membership) || !hasTeamAccess(membership.permissions)) {
+      continue;
+    }
+    const user = await ctx.db.get("users", membership.user_id);
+    if (user?.ativo) {
+      count += 1;
+    }
+  }
+
+  return count;
 }

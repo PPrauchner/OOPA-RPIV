@@ -8,13 +8,14 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   action,
   internalMutation,
   internalQuery,
   mutation,
   query,
+  type QueryCtx,
 } from "./_generated/server";
 import { recordAudit } from "./audit";
 import { isValidEmail } from "./domainValidators";
@@ -31,8 +32,15 @@ import {
   getCurrentUser,
   hasTeamAccess,
   requireAnyPermission,
+  requireMembership,
   requirePermission,
 } from "./lib/auth";
+import {
+  getMembership,
+  insertMembership,
+  resolveMembershipPermissions,
+  setMembershipPermissions,
+} from "./lib/memberships";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { generateRawToken, hashToken, INVITE_TTL_MS, RESET_TTL_MS } from "./lib/tokens";
 import {
@@ -59,7 +67,19 @@ const userSummaryValidator = v.object({
   receber_alertas_resgate: v.boolean(),
 });
 
-function toUserSummary(user: Doc<"users">) {
+/**
+ * A ficha do usuario e sempre lida de dentro de uma ONG: as permissoes que
+ * aparecem sao as do vinculo dele com **aquela** organizacao.
+ */
+async function toUserSummary(
+  ctx: QueryCtx,
+  user: Doc<"users">,
+  organizationId: Id<"organizations"> | null,
+) {
+  const permissions = organizationId
+    ? await resolveMembershipPermissions(ctx, user._id, organizationId)
+    : [];
+
   return {
     _id: user._id,
     nome: user.nome,
@@ -67,8 +87,8 @@ function toUserSummary(user: Doc<"users">) {
     telefone: user.telefone,
     organizacao: user.organizacao,
     ativo: user.ativo,
-    permissions: user.permissions,
-    moduleMap: permissionsToModuleMap(user.permissions),
+    permissions,
+    moduleMap: permissionsToModuleMap(permissions),
     ultimo_acesso_em: user.ultimo_acesso_em,
     criado_em: user.criado_em,
     veterinario: user.veterinario ?? false,
@@ -100,6 +120,7 @@ const inviteArgs = {
 
 const inviteActorValidator = v.object({
   actorId: v.id("users"),
+  organizationId: v.id("organizations"),
   permissions: v.array(permissionValidator),
 });
 
@@ -109,7 +130,7 @@ export const me = query({
   handler: async (ctx) => {
     try {
       const user = await getCurrentUser(ctx);
-      return toUserSummary(user);
+      return await toUserSummary(ctx, user, user.membership?.organization_id ?? null);
     } catch {
       return null;
     }
@@ -131,6 +152,7 @@ export const list = query({
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
     requireAnyPermission(actor, ["users.invite", "users.manage_permissions"]);
+    const membership = requireMembership(actor);
 
     const search = args.search?.trim().toLowerCase();
     const baseQuery =
@@ -142,7 +164,7 @@ export const list = query({
       .order("desc")
       .paginate(normalizePaginationOpts(args.paginationOpts));
 
-    const page = result.page
+    const visible = result.page
       .filter((user) => {
         if (
           args.organizacao &&
@@ -157,9 +179,13 @@ export const list = query({
           user.nome.toLowerCase().includes(search) ||
           (user.email ?? "").toLowerCase().includes(search)
         );
-      })
-      .map(toUserSummary)
-      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+      });
+
+    const page = (
+      await Promise.all(
+        visible.map((user) => toUserSummary(ctx, user, membership.organization_id)),
+      )
+    ).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
     return {
       page,
@@ -189,13 +215,14 @@ export const get = query({
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
     requireAnyPermission(actor, ["users.invite", "users.manage_permissions"]);
+    const membership = requireMembership(actor);
 
     const user = await ctx.db.get("users", args.userId);
     if (!user) {
       throw notFound("Usuário");
     }
 
-    return toUserSummary(user);
+    return await toUserSummary(ctx, user, membership.organization_id);
   },
 });
 
@@ -204,8 +231,10 @@ export const getInviteActor = internalQuery({
   returns: inviteActorValidator,
   handler: async (ctx) => {
     const actor = await getCurrentUser(ctx);
+    const membership = requireMembership(actor);
     return {
       actorId: actor._id,
+      organizationId: membership.organization_id,
       permissions: validatePermissions(actor.permissions),
     };
   },
@@ -228,6 +257,7 @@ export const createInvite = internalMutation({
     ...inviteArgs,
     token: v.string(),
     actorId: v.id("users"),
+    organizationId: v.id("organizations"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -247,8 +277,15 @@ export const createInvite = internalMutation({
       telefone: args.telefone,
       organizacao: args.organizacao.trim(),
       ativo: false,
-      permissions: args.permissions,
       criado_em: now,
+      criado_por: args.actorId,
+    });
+
+    // A permissao e do vinculo com a ONG que convidou, nunca da conta.
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: args.organizationId,
+      permissions: args.permissions,
       criado_por: args.actorId,
     });
 
@@ -312,6 +349,7 @@ export const invite = action({
       permissions,
       token: rawToken,
       actorId: actor.actorId,
+      organizationId: actor.organizationId,
     });
 
     return null;
@@ -327,26 +365,37 @@ export const updatePermissions = mutation({
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
     requirePermission(actor, "users.manage_permissions");
+    const actorMembership = requireMembership(actor);
 
     const user = await ctx.db.get("users", args.userId);
     if (!user) {
       throw notFound("Usuário");
     }
 
+    // Concessao e sempre local: a ONG mexe no vinculo dela, e so nele.
+    const membership = await getMembership(
+      ctx,
+      args.userId,
+      actorMembership.organization_id,
+    );
+    if (!membership) {
+      throw notFound("Usuário");
+    }
+
     const permissions = validatePermissions(args.permissions);
 
-    if (user.ativo && hasTeamAccess(user) && !hasTeamAccess({ ...user, permissions })) {
-      const managers = await countActiveTeamManagers(ctx);
+    if (
+      user.ativo &&
+      hasTeamAccess(membership.permissions) &&
+      !hasTeamAccess(permissions)
+    ) {
+      const managers = await countActiveTeamManagers(ctx, actorMembership.organization_id);
       if (managers <= 1) {
         throw conflict("Não e possível remover a ultima conta ativa com acesso a Equipe.");
       }
     }
 
-    await ctx.db.patch(args.userId, {
-      permissions,
-      atualizado_em: Date.now(),
-      atualizado_por: actor._id,
-    });
+    await setMembershipPermissions(ctx, membership._id, permissions, actor._id);
 
     await recordAudit(ctx, {
       actorUserId: actor._id,
@@ -418,6 +467,7 @@ export const deactivate = mutation({
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
     requirePermission(actor, "users.deactivate");
+    const actorMembership = requireMembership(actor);
 
     if (args.userId === actor._id) {
       throw forbidden("Você não pode desativar a propria conta.");
@@ -428,8 +478,14 @@ export const deactivate = mutation({
       throw notFound("Usuário");
     }
 
-    if (user.ativo && hasTeamAccess(user)) {
-      const managers = await countActiveTeamManagers(ctx);
+    const permissions = await resolveMembershipPermissions(
+      ctx,
+      args.userId,
+      actorMembership.organization_id,
+    );
+
+    if (user.ativo && hasTeamAccess(permissions)) {
+      const managers = await countActiveTeamManagers(ctx, actorMembership.organization_id);
       if (managers <= 1) {
         throw conflict("Não e possível desativar a ultima conta ativa com acesso a Equipe.");
       }
@@ -504,7 +560,6 @@ export const consumeInviteToken = internalMutation({
     email: v.string(),
     nome: v.string(),
     organizacao: v.string(),
-    permissions: v.array(v.string()),
   }),
   handler: async (ctx, args) => {
     const tokenHash = await hashToken(args.token);
@@ -535,7 +590,6 @@ export const consumeInviteToken = internalMutation({
       email: user.email ?? invite.email,
       nome: user.nome,
       organizacao: user.organizacao,
-      permissions: user.permissions,
     };
   },
 });
@@ -581,7 +635,6 @@ export const acceptInvite = action({
         nome: invite.nome,
         organizacao: invite.organizacao,
         ativo: true,
-        permissions: invite.permissions,
         criado_em: Date.now(),
       },
     });

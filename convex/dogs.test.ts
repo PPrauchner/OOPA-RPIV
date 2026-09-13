@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import { FIXTURE_DOG, FIXTURE_MICROCHIP } from "./testFixtures";
-import { asUser, seedAdmin, storeTestImage } from "./testHelpers";
+import { asUser, seedAdmin, seedUser, storeTestImage } from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -172,16 +172,10 @@ test("list filtra animais pelo status informado", async () => {
 test("usuario sem dogs.read nao lista caes", async () => {
   const t = convexTest(schema, modules);
   const now = Date.now();
-  const readerId = await t.run(async (ctx) => {
-    return await ctx.db.insert("users", {
-      nome: "Sem caes",
-      name: "Sem caes",
-      email: "semcaes@ong.local",
-      organizacao: "ONG OOPA",
-      ativo: true,
-      permissions: ["templates.manage"],
-      criado_em: now,
-    });
+  const readerId = await seedUser(t, {
+    nome: "Sem caes",
+    email: "semcaes@ong.local",
+    permissions: ["templates.manage"],
   });
 
   await expect(

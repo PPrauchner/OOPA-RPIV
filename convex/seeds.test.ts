@@ -5,7 +5,13 @@ import { expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
 import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
-import { asUser, ensureSeeds, seedAdmin } from "./testHelpers";
+import { insertMembership } from "./lib/memberships";
+import {
+  asUser,
+  ensureSeeds,
+  ensureTestOrganization,
+  seedAdmin,
+} from "./testHelpers";
 
 const modules = import.meta.glob("./**/*.ts");
 
@@ -106,14 +112,20 @@ test("schema indexes support lookups used by the domain", async () => {
       throw new Error("Bairro Centro nao encontrado");
     }
 
+    const organizationId = await ensureTestOrganization(ctx);
     const adminId = await ctx.db.insert("users", {
       nome: "Admin Seed",
       name: "Admin Seed",
       email: "seed-admin@ong.local",
       organizacao: "ONG OOPA",
       ativo: true,
-      permissions: moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap),
       criado_em: now,
+    });
+
+    await insertMembership(ctx, {
+      user_id: adminId,
+      organization_id: organizationId,
+      permissions: moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap),
     });
 
     const personId = await ctx.db.insert("people", {

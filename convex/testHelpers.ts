@@ -2,10 +2,40 @@ import type { convexTest } from "convex-test";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
+import type { MutationCtx } from "./_generated/server";
+import { insertMembership } from "./lib/memberships";
+import { findOrganizationBySlug, insertOrganization } from "./lib/organizations";
+import {
+  moduleMapToPermissions,
+  SEED_PERMISSION_TEMPLATES,
+  type Permission,
+} from "./permissions";
 
 export type ConvexTestClient = ReturnType<typeof convexTest>;
 export type AuthenticatedTestClient = ReturnType<ConvexTestClient["withIdentity"]>;
+
+export const TEST_ORGANIZATION_SLUG = "oopa";
+
+/** A ONG padrao dos testes — o vinculo precisa de uma organizacao para existir. */
+export async function ensureTestOrganization(
+  ctx: MutationCtx,
+): Promise<Id<"organizations">> {
+  const existing = await findOrganizationBySlug(ctx, TEST_ORGANIZATION_SLUG);
+  return (
+    existing?._id ??
+    (await insertOrganization(ctx, {
+      nome: "ONG OOPA",
+      cidade: "Bagé",
+      slug: TEST_ORGANIZATION_SLUG,
+    }))
+  );
+}
+
+export async function seedOrganization(
+  t: ConvexTestClient,
+): Promise<Id<"organizations">> {
+  return await t.run(ensureTestOrganization);
+}
 
 export async function ensureSeeds(t: ConvexTestClient) {
   const adminId = await seedAdmin(t);
@@ -17,15 +47,23 @@ export async function ensureSeeds(t: ConvexTestClient) {
 export async function seedAdmin(t: ConvexTestClient) {
   const now = Date.now();
   return await t.run(async (ctx) => {
-    return await ctx.db.insert("users", {
+    const organizationId = await ensureTestOrganization(ctx);
+    const userId = await ctx.db.insert("users", {
       nome: "Admin",
       name: "Admin",
       email: "admin@ong.local",
       organizacao: "ONG OOPA",
       ativo: true,
-      permissions: moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap),
       criado_em: now,
     });
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: organizationId,
+      permissions: moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap),
+    });
+
+    return userId;
   });
 }
 
@@ -84,23 +122,31 @@ export async function seedUser(
   args: {
     nome: string;
     email: string;
-    permissions: string[];
+    permissions: Permission[];
     receber_alertas_resgate?: boolean;
     veterinario?: boolean;
   },
 ): Promise<Id<"users">> {
   const now = Date.now();
   return await t.run(async (ctx) => {
-    return await ctx.db.insert("users", {
+    const organizationId = await ensureTestOrganization(ctx);
+    const userId = await ctx.db.insert("users", {
       nome: args.nome,
       name: args.nome,
       email: args.email,
       organizacao: "ONG OOPA",
       ativo: true,
-      permissions: args.permissions,
       receber_alertas_resgate: args.receber_alertas_resgate,
       veterinario: args.veterinario,
       criado_em: now,
     });
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: organizationId,
+      permissions: args.permissions,
+    });
+
+    return userId;
   });
 }
