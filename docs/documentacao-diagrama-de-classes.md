@@ -10,8 +10,6 @@ Este documento descreve o diagrama unificado do sistema de gestão da ONG. As se
 
 Nas associações, `1` significa exatamente um, `0..1` significa zero ou um, e `0..*` significa zero ou vários. Nos atributos, `[0..1]` indica um valor opcional e `[]` indica uma coleção. O sinal `-` indica atributos privados e o sinal `+` indica operações públicas.
 
-Esta versão substitui a apresentação em cinco diagramas separados. O texto descreve o modelo da imagem, sem representar uma verificação da implementação. Classes presentes apenas na versão anterior, como `DescricaoAnimal`, `ConviteUsuario`, `TokenRedefinicaoSenha`, `ModeloPermissao`, `Servico` e `Insumo`, não integram esta descrição.
-
 ## 2. Pessoas, animais e ocorrências
 
 | Classe | Responsabilidade |
