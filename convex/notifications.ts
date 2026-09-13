@@ -2,9 +2,14 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
-import { entityTypeValidator, isValidMicrochip, normalizeMicrochip, notificationTypeValidator } from "./domainValidators";
+import {
+  entityTypeValidator,
+  isValidMicrochip,
+  normalizeMicrochip,
+  notificationTypeValidator,
+} from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId } from "./lib/auth";
 import { normalizePaginationOpts } from "./lib/pagination";
 import {
   fanOutNotification,
@@ -43,24 +48,33 @@ export const listMine = query({
   }),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     const readFilter = args.readFilter ?? "all";
 
     const baseQuery =
       readFilter === "unread"
         ? ctx.db
             .query("notifications")
-            .withIndex("by_user_unread", (q) =>
-              q.eq("user_id", actor._id).eq("lida", false),
+            .withIndex("by_organization_and_user_unread", (q) =>
+              q
+                .eq("organization_id", organizationId)
+                .eq("user_id", actor._id)
+                .eq("lida", false),
             )
         : readFilter === "read"
           ? ctx.db
               .query("notifications")
-              .withIndex("by_user_unread", (q) =>
-                q.eq("user_id", actor._id).eq("lida", true),
+              .withIndex("by_organization_and_user_unread", (q) =>
+                q
+                  .eq("organization_id", organizationId)
+                  .eq("user_id", actor._id)
+                  .eq("lida", true),
               )
           : ctx.db
               .query("notifications")
-              .withIndex("by_user_and_created", (q) => q.eq("user_id", actor._id));
+              .withIndex("by_organization_and_user_and_created", (q) =>
+                q.eq("organization_id", organizationId).eq("user_id", actor._id),
+              );
 
     const result = await baseQuery
       .order("desc")
@@ -93,9 +107,15 @@ export const unreadCount = query({
   returns: v.number(),
   handler: async (ctx) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     const unread = await ctx.db
       .query("notifications")
-      .withIndex("by_user_unread", (q) => q.eq("user_id", actor._id).eq("lida", false))
+      .withIndex("by_organization_and_user_unread", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("user_id", actor._id)
+          .eq("lida", false),
+      )
       .take(500);
 
     return unread.length;
@@ -136,9 +156,15 @@ export const markAllRead = mutation({
   returns: v.number(),
   handler: async (ctx) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     const unread = await ctx.db
       .query("notifications")
-      .withIndex("by_user_unread", (q) => q.eq("user_id", actor._id).eq("lida", false))
+      .withIndex("by_organization_and_user_unread", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("user_id", actor._id)
+          .eq("lida", false),
+      )
       .collect();
 
     const now = Date.now();
@@ -160,6 +186,7 @@ export const reportDogNotFound = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
 
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
@@ -176,7 +203,7 @@ export const reportDogNotFound = mutation({
 
     const formatted = formatMicrochipForMessage(microchip);
     const recipients = await fanOutNotification(ctx, {
-      organizacao: actor.organizacao,
+      organizationId,
       shouldNotify: (user) =>
         hasPermission(user.permissions, "dogs.create") &&
         hasPermission(user.permissions, "dogs.read"),
@@ -187,6 +214,7 @@ export const reportDogNotFound = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "notifications.reportDogNotFound",
       entityType: "dog",

@@ -71,6 +71,36 @@ export async function listActiveMemberships(
   return memberships.filter(isMembershipEffective);
 }
 
+/**
+ * As contas ativas de uma ONG. A conta em si e global — quem diz que ela
+ * pertence a esta organizacao e o vinculo efetivo, nao o texto livre de
+ * `users.organizacao`.
+ */
+export async function listOrganizationUsers(
+  ctx: MembershipCtx,
+  organizationId: Id<"organizations">,
+): Promise<Doc<"users">[]> {
+  const memberships = await ctx.db
+    .query("memberships")
+    .withIndex("by_organization_and_active", (q) =>
+      q.eq("organization_id", organizationId).eq("ativo", true),
+    )
+    .collect();
+
+  const users: Doc<"users">[] = [];
+  for (const membership of memberships) {
+    if (!isMembershipEffective(membership)) {
+      continue;
+    }
+    const user = await ctx.db.get("users", membership.user_id);
+    if (user?.ativo) {
+      users.push(user);
+    }
+  }
+
+  return users;
+}
+
 export async function resolveMembershipPermissions(
   ctx: MembershipCtx,
   userId: Id<"users">,

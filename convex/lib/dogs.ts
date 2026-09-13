@@ -28,17 +28,21 @@ export function assertValidMicrochip(value: string): string {
 
 export async function dogHasRecentGraveOccurrence(
   ctx: Pick<QueryCtx, "db">,
+  organizationId: Id<"organizations">,
   dogId: Id<"dogs">,
   now: number,
 ): Promise<boolean> {
   const cutoff = now - GRAVE_OCCURRENCE_WINDOW_MS;
   const occurrences = await ctx.db
     .query("occurrences")
-    .withIndex("by_dog", (q) => q.eq("dog_id", dogId))
+    .withIndex("by_organization_and_dog", (q) =>
+      q.eq("organization_id", organizationId).eq("dog_id", dogId),
+    )
     .collect();
 
   return occurrences.some(
-    (occurrence) => occurrence.gravidade === "alta" && occurrence.data_ocorrencia >= cutoff,
+    (occurrence) =>
+      occurrence.gravidade === "alta" && occurrence.data_ocorrencia >= cutoff,
   );
 }
 
@@ -46,10 +50,7 @@ export function canReadDogs(permissions: readonly string[]): boolean {
   return hasPermission(permissions, "dogs.read");
 }
 
-export function filterDogForViewer(
-  dog: Doc<"dogs">,
-  permissions: readonly string[],
-) {
+export function filterDogForViewer(dog: Doc<"dogs">, permissions: readonly string[]) {
   const canSeeHealthNotes = hasPermission(permissions, "dogs.edit");
   const canSeePessoa = hasPermission(permissions, "people.read");
 

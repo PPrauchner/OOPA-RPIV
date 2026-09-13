@@ -1,13 +1,9 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { forbidden, unauthenticated, userInactive } from "../errors";
-import {
-  hasAnyPermission,
-  hasPermission,
-  type Permission,
-} from "../permissions";
+import { hasAnyPermission, hasPermission, type Permission } from "../permissions";
 import { isMembershipEffective, resolveDefaultMembership } from "./memberships";
 
 type AuthCtx = QueryCtx | MutationCtx;
@@ -50,7 +46,10 @@ export async function requireActiveUser(ctx: AuthCtx): Promise<AuthenticatedUser
   return await getCurrentUser(ctx);
 }
 
-export function requirePermission(user: AuthenticatedUser, permission: Permission): void {
+export function requirePermission(
+  user: AuthenticatedUser,
+  permission: Permission,
+): void {
   if (!hasPermission(user.permissions, permission)) {
     throw forbidden();
   }
@@ -74,6 +73,15 @@ export function requireMembership(user: AuthenticatedUser): Doc<"memberships"> {
     throw forbidden();
   }
   return user.membership;
+}
+
+/**
+ * A ONG em que toda escrita e toda listagem desta requisicao acontece. E o
+ * valor que vai para o campo `organization_id` do documento e para a primeira
+ * coluna de todo indice de dominio.
+ */
+export function requireOrganizationId(user: AuthenticatedUser): Id<"organizations"> {
+  return requireMembership(user).organization_id;
 }
 
 export function hasTeamAccess(permissions: readonly string[]): boolean {

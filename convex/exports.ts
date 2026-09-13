@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import { query } from "./_generated/server";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import { buildCsv } from "./lib/csv";
 
 const MAX_EXPORT_ROWS = 5000;
@@ -13,10 +13,17 @@ export const exportDogsCsv = query({
   returns: v.string(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "system.audit_log");
 
     const maxRows = Math.min(args.limit ?? 2000, MAX_EXPORT_ROWS);
-    const dogs = await ctx.db.query("dogs").order("desc").take(maxRows);
+    const dogs = await ctx.db
+      .query("dogs")
+      .withIndex("by_organization_and_status", (q) =>
+        q.eq("organization_id", organizationId),
+      )
+      .order("desc")
+      .take(maxRows);
 
     const rows: Array<Array<string | number | boolean | null | undefined>> = [
       [
@@ -59,10 +66,17 @@ export const exportPeopleCsv = query({
   returns: v.string(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "system.audit_log");
 
     const maxRows = Math.min(args.limit ?? 2000, MAX_EXPORT_ROWS);
-    const people = await ctx.db.query("people").order("desc").take(maxRows);
+    const people = await ctx.db
+      .query("people")
+      .withIndex("by_organization_and_cpf", (q) =>
+        q.eq("organization_id", organizationId),
+      )
+      .order("desc")
+      .take(maxRows);
 
     const rows: Array<Array<string | number | boolean | null | undefined>> = [
       [
@@ -99,10 +113,17 @@ export const exportOccurrencesCsv = query({
   returns: v.string(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "system.audit_log");
 
     const maxRows = Math.min(args.limit ?? 2000, MAX_EXPORT_ROWS);
-    const occurrences = await ctx.db.query("occurrences").order("desc").take(maxRows);
+    const occurrences = await ctx.db
+      .query("occurrences")
+      .withIndex("by_organization_and_date", (q) =>
+        q.eq("organization_id", organizationId),
+      )
+      .order("desc")
+      .take(maxRows);
 
     const rows: Array<Array<string | number | boolean | null | undefined>> = [
       [
@@ -146,7 +167,10 @@ export const exportPersonDogHistoryCsv = query({
     requirePermission(actor, "system.audit_log");
 
     const maxRows = Math.min(args.limit ?? 2000, MAX_EXPORT_ROWS);
-    const history = await ctx.db.query("person_dog_history").order("desc").take(maxRows);
+    const history = await ctx.db
+      .query("person_dog_history")
+      .order("desc")
+      .take(maxRows);
 
     const rows: Array<Array<string | number | boolean | null | undefined>> = [
       [

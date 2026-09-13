@@ -1,9 +1,9 @@
 import { type Infer, v } from "convex/values";
 
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { query } from "./_generated/server";
-import { getCurrentUser } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId } from "./lib/auth";
 import {
   calendarEntityTypeValidator,
   calendarEventTypeValidator,
@@ -16,7 +16,10 @@ const DEFAULT_LIMIT = 200;
 const MAX_LIMIT = 500;
 
 /** Nomes exibidos no título do evento por tipo de atendimento. */
-const APPOINTMENT_TYPE_TITLES: Record<Doc<"service_appointments">["tipo_atendimento"], string> = {
+const APPOINTMENT_TYPE_TITLES: Record<
+  Doc<"service_appointments">["tipo_atendimento"],
+  string
+> = {
   consulta: "Consulta",
   vacina: "Vacina",
   cirurgia: "Cirurgia",
@@ -61,13 +64,15 @@ async function dogName(ctx: QueryCtx, dogId: Doc<"dogs">["_id"]): Promise<string
 
 async function collectAdoptionFollowups(
   ctx: QueryCtx,
+  organizationId: Id<"organizations">,
   inicio: number | undefined,
   fim: number | undefined,
   limit: number,
 ): Promise<CalendarEvent[]> {
   const followups = await ctx.db
     .query("adoption_followups")
-    .withIndex("by_status_and_due", (q) => {
+    .withIndex("by_organization_and_status_and_due", (scope) => {
+      const q = scope.eq("organization_id", organizationId);
       const scoped = q.eq("status", "pendente");
       if (inicio !== undefined && fim !== undefined) {
         return scoped.gte("data_prevista", inicio).lte("data_prevista", fim);
@@ -97,13 +102,15 @@ async function collectAdoptionFollowups(
 
 async function collectCastrations(
   ctx: QueryCtx,
+  organizationId: Id<"organizations">,
   inicio: number | undefined,
   fim: number | undefined,
   limit: number,
 ): Promise<CalendarEvent[]> {
   const requests = await ctx.db
     .query("castration_requests")
-    .withIndex("by_status_and_data_agendada", (q) => {
+    .withIndex("by_organization_and_status_and_data_agendada", (scope) => {
+      const q = scope.eq("organization_id", organizationId);
       const scoped = q.eq("status", "agendada");
       if (inicio !== undefined && fim !== undefined) {
         return scoped.gte("data_agendada", inicio).lte("data_agendada", fim);
@@ -144,13 +151,15 @@ async function collectCastrations(
 
 async function collectAppointments(
   ctx: QueryCtx,
+  organizationId: Id<"organizations">,
   inicio: number | undefined,
   fim: number | undefined,
   limit: number,
 ): Promise<CalendarEvent[]> {
   const appointments = await ctx.db
     .query("service_appointments")
-    .withIndex("by_status_and_date", (q) => {
+    .withIndex("by_organization_and_status_and_date", (scope) => {
+      const q = scope.eq("organization_id", organizationId);
       const scoped = q.eq("status", "agendado");
       if (inicio !== undefined && fim !== undefined) {
         return scoped.gte("data_atendimento", inicio).lte("data_atendimento", fim);
@@ -197,6 +206,7 @@ export const list = query({
   returns: v.array(calendarEventValidator),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
 
     if (args.inicio !== undefined && args.fim !== undefined && args.inicio > args.fim) {
       throw validationError("O período informado é inválido.");
@@ -208,13 +218,37 @@ export const list = query({
     const events: CalendarEvent[] = [];
 
     if (hasPermission(actor.permissions, "adoptions.read")) {
-      events.push(...(await collectAdoptionFollowups(ctx, args.inicio, args.fim, limit)));
+      events.push(
+        ...(await collectAdoptionFollowups(
+          ctx,
+          organizationId,
+          args.inicio,
+          args.fim,
+          limit,
+        )),
+      );
     }
     if (hasPermission(actor.permissions, "castration.read")) {
-      events.push(...(await collectCastrations(ctx, args.inicio, args.fim, limit)));
+      events.push(
+        ...(await collectCastrations(
+          ctx,
+          organizationId,
+          args.inicio,
+          args.fim,
+          limit,
+        )),
+      );
     }
     if (hasPermission(actor.permissions, "appointments.read")) {
-      events.push(...(await collectAppointments(ctx, args.inicio, args.fim, limit)));
+      events.push(
+        ...(await collectAppointments(
+          ctx,
+          organizationId,
+          args.inicio,
+          args.fim,
+          limit,
+        )),
+      );
     }
 
     return events

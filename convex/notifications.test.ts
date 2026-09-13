@@ -3,13 +3,22 @@ import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
-import { asUser, ensureSeeds, seedAdmin, seedUser, storeTestImage } from "./testHelpers";
+import {
+  asUser,
+  ensureSeeds,
+  ensureTestOrganization,
+  seedAdmin,
+  seedOrganization,
+  seedUser,
+  storeTestImage,
+} from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
 
 test("reportDogNotFound notifica equipe com dogs.create e dogs.read", async () => {
   const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
   const adminId = await seedAdmin(t);
   const reporterId = await seedUser(t, {
     nome: "Voluntario",
@@ -26,7 +35,12 @@ test("reportDogNotFound notifica equipe com dogs.create e dogs.read", async () =
   const notifications = await t.run(async (ctx) =>
     ctx.db
       .query("notifications")
-      .withIndex("by_user_unread", (q) => q.eq("user_id", adminId).eq("lida", false))
+      .withIndex("by_organization_and_user_unread", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("user_id", adminId)
+          .eq("lida", false),
+      )
       .collect(),
   );
 
@@ -39,7 +53,9 @@ test("listMine, unreadCount, markRead e markAllRead", async () => {
   const adminId = await seedAdmin(t);
 
   await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
     await ctx.db.insert("notifications", {
+      organization_id: organizationId,
       user_id: adminId,
       tipo: "system",
       titulo: "Teste 1",
@@ -48,6 +64,7 @@ test("listMine, unreadCount, markRead e markAllRead", async () => {
       criado_em: Date.now(),
     });
     await ctx.db.insert("notifications", {
+      organization_id: organizationId,
       user_id: adminId,
       tipo: "system",
       titulo: "Teste 2",
@@ -96,6 +113,7 @@ test("listMine, unreadCount, markRead e markAllRead", async () => {
 
 test("markRead impede acesso a notificacao de outro usuario", async () => {
   const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
   const adminId = await seedAdmin(t);
   const otherId = await seedUser(t, {
     nome: "Outro",
@@ -105,6 +123,7 @@ test("markRead impede acesso a notificacao de outro usuario", async () => {
 
   const notificationId = await t.run(async (ctx) =>
     ctx.db.insert("notifications", {
+      organization_id: organizationId,
       user_id: adminId,
       tipo: "system",
       titulo: "Privada",
@@ -123,12 +142,18 @@ test("markRead impede acesso a notificacao de outro usuario", async () => {
 
 test("ocorrencia legal gera notificacao para read_legal", async () => {
   const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
   await ensureSeeds(t);
   const adminId = await seedAdmin(t);
   const legalReaderId = await seedUser(t, {
     nome: "Juridico",
     email: "legal@ong.local",
-    permissions: ["dogs.read", "occurrences.read", "occurrences.read_legal", "occurrences.create_legal"],
+    permissions: [
+      "dogs.read",
+      "occurrences.read",
+      "occurrences.read_legal",
+      "occurrences.create_legal",
+    ],
   });
 
   const storageId = await storeTestImage(t);
@@ -160,7 +185,12 @@ test("ocorrencia legal gera notificacao para read_legal", async () => {
   const notifications = await t.run(async (ctx) =>
     ctx.db
       .query("notifications")
-      .withIndex("by_user_unread", (q) => q.eq("user_id", legalReaderId).eq("lida", false))
+      .withIndex("by_organization_and_user_unread", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("user_id", legalReaderId)
+          .eq("lida", false),
+      )
       .collect(),
   );
 
@@ -172,7 +202,9 @@ test("ocorrencia legal gera notificacao para read_legal", async () => {
     }),
   );
 
-  const legalNotification = listed.page.find((item) => item.tipo === "legal_occurrence");
+  const legalNotification = listed.page.find(
+    (item) => item.tipo === "legal_occurrence",
+  );
   expect(legalNotification?.href).toContain(`/dogs/${dogId}/occurrences/`);
 });
 

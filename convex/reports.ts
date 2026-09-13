@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { query } from "./_generated/server";
 import { buildCsv } from "./lib/csv";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import {
   APPOINTMENT_TYPE_LABELS,
   CASTRATION_STATUS_LABELS,
@@ -26,7 +26,12 @@ export const reportIdValidator = v.union(
   v.literal("adocoes"),
 );
 
-type ReportId = "castracoes" | "denuncias" | "atendimentos_urgentes" | "atendimentos_veterinarios" | "adocoes";
+type ReportId =
+  | "castracoes"
+  | "denuncias"
+  | "atendimentos_urgentes"
+  | "atendimentos_veterinarios"
+  | "adocoes";
 
 const reportCellValidator = v.object({
   texto: v.string(),
@@ -59,6 +64,7 @@ type ReportResult = {
 };
 
 type ReportFilters = {
+  organizationId: Id<"organizations">;
   inicio?: number;
   fim?: number;
   dogId?: Id<"dogs">;
@@ -66,7 +72,9 @@ type ReportFilters = {
   bairroId?: Id<"bairros">;
 };
 
-const text = (value: string | undefined | null): ReportCell => ({ texto: value?.trim() || "—" });
+const text = (value: string | undefined | null): ReportCell => ({
+  texto: value?.trim() || "—",
+});
 
 /**
  * Data em dd/mm/aaaa no fuso de Sao Paulo. `toISOString()` usaria UTC e jogaria
@@ -119,9 +127,12 @@ async function buildCastrationsReport(
 ): Promise<ReportResult> {
   const requests = await ctx.db
     .query("castration_requests")
-    .withIndex("by_data_solicitacao", (q) => {
+    .withIndex("by_organization_and_data_solicitacao", (scope) => {
+      const q = scope.eq("organization_id", filters.organizationId);
       if (filters.inicio !== undefined && filters.fim !== undefined) {
-        return q.gte("data_solicitacao", filters.inicio).lte("data_solicitacao", filters.fim);
+        return q
+          .gte("data_solicitacao", filters.inicio)
+          .lte("data_solicitacao", filters.fim);
       }
       if (filters.inicio !== undefined) {
         return q.gte("data_solicitacao", filters.inicio);
@@ -204,17 +215,25 @@ async function buildCastrationsReport(
 }
 
 /** Mapa `occurrence_type_id -> tipo`, carregado uma vez por relatório. */
-async function loadOccurrenceTypes(ctx: QueryCtx) {
-  const types = await ctx.db.query("occurrence_types").collect();
+async function loadOccurrenceTypes(ctx: QueryCtx, organizationId: Id<"organizations">) {
+  const types = await ctx.db
+    .query("occurrence_types")
+    .withIndex("by_organization_and_nome", (q) =>
+      q.eq("organization_id", organizationId),
+    )
+    .collect();
   return new Map(types.map((type) => [type._id, type]));
 }
 
 async function listOccurrencesInPeriod(ctx: QueryCtx, filters: ReportFilters) {
   return await ctx.db
     .query("occurrences")
-    .withIndex("by_date", (q) => {
+    .withIndex("by_organization_and_date", (scope) => {
+      const q = scope.eq("organization_id", filters.organizationId);
       if (filters.inicio !== undefined && filters.fim !== undefined) {
-        return q.gte("data_ocorrencia", filters.inicio).lte("data_ocorrencia", filters.fim);
+        return q
+          .gte("data_ocorrencia", filters.inicio)
+          .lte("data_ocorrencia", filters.fim);
       }
       if (filters.inicio !== undefined) {
         return q.gte("data_ocorrencia", filters.inicio);
@@ -240,7 +259,8 @@ async function buildComplaintsReport(
 ): Promise<ReportResult> {
   const publicReports = await ctx.db
     .query("public_reports")
-    .withIndex("by_criado_em", (q) => {
+    .withIndex("by_organization_and_criado_em", (scope) => {
+      const q = scope.eq("organization_id", filters.organizationId);
       if (filters.inicio !== undefined && filters.fim !== undefined) {
         return q.gte("criado_em", filters.inicio).lte("criado_em", filters.fim);
       }
@@ -255,9 +275,10 @@ async function buildComplaintsReport(
     .order("asc")
     .take(MAX_REPORT_ROWS + 1);
 
-  const types = await loadOccurrenceTypes(ctx);
+  const types = await loadOccurrenceTypes(ctx, filters.organizationId);
   const occurrences = (await listOccurrencesInPeriod(ctx, filters)).filter(
-    (occurrence) => types.get(occurrence.occurrence_type_id)?.categoria === "denuncia_externa",
+    (occurrence) =>
+      types.get(occurrence.occurrence_type_id)?.categoria === "denuncia_externa",
   );
 
   const truncado =
@@ -359,7 +380,8 @@ async function buildUrgentCareReport(
 ): Promise<ReportResult> {
   const rescues = await ctx.db
     .query("rescue_requests")
-    .withIndex("by_criado_em", (q) => {
+    .withIndex("by_organization_and_criado_em", (scope) => {
+      const q = scope.eq("organization_id", filters.organizationId);
       if (filters.inicio !== undefined && filters.fim !== undefined) {
         return q.gte("criado_em", filters.inicio).lte("criado_em", filters.fim);
       }
@@ -374,13 +396,16 @@ async function buildUrgentCareReport(
     .order("asc")
     .take(MAX_REPORT_ROWS + 1);
 
-  const types = await loadOccurrenceTypes(ctx);
-  const occurrences = (await listOccurrencesInPeriod(ctx, filters)).filter((occurrence) => {
-    const categoria = types.get(occurrence.occurrence_type_id)?.categoria;
-    return categoria === "risco" || categoria === "legal";
-  });
+  const types = await loadOccurrenceTypes(ctx, filters.organizationId);
+  const occurrences = (await listOccurrencesInPeriod(ctx, filters)).filter(
+    (occurrence) => {
+      const categoria = types.get(occurrence.occurrence_type_id)?.categoria;
+      return categoria === "risco" || categoria === "legal";
+    },
+  );
 
-  const truncado = rescues.length > MAX_REPORT_ROWS || occurrences.length > MAX_REPORT_ROWS;
+  const truncado =
+    rescues.length > MAX_REPORT_ROWS || occurrences.length > MAX_REPORT_ROWS;
 
   type Entry = {
     id: string;
@@ -454,15 +479,7 @@ async function buildUrgentCareReport(
   }
 
   return {
-    colunas: [
-      "Ordem",
-      "Data",
-      "Origem",
-      "Tipo",
-      "Gravidade",
-      "Bairro",
-      "Situação",
-    ],
+    colunas: ["Ordem", "Data", "Origem", "Tipo", "Gravidade", "Bairro", "Situação"],
     linhas,
     resumo: [
       { label: "Atendimentos urgentes", valor: String(linhas.length) },
@@ -486,9 +503,12 @@ async function buildVeterinaryReport(
 ): Promise<ReportResult> {
   const appointments = await ctx.db
     .query("service_appointments")
-    .withIndex("by_date", (q) => {
+    .withIndex("by_organization_and_date", (scope) => {
+      const q = scope.eq("organization_id", filters.organizationId);
       if (filters.inicio !== undefined && filters.fim !== undefined) {
-        return q.gte("data_atendimento", filters.inicio).lte("data_atendimento", filters.fim);
+        return q
+          .gte("data_atendimento", filters.inicio)
+          .lte("data_atendimento", filters.fim);
       }
       if (filters.inicio !== undefined) {
         return q.gte("data_atendimento", filters.inicio);
@@ -537,7 +557,9 @@ async function buildVeterinaryReport(
         text(dog?.nome),
         text(ESPECIE_LABELS[dog?.especie ?? "cao"]),
         text(solicitante),
-        text(`${APPOINTMENT_TYPE_LABELS[appointment.tipo_atendimento]}: ${appointment.historico}`),
+        text(
+          `${APPOINTMENT_TYPE_LABELS[appointment.tipo_atendimento]}: ${appointment.historico}`,
+        ),
         formatCurrency(appointment.valor_total),
         {
           texto: appointment.nota_fiscal_numero ?? (notaUrl ? "Nota anexada" : "—"),
@@ -583,10 +605,13 @@ async function buildAdoptionsReport(
 
   const followups = await ctx.db
     .query("adoption_followups")
-    .withIndex("by_status_and_due", (q) => {
+    .withIndex("by_organization_and_status_and_due", (scope) => {
+      const q = scope.eq("organization_id", filters.organizationId);
       const scoped = q.eq("status", "pendente");
       if (filters.inicio !== undefined && filters.fim !== undefined) {
-        return scoped.gte("data_prevista", filters.inicio).lte("data_prevista", filters.fim);
+        return scoped
+          .gte("data_prevista", filters.inicio)
+          .lte("data_prevista", filters.fim);
       }
       if (filters.inicio !== undefined) {
         return scoped.gte("data_prevista", filters.inicio);
@@ -742,6 +767,7 @@ async function runReport(
   }
 
   const filters: ReportFilters = {
+    organizationId: requireOrganizationId(actor),
     inicio: args.inicio,
     fim: args.fim,
     dogId: args.dogId,
@@ -785,17 +811,34 @@ export const searchEntities = query({
   returns: v.array(v.object({ id: v.string(), label: v.string() })),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "reports.read");
 
     const termo = args.termo?.trim().toLowerCase() ?? "";
     const limite = Math.min(Math.max(args.limite ?? 20, 1), 50);
     const candidates =
       args.tipo === "dogs"
-        ? (await ctx.db.query("dogs").order("desc").take(MAX_REPORT_ROWS)).map((dog) => ({
+        ? (
+            await ctx.db
+              .query("dogs")
+              .withIndex("by_organization_and_status", (q) =>
+                q.eq("organization_id", organizationId),
+              )
+              .order("desc")
+              .take(MAX_REPORT_ROWS)
+          ).map((dog) => ({
             id: dog._id,
             label: dog.nome,
           }))
-        : (await ctx.db.query("people").order("desc").take(MAX_REPORT_ROWS)).map((person) => ({
+        : (
+            await ctx.db
+              .query("people")
+              .withIndex("by_organization_and_cpf", (q) =>
+                q.eq("organization_id", organizationId),
+              )
+              .order("desc")
+              .take(MAX_REPORT_ROWS)
+          ).map((person) => ({
             id: person._id,
             label: person.nome_completo,
           }));

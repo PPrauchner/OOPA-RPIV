@@ -4,15 +4,26 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { FIXTURE_PERSON_WITHOUT_ALERT, FIXTURE_PERSON_WITH_ALERT } from "./testFixtures";
-import { asUser, seedAdmin, seedBairro, seedUser } from "./testHelpers";
+import {
+  FIXTURE_PERSON_WITHOUT_ALERT,
+  FIXTURE_PERSON_WITH_ALERT,
+} from "./testFixtures";
+import {
+  asUser,
+  ensureTestOrganization,
+  seedAdmin,
+  seedBairro,
+  seedUser,
+} from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
 
 async function seedOccurrenceType(t: ReturnType<typeof convexTest>) {
   return await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
     return await ctx.db.insert("occurrence_types", {
+      organization_id: organizationId,
       nome: "Teste",
       categoria: "risco",
       requer_foto: false,
@@ -28,7 +39,9 @@ async function seedDogForPerson(
   personId: Id<"people">,
 ): Promise<Id<"dogs">> {
   return await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
     return await ctx.db.insert("dogs", {
+      organization_id: organizationId,
       microchip: "111111111111111",
       nome: "Rex",
       sexo: "macho",
@@ -165,7 +178,9 @@ test("alerta vermelho e amarelo derivam de ocorrencias atribuiveis", async () =>
   const dogId = await seedDogForPerson(t, personId);
 
   await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
     await ctx.db.insert("occurrences", {
+      organization_id: organizationId,
       dog_id: dogId,
       pessoa_id: personId,
       atribuivel_a_pessoa: true,
@@ -185,7 +200,9 @@ test("alerta vermelho e amarelo derivam de ocorrencias atribuiveis", async () =>
   expect(yellow?.alert?.media_count).toBe(1);
 
   await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
     await ctx.db.insert("occurrences", {
+      organization_id: organizationId,
       dog_id: dogId,
       pessoa_id: personId,
       atribuivel_a_pessoa: true,

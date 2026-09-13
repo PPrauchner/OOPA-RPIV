@@ -4,7 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { recordAudit } from "./audit";
 import { conflict, notFound, validationError } from "./errors";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import {
   modulePermissionMapValidator,
   permissionValidator,
@@ -64,9 +64,13 @@ export const listForInvite = query({
   ),
   handler: async (ctx) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "users.invite");
 
-    const templates = await ctx.db.query("permission_templates").collect();
+    const templates = await ctx.db
+      .query("permission_templates")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+      .collect();
     return templates
       .filter((template) => template.ativo)
       .map((template) => ({
@@ -87,10 +91,14 @@ export const list = query({
   returns: v.array(templateValidator),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "templates.manage");
 
     const search = args.search?.trim().toLowerCase();
-    const templates = await ctx.db.query("permission_templates").collect();
+    const templates = await ctx.db
+      .query("permission_templates")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+      .collect();
 
     return templates
       .filter((template) => {
@@ -135,6 +143,7 @@ export const create = mutation({
   returns: v.id("permission_templates"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "templates.manage");
 
     const nome = args.nome.trim();
@@ -142,14 +151,20 @@ export const create = mutation({
       throw validationError("Nome obrigatório.");
     }
 
-    const existing = await ctx.db.query("permission_templates").collect();
-    if (existing.some((template) => template.nome.toLowerCase() === nome.toLowerCase())) {
+    const existing = await ctx.db
+      .query("permission_templates")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+      .collect();
+    if (
+      existing.some((template) => template.nome.toLowerCase() === nome.toLowerCase())
+    ) {
       throw conflict("Já existe um template com este nome.");
     }
 
     const now = Date.now();
     const permissions = validatePermissions(args.permissions);
     const templateId = await ctx.db.insert("permission_templates", {
+      organization_id: organizationId,
       nome,
       descricao: args.descricao.trim(),
       permissions,
@@ -159,6 +174,7 @@ export const create = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "templates.create",
       entityType: "permission_template",
@@ -180,6 +196,7 @@ export const update = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "templates.manage");
 
     const template = await ctx.db.get("permission_templates", args.templateId);
@@ -199,6 +216,7 @@ export const update = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "templates.update",
       entityType: "permission_template",
@@ -215,6 +233,7 @@ export const duplicate = mutation({
   returns: v.id("permission_templates"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "templates.manage");
 
     const template = await ctx.db.get("permission_templates", args.templateId);
@@ -225,6 +244,7 @@ export const duplicate = mutation({
     const now = Date.now();
     const nome = `${template.nome} (copia)`;
     const templateId = await ctx.db.insert("permission_templates", {
+      organization_id: organizationId,
       nome,
       descricao: template.descricao,
       permissions: template.permissions,
@@ -234,6 +254,7 @@ export const duplicate = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "templates.duplicate",
       entityType: "permission_template",
@@ -253,6 +274,7 @@ export const setActive = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "templates.manage");
 
     const template = await ctx.db.get("permission_templates", args.templateId);
@@ -267,6 +289,7 @@ export const setActive = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: args.ativo ? "templates.activate" : "templates.deactivate",
       entityType: "permission_template",

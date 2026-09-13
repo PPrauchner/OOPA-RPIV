@@ -13,7 +13,13 @@ import {
   supplyCategoryValidator,
 } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
-import { getCurrentUser, requireAnyPermission, requirePermission } from "./lib/auth";
+import {
+  getCurrentUser,
+  requireAnyPermission,
+  requireOrganizationId,
+  requirePermission,
+} from "./lib/auth";
+import { listOrganizationUsers } from "./lib/memberships";
 import { validateNotaFiscalStorage } from "./lib/storage";
 import { fanOutNotification } from "./lib/notifications";
 import { normalizePaginationOpts } from "./lib/pagination";
@@ -268,7 +274,9 @@ async function buildAppointmentListItem(
 ) {
   const [dog, person, veterinarian, notaFiscalUrl] = await Promise.all([
     ctx.db.get("dogs", appointment.dog_id),
-    appointment.solicitante_id ? ctx.db.get("people", appointment.solicitante_id) : null,
+    appointment.solicitante_id
+      ? ctx.db.get("people", appointment.solicitante_id)
+      : null,
     buildVeterinarianSummary(ctx, appointment.veterinario_user_id),
     appointment.nota_fiscal_storage_id
       ? ctx.storage.getUrl(appointment.nota_fiscal_storage_id)
@@ -294,7 +302,9 @@ async function buildAppointmentListItem(
           microchip: dog.microchip,
         }
       : null,
-    solicitante: person ? { _id: person._id, nome_completo: person.nome_completo } : null,
+    solicitante: person
+      ? { _id: person._id, nome_completo: person.nome_completo }
+      : null,
     veterinario: veterinarian,
   };
 }
@@ -305,8 +315,8 @@ async function buildMedicalRecord(
 ) {
   const [veterinario, anexosUrls] = await Promise.all([
     buildVeterinarianSummary(ctx, record.veterinario_user_id),
-    Promise.all(record.anexos.map((storageId) => ctx.storage.getUrl(storageId))).then((urls) =>
-      urls.filter((url): url is string => Boolean(url)),
+    Promise.all(record.anexos.map((storageId) => ctx.storage.getUrl(storageId))).then(
+      (urls) => urls.filter((url): url is string => Boolean(url)),
     ),
   ]);
 
@@ -342,6 +352,7 @@ export const list = query({
   }),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "appointments.read");
 
     if (args.inicio !== undefined && args.fim !== undefined && args.inicio > args.fim) {
@@ -350,28 +361,47 @@ export const list = query({
 
     const appointments = ctx.db.query("service_appointments");
     const baseQuery = args.dogId
-      ? appointments.withIndex("by_dog_and_date", (q) => q.eq("dog_id", args.dogId!))
+      ? appointments.withIndex("by_organization_and_dog_and_date", (q) =>
+          q.eq("organization_id", organizationId).eq("dog_id", args.dogId!),
+        )
       : args.solicitanteId
-        ? appointments.withIndex("by_person_and_date", (q) =>
-          q.eq("solicitante_id", args.solicitanteId),
+        ? appointments.withIndex("by_organization_and_person_and_date", (q) =>
+            q
+              .eq("organization_id", organizationId)
+              .eq("solicitante_id", args.solicitanteId),
           )
         : args.status
-          ? appointments.withIndex("by_status_and_date", (q) => q.eq("status", args.status!))
+          ? appointments.withIndex("by_organization_and_status_and_date", (q) =>
+              q.eq("organization_id", organizationId).eq("status", args.status!),
+            )
           : args.inicio !== undefined && args.fim !== undefined
             ? ctx.db
                 .query("service_appointments")
-                .withIndex("by_date", (q) =>
-                  q.gte("data_atendimento", args.inicio!).lte("data_atendimento", args.fim!),
+                .withIndex("by_organization_and_date", (q) =>
+                  q
+                    .eq("organization_id", organizationId)
+                    .gte("data_atendimento", args.inicio!)
+                    .lte("data_atendimento", args.fim!),
                 )
             : args.inicio !== undefined
               ? ctx.db
                   .query("service_appointments")
-                  .withIndex("by_date", (q) => q.gte("data_atendimento", args.inicio!))
+                  .withIndex("by_organization_and_date", (q) =>
+                    q
+                      .eq("organization_id", organizationId)
+                      .gte("data_atendimento", args.inicio!),
+                  )
               : args.fim !== undefined
                 ? ctx.db
                     .query("service_appointments")
-                    .withIndex("by_date", (q) => q.lte("data_atendimento", args.fim!))
-                : appointments.withIndex("by_date");
+                    .withIndex("by_organization_and_date", (q) =>
+                      q
+                        .eq("organization_id", organizationId)
+                        .lte("data_atendimento", args.fim!),
+                    )
+                : appointments.withIndex("by_organization_and_date", (q) =>
+                    q.eq("organization_id", organizationId),
+                  );
 
     const result = await baseQuery
       .order("desc")
@@ -411,6 +441,7 @@ export const get = query({
   returns: appointmentDetailValidator,
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "appointments.read");
     const appointment = await getAppointmentOrThrow(ctx, args.appointmentId);
     const summary = await buildAppointmentListItem(ctx, appointment);
@@ -445,7 +476,9 @@ export const get = query({
       ),
       ctx.db
         .query("medical_records")
-        .withIndex("by_appointment", (q) => q.eq("appointment_id", appointment._id))
+        .withIndex("by_organization_and_appointment", (q) =>
+          q.eq("organization_id", organizationId).eq("appointment_id", appointment._id),
+        )
         .unique(),
     ]);
 
@@ -464,14 +497,10 @@ export const listVeterinarians = query({
   returns: v.array(veterinarianSummaryValidator),
   handler: async (ctx) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requireAnyPermission(actor, ["appointments.read", "appointments.create"]);
 
-    const users = await ctx.db
-      .query("users")
-      .withIndex("by_organization_and_active", (q) =>
-        q.eq("organizacao", actor.organizacao).eq("ativo", true),
-      )
-      .take(200);
+    const users = await listOrganizationUsers(ctx, organizationId);
 
     return users
       .filter((user) => user.veterinario === true)
@@ -492,13 +521,18 @@ export const listMedicalRecordsByDog = query({
   }),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "appointments.read");
     const result = await ctx.db
       .query("medical_records")
-      .withIndex("by_dog_and_date", (q) => q.eq("dog_id", args.dogId))
+      .withIndex("by_organization_and_dog_and_date", (q) =>
+        q.eq("organization_id", organizationId).eq("dog_id", args.dogId),
+      )
       .order("desc")
       .paginate(normalizePaginationOpts(args.paginationOpts));
-    const page = await Promise.all(result.page.map((record) => buildMedicalRecord(ctx, record)));
+    const page = await Promise.all(
+      result.page.map((record) => buildMedicalRecord(ctx, record)),
+    );
 
     return {
       page,
@@ -527,6 +561,7 @@ export const create = mutation({
   returns: v.id("service_appointments"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "appointments.create");
 
     const dog = await ctx.db.get("dogs", args.dogId);
@@ -538,7 +573,11 @@ export const create = mutation({
     }
 
     const veterinarian = await ctx.db.get("users", args.veterinarioUserId);
-    if (!veterinarian || !veterinarian.ativo || veterinarian.organizacao !== actor.organizacao) {
+    if (
+      !veterinarian ||
+      !veterinarian.ativo ||
+      veterinarian.organizacao !== actor.organizacao
+    ) {
       throw validationError("Selecione um veterinário ativo da organização.");
     }
     if (veterinarian.veterinario !== true) {
@@ -556,10 +595,15 @@ export const create = mutation({
     const desconto = args.descontoValor ?? 0;
     assertNonNegativeMoney(desconto);
 
-    const subtotal = services.reduce(
-      (total, { line }) => total + line.quantidade * line.valor_unitario,
-      0,
-    ) + supplies.reduce((total, { line }) => total + line.quantidade * line.valor_unitario, 0);
+    const subtotal =
+      services.reduce(
+        (total, { line }) => total + line.quantidade * line.valor_unitario,
+        0,
+      ) +
+      supplies.reduce(
+        (total, { line }) => total + line.quantidade * line.valor_unitario,
+        0,
+      );
     if (desconto > subtotal) {
       throw validationError("O desconto não pode ser maior que o subtotal.");
     }
@@ -576,6 +620,7 @@ export const create = mutation({
 
     const now = Date.now();
     const appointmentId = await ctx.db.insert("service_appointments", {
+      organization_id: organizationId,
       dog_id: args.dogId,
       solicitante_id: args.solicitanteId,
       veterinario_user_id: args.veterinarioUserId,
@@ -597,7 +642,9 @@ export const create = mutation({
       nota_fiscal_storage_id: args.notaFiscalStorageId,
       nota_fiscal_numero: normalizeOptionalText(args.notaFiscalNumero),
       nota_fiscal_valor:
-        args.notaFiscalValor === undefined ? undefined : roundMoney(args.notaFiscalValor),
+        args.notaFiscalValor === undefined
+          ? undefined
+          : roundMoney(args.notaFiscalValor),
       data_emissao_nota_fiscal: args.dataEmissaoNotaFiscal,
       status: "agendado",
       criado_em: now,
@@ -605,6 +652,7 @@ export const create = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "appointments.create",
       entityType: "appointment",
@@ -618,6 +666,7 @@ export const create = mutation({
 
     if (args.notaFiscalStorageId) {
       await recordAudit(ctx, {
+        organizationId,
         actorUserId: actor._id,
         action: "appointments.nota_fiscal_upload",
         entityType: "appointment",
@@ -638,6 +687,7 @@ export const complete = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "appointments.manage");
     const appointment = await getAppointmentOrThrow(ctx, args.appointmentId);
     if (appointment.status === "cancelado") {
@@ -651,7 +701,10 @@ export const complete = mutation({
       }
     }
     if (medicalRecord?.temperatura_c !== undefined) {
-      if (!Number.isFinite(medicalRecord.temperatura_c) || medicalRecord.temperatura_c <= 0) {
+      if (
+        !Number.isFinite(medicalRecord.temperatura_c) ||
+        medicalRecord.temperatura_c <= 0
+      ) {
         throw validationError("A temperatura deve ser maior que zero.");
       }
     }
@@ -664,11 +717,15 @@ export const complete = mutation({
     });
 
     let medicalRecordId: Id<"medical_records"> | null = null;
-    const isClinical = appointmentTypeForMedicalRecord.has(appointment.tipo_atendimento);
+    const isClinical = appointmentTypeForMedicalRecord.has(
+      appointment.tipo_atendimento,
+    );
     if (isClinical) {
       const existingRecord = await ctx.db
         .query("medical_records")
-        .withIndex("by_appointment", (q) => q.eq("appointment_id", appointment._id))
+        .withIndex("by_organization_and_appointment", (q) =>
+          q.eq("organization_id", organizationId).eq("appointment_id", appointment._id),
+        )
         .unique();
       const fields = {
         dog_id: appointment.dog_id,
@@ -692,6 +749,7 @@ export const complete = mutation({
         medicalRecordId = existingRecord._id;
       } else {
         medicalRecordId = await ctx.db.insert("medical_records", {
+          organization_id: organizationId,
           ...fields,
           criado_em: Date.now(),
           criado_por: actor._id,
@@ -703,7 +761,7 @@ export const complete = mutation({
     let notified = 0;
     if (!wasCompleted && dog && !dog.microchip) {
       notified = await fanOutNotification(ctx, {
-        organizacao: actor.organizacao,
+        organizationId,
         shouldNotify: (user) => hasPermission(user.permissions, "dogs.edit"),
         tipo: "microchip_pendente",
         titulo: "Microchip pendente após atendimento",
@@ -714,6 +772,7 @@ export const complete = mutation({
     }
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "appointments.complete",
       entityType: "appointment",
@@ -734,6 +793,7 @@ export const cancel = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "appointments.manage");
     const appointment = await getAppointmentOrThrow(ctx, args.appointmentId);
     if (appointment.status === "realizado") {
@@ -749,6 +809,7 @@ export const cancel = mutation({
       atualizado_por: actor._id,
     });
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "appointments.cancel",
       entityType: "appointment",

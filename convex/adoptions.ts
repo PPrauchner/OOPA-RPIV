@@ -11,7 +11,12 @@ import {
   type AdoptionPayloadInput,
 } from "./lib/adoptions";
 import { createInitialAdoptionFollowup } from "./lib/adoptionFollowups";
-import { getCurrentUser, requireAnyPermission, requirePermission } from "./lib/auth";
+import {
+  getCurrentUser,
+  requireAnyPermission,
+  requireOrganizationId,
+  requirePermission,
+} from "./lib/auth";
 import { validatePdfStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
 import { mutation, query } from "./_generated/server";
@@ -59,7 +64,10 @@ export const listOngStaff = query({
     const actor = await getCurrentUser(ctx);
     requireAnyPermission(actor, ["occurrences.create_adocao", "adoptions.create"]);
 
-    const users = await ctx.db.query("users").withIndex("by_active", (q) => q.eq("ativo", true)).take(200);
+    const users = await ctx.db
+      .query("users")
+      .withIndex("by_active", (q) => q.eq("ativo", true))
+      .take(200);
     return users
       .filter((user) => user.ativo && user.organizacao === actor.organizacao)
       .sort((left, right) => left.nome.localeCompare(right.nome, "pt-BR"))
@@ -79,6 +87,7 @@ export const evaluatePerson = query({
   returns: evaluatePersonValidator,
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
     }
@@ -96,8 +105,18 @@ export const evaluatePerson = query({
       throw notFound("Pessoa");
     }
 
-    const assessment = await buildPersonAssessment(ctx, args.personId, actor.permissions);
-    const bairroWarning = await computeBairroWarning(ctx, args.dogId, args.personId);
+    const assessment = await buildPersonAssessment(
+      ctx,
+      organizationId,
+      args.personId,
+      actor.permissions,
+    );
+    const bairroWarning = await computeBairroWarning(
+      ctx,
+      organizationId,
+      args.dogId,
+      args.personId,
+    );
 
     return {
       pessoa: assessment,
@@ -124,6 +143,7 @@ export const create = mutation({
   returns: v.id("occurrences"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requireAnyPermission(actor, ["occurrences.create_adocao", "adoptions.create"]);
 
     const dog = await ctx.db.get("dogs", args.dogId);
@@ -171,7 +191,9 @@ export const create = mutation({
     const occurrenceId = await createOccurrenceWithHistory(ctx, actor, {
       dog,
       typeName: "Adoção",
-      descricao: args.descricao?.trim() || `Adoção: termo ${adoptionPayload.numero_termo_adocao}`,
+      descricao:
+        args.descricao?.trim() ||
+        `Adoção: termo ${adoptionPayload.numero_termo_adocao}`,
       data_ocorrencia: args.data_adocao,
       new_pessoa_id: args.personId,
       adoption_payload: adoptionPayload,
@@ -180,6 +202,7 @@ export const create = mutation({
     });
 
     const followupId = await createInitialAdoptionFollowup(ctx, {
+      organizationId,
       dogId: args.dogId,
       pessoaId: args.personId,
       occurrenceIdAdocao: occurrenceId,
@@ -188,6 +211,7 @@ export const create = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "adoptions.create",
       entityType: "occurrence",
@@ -202,6 +226,7 @@ export const create = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "adoptionFollowups.create",
       entityType: "adoption_followup",
@@ -224,6 +249,7 @@ export const returnToOng = mutation({
   returns: v.id("occurrences"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "occurrences.create_adocao");
 
     const dog = await ctx.db.get("dogs", args.dogId);
@@ -250,6 +276,7 @@ export const returnToOng = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "adoptions.returnToOng",
       entityType: "occurrence",
@@ -273,6 +300,7 @@ export const transferTutor = mutation({
   returns: v.id("occurrences"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "occurrences.create_adocao");
 
     const dog = await ctx.db.get("dogs", args.dogId);
@@ -309,6 +337,7 @@ export const transferTutor = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "adoptions.transferTutor",
       entityType: "occurrence",

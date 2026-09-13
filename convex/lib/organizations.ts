@@ -36,6 +36,30 @@ export async function findOrganizationBySlug(
     .unique();
 }
 
+/**
+ * A ONG do canal publico. A rota de denuncia ainda e `/denuncia`, sem o slug
+ * que o ADR 0001 preve (`/o/{slug}/denuncia`), entao a regra interina e: a
+ * unica ONG ativa da base. Havendo mais de uma, o canal publico nao tem como
+ * decidir e recusa — que e exatamente o sinal de que a rota por slug precisa
+ * existir.
+ */
+export async function resolvePublicOrganization(
+  ctx: OrganizationCtx,
+): Promise<Doc<"organizations">> {
+  const ativas = await ctx.db
+    .query("organizations")
+    .withIndex("by_situacao", (q) => q.eq("situacao", "ativa"))
+    .take(2);
+
+  if (ativas.length !== 1) {
+    throw validationError(
+      "O canal público de denúncias precisa da ONG na rota para saber a quem a denúncia se destina.",
+    );
+  }
+
+  return ativas[0];
+}
+
 export async function insertOrganization(
   ctx: MutationCtx,
   input: NewOrganization,

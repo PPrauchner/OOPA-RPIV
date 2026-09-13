@@ -78,18 +78,26 @@ export async function asUser<TReturn>(
 
 export async function storeTestImage(t: ConvexTestClient): Promise<Id<"_storage">> {
   return await t.run(async (ctx) => {
-    const file = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "test.png", {
-      type: "image/png",
-    });
+    const file = new File(
+      [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])],
+      "test.png",
+      {
+        type: "image/png",
+      },
+    );
     return await ctx.storage.store(file);
   });
 }
 
 export async function storeTestPdf(t: ConvexTestClient): Promise<Id<"_storage">> {
   return await t.run(async (ctx) => {
-    const file = new File([new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])], "termo.pdf", {
-      type: "application/pdf",
-    });
+    const file = new File(
+      [new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])],
+      "termo.pdf",
+      {
+        type: "application/pdf",
+      },
+    );
     return await ctx.storage.store(file);
   });
 }
@@ -109,7 +117,9 @@ export async function seedBairro(
   nome = "Centro",
 ): Promise<Id<"bairros">> {
   return await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
     return await ctx.db.insert("bairros", {
+      organization_id: organizationId,
       nome,
       ativo: true,
       criado_em: Date.now(),

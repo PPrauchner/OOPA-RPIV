@@ -3,9 +3,13 @@ import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
 import { recordAudit } from "./audit";
-import { dogStatusValidator, personPapelValidator, severityValidator } from "./domainValidators";
+import {
+  dogStatusValidator,
+  personPapelValidator,
+  severityValidator,
+} from "./domainValidators";
 import { forbidden, notFound } from "./errors";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { normalizeCpf, normalizeRg } from "./domainValidators";
 import {
@@ -162,14 +166,16 @@ export const create = mutation({
   returns: v.id("people"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "people.create");
 
     const data = await persistPerson(ctx, args);
-    await assertUniqueCpf(ctx, data.cpf);
-    await assertUniqueRg(ctx, data.rg);
+    await assertUniqueCpf(ctx, organizationId, data.cpf);
+    await assertUniqueRg(ctx, organizationId, data.rg);
 
     const now = Date.now();
     const personId = await ctx.db.insert("people", {
+      organization_id: organizationId,
       ...data,
       papeis: args.papeis ?? [],
       criado_em: now,
@@ -177,6 +183,7 @@ export const create = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "people.create",
       entityType: "person",
@@ -196,6 +203,7 @@ export const update = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "people.edit");
 
     const person = await ctx.db.get("people", args.personId);
@@ -204,8 +212,8 @@ export const update = mutation({
     }
 
     const data = await persistPerson(ctx, args);
-    await assertUniqueCpf(ctx, data.cpf, args.personId);
-    await assertUniqueRg(ctx, data.rg, args.personId);
+    await assertUniqueCpf(ctx, organizationId, data.cpf, args.personId);
+    await assertUniqueRg(ctx, organizationId, data.rg, args.personId);
 
     const now = Date.now();
     await ctx.db.patch(args.personId, {
@@ -216,6 +224,7 @@ export const update = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "people.update",
       entityType: "person",
@@ -248,6 +257,7 @@ export const checkDuplicate = query({
   }),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (
       !hasPermission(actor.permissions, "people.create") &&
       !hasPermission(actor.permissions, "people.edit")
@@ -262,7 +272,9 @@ export const checkDuplicate = query({
     if (cpf.length === 11) {
       const match = await ctx.db
         .query("people")
-        .withIndex("by_cpf", (q) => q.eq("cpf", cpf))
+        .withIndex("by_organization_and_cpf", (q) =>
+          q.eq("organization_id", organizationId).eq("cpf", cpf),
+        )
         .unique();
       if (match && match._id !== args.excludePersonId) {
         result.cpf = { exists: true, nome: match.nome_completo };
@@ -273,7 +285,9 @@ export const checkDuplicate = query({
     if (rg.length >= 5) {
       const match = await ctx.db
         .query("people")
-        .withIndex("by_rg", (q) => q.eq("rg", rg))
+        .withIndex("by_organization_and_rg", (q) =>
+          q.eq("organization_id", organizationId).eq("rg", rg),
+        )
         .unique();
       if (match && match._id !== args.excludePersonId) {
         result.rg = { exists: true, nome: match.nome_completo };
@@ -291,6 +305,7 @@ export const get = query({
   returns: v.union(personDetailValidator, v.null()),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "people.read")) {
       throw forbidden();
     }
@@ -301,16 +316,22 @@ export const get = query({
     }
 
     const canSeeSensitive = canReadSensitivePersonData(actor.permissions);
-    const bairro = person.bairro_id ? await ctx.db.get("bairros", person.bairro_id) : null;
+    const bairro = person.bairro_id
+      ? await ctx.db.get("bairros", person.bairro_id)
+      : null;
 
     const currentDogs = await ctx.db
       .query("dogs")
-      .withIndex("by_pessoa", (q) => q.eq("pessoa_atual_id", args.personId))
+      .withIndex("by_organization_and_pessoa", (q) =>
+        q.eq("organization_id", organizationId).eq("pessoa_atual_id", args.personId),
+      )
       .collect();
 
     const historyRows = await ctx.db
       .query("person_dog_history")
-      .withIndex("by_pessoa", (q) => q.eq("pessoa_id", args.personId))
+      .withIndex("by_organization_and_pessoa", (q) =>
+        q.eq("organization_id", organizationId).eq("pessoa_id", args.personId),
+      )
       .collect();
 
     const history = await Promise.all(
@@ -345,15 +366,22 @@ export const get = query({
       | undefined;
 
     if (canSeeSensitive) {
-      const alertSummary = await computePersonAlert(ctx, args.personId);
-      const attributable = await getAttributableOccurrences(ctx, args.personId);
+      const alertSummary = await computePersonAlert(ctx, organizationId, args.personId);
+      const attributable = await getAttributableOccurrences(
+        ctx,
+        organizationId,
+        args.personId,
+      );
       const alertOccurrences = attributable.filter(
-        (occurrence) => occurrence.gravidade === "alta" || occurrence.gravidade === "media",
+        (occurrence) =>
+          occurrence.gravidade === "alta" || occurrence.gravidade === "media",
       );
 
       const occurrences = await Promise.all(
         alertOccurrences.map(async (occurrence) => {
-          const dog = occurrence.dog_id ? await ctx.db.get("dogs", occurrence.dog_id) : null;
+          const dog = occurrence.dog_id
+            ? await ctx.db.get("dogs", occurrence.dog_id)
+            : null;
           return {
             _id: occurrence._id,
             gravidade: occurrence.gravidade,
@@ -426,6 +454,7 @@ export const list = query({
   }),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "people.read")) {
       throw forbidden();
     }
@@ -437,8 +466,16 @@ export const list = query({
 
     const bairroFilter = args.bairro_id;
     const baseQuery = bairroFilter
-      ? ctx.db.query("people").withIndex("by_bairro", (q) => q.eq("bairro_id", bairroFilter))
-      : ctx.db.query("people");
+      ? ctx.db
+          .query("people")
+          .withIndex("by_organization_and_bairro", (q) =>
+            q.eq("organization_id", organizationId).eq("bairro_id", bairroFilter),
+          )
+      : ctx.db
+          .query("people")
+          .withIndex("by_organization_and_cpf", (q) =>
+            q.eq("organization_id", organizationId),
+          );
 
     const result = await baseQuery
       .order("desc")
@@ -448,9 +485,13 @@ export const list = query({
       await Promise.all(
         result.page.map(async (person) => {
           if (searchLower) {
-            const matchesNome = person.nome_completo.toLowerCase().includes(searchLower);
+            const matchesNome = person.nome_completo
+              .toLowerCase()
+              .includes(searchLower);
             const matchesCpf =
-              canSeeSensitive && cpfSearch.length > 0 && person.cpf?.includes(cpfSearch);
+              canSeeSensitive &&
+              cpfSearch.length > 0 &&
+              person.cpf?.includes(cpfSearch);
             if (!matchesNome && !matchesCpf) {
               return null;
             }
@@ -460,7 +501,7 @@ export const list = query({
           let alert_level: "none" | "yellow" | "red" | undefined;
 
           if (canSeeSensitive) {
-            const alert = await computePersonAlert(ctx, person._id);
+            const alert = await computePersonAlert(ctx, organizationId, person._id);
             alert_level = alert.level;
           }
 
@@ -499,6 +540,7 @@ export const listHistoryByDog = query({
   returns: v.array(personDogHistoryItemValidator),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
     }
@@ -510,7 +552,9 @@ export const listHistoryByDog = query({
 
     const entries = await ctx.db
       .query("person_dog_history")
-      .withIndex("by_dog", (q) => q.eq("dog_id", args.dogId))
+      .withIndex("by_organization_and_dog", (q) =>
+        q.eq("organization_id", organizationId).eq("dog_id", args.dogId),
+      )
       .order("desc")
       .take(100);
 

@@ -28,7 +28,18 @@ import {
 } from "./domainValidators";
 import { permissionValidator } from "./permissions";
 
+/**
+ * O tenant. Toda tabela de dominio carrega este campo, e ele e a primeira
+ * coluna de todo indice de listagem — sem isso a consulta varre a base inteira
+ * e filtra depois. Ficam de fora, de proposito: `users` (a conta e global),
+ * `password_reset_tokens` (segue a conta) e `ocr_logs` (telemetria tecnica).
+ */
+const organizationField = {
+  organization_id: v.id("organizations"),
+};
+
 const auditMetadataFields = {
+  ...organizationField,
   actor_user_id: v.optional(v.id("users")),
   action: v.string(),
   entity_type: entityTypeValidator,
@@ -100,10 +111,13 @@ export default defineSchema({
     ...timestampFields,
   })
     .index("email", ["email"])
-    .index("by_active", ["ativo"])
-    .index("by_organization_and_active", ["organizacao", "ativo"]),
+    .index("by_active", ["ativo"]),
 
+  // O convite e para entrar numa ONG, entao pertence a ela. `by_token_hash`
+  // continua global de proposito: quem chega pelo link do e-mail ainda nao tem
+  // ONG — o token e que revela qual e.
   user_invites: defineTable({
+    ...organizationField,
     user_id: v.id("users"),
     email: v.string(),
     token_hash: v.string(),
@@ -113,7 +127,7 @@ export default defineSchema({
     criado_por: v.id("users"),
   })
     .index("by_token_hash", ["token_hash"])
-    .index("by_email", ["email"]),
+    .index("by_organization_and_email", ["organization_id", "email"]),
 
   password_reset_tokens: defineTable({
     user_id: v.id("users"),
@@ -125,14 +139,16 @@ export default defineSchema({
   }).index("by_token_hash", ["token_hash"]),
 
   permission_templates: defineTable({
+    ...organizationField,
     nome: v.string(),
     descricao: v.string(),
     permissions: v.array(permissionValidator),
     ativo: v.boolean(),
     ...timestampFields,
-  }),
+  }).index("by_organization", ["organization_id"]),
 
   dogs: defineTable({
+    ...organizationField,
     microchip: v.optional(v.string()),
     nome: v.string(),
     especie: v.optional(dogSpeciesValidator),
@@ -152,19 +168,23 @@ export default defineSchema({
     observacoes: v.optional(v.string()),
     ...timestampFields,
   })
-    .index("by_microchip", ["microchip"])
-    .index("by_status", ["status_atual"])
-    .index("by_pessoa", ["pessoa_atual_id"]),
+    .index("by_organization_and_microchip", ["organization_id", "microchip"])
+    .index("by_organization_and_status", ["organization_id", "status_atual"])
+    .index("by_organization_and_pessoa", ["organization_id", "pessoa_atual_id"]),
 
+  // Escopada indiretamente pelo cao, mas carrega a ONG assim mesmo: a regra de
+  // acesso decide sem precisar carregar o documento pai.
   dog_photos: defineTable({
+    ...organizationField,
     dog_id: v.id("dogs"),
     storage_id: v.id("_storage"),
     descricao: v.optional(v.string()),
     criado_em: v.number(),
     criado_por: v.optional(v.id("users")),
-  }).index("by_dog", ["dog_id"]),
+  }).index("by_organization_and_dog", ["organization_id", "dog_id"]),
 
   people: defineTable({
+    ...organizationField,
     nome_completo: v.string(),
     cpf: v.optional(v.string()),
     rg: v.optional(v.string()),
@@ -181,26 +201,30 @@ export default defineSchema({
     observacoes: v.optional(v.string()),
     ...timestampFields,
   })
-    .index("by_cpf", ["cpf"])
-    .index("by_rg", ["rg"])
-    .index("by_bairro", ["bairro_id"]),
+    .index("by_organization_and_cpf", ["organization_id", "cpf"])
+    .index("by_organization_and_rg", ["organization_id", "rg"])
+    .index("by_organization_and_bairro", ["organization_id", "bairro_id"]),
 
+  // Deixa de ser catalogo global: cada ONG tem a sua lista de bairros.
   bairros: defineTable({
+    ...organizationField,
     nome: v.string(),
     ativo: v.boolean(),
     ...timestampFields,
-  }).index("by_nome", ["nome"]),
+  }).index("by_organization_and_nome", ["organization_id", "nome"]),
 
   occurrence_types: defineTable({
+    ...organizationField,
     nome: v.string(),
     categoria: occurrenceCategoryValidator,
     requer_foto: v.boolean(),
     gravidade_padrao: severityValidator,
     ativo: v.boolean(),
     ...timestampFields,
-  }).index("by_nome", ["nome"]),
+  }).index("by_organization_and_nome", ["organization_id", "nome"]),
 
   occurrences: defineTable({
+    ...organizationField,
     dog_id: v.optional(v.id("dogs")),
     pessoa_id: v.optional(v.id("people")),
     pessoa_snapshot: v.optional(personSnapshotValidator),
@@ -216,22 +240,24 @@ export default defineSchema({
     adoption_payload: v.optional(adoptionPayloadValidator),
     criado_em: v.number(),
   })
-    .index("by_dog", ["dog_id"])
-    .index("by_pessoa", ["pessoa_id"])
-    .index("by_type", ["occurrence_type_id"])
-    .index("by_gravity", ["gravidade"])
-    .index("by_bairro", ["bairro_id"])
-    .index("by_date", ["data_ocorrencia"]),
+    .index("by_organization_and_dog", ["organization_id", "dog_id"])
+    .index("by_organization_and_pessoa", ["organization_id", "pessoa_id"])
+    .index("by_organization_and_type", ["organization_id", "occurrence_type_id"])
+    .index("by_organization_and_gravity", ["organization_id", "gravidade"])
+    .index("by_organization_and_bairro", ["organization_id", "bairro_id"])
+    .index("by_organization_and_date", ["organization_id", "data_ocorrencia"]),
 
   occurrence_photos: defineTable({
+    ...organizationField,
     occurrence_id: v.id("occurrences"),
     storage_id: v.id("_storage"),
     descricao: v.optional(v.string()),
     criado_em: v.number(),
     criado_por: v.optional(v.id("users")),
-  }).index("by_occurrence", ["occurrence_id"]),
+  }).index("by_organization_and_occurrence", ["organization_id", "occurrence_id"]),
 
   person_dog_history: defineTable({
+    ...organizationField,
     dog_id: v.id("dogs"),
     pessoa_id: v.id("people"),
     inicio: v.number(),
@@ -241,10 +267,13 @@ export default defineSchema({
     occurrence_id_inicio: v.optional(v.id("occurrences")),
     occurrence_id_fim: v.optional(v.id("occurrences")),
   })
-    .index("by_dog", ["dog_id"])
-    .index("by_pessoa", ["pessoa_id"]),
+    .index("by_organization_and_dog", ["organization_id", "dog_id"])
+    .index("by_organization_and_pessoa", ["organization_id", "pessoa_id"]),
 
+  // A notificacao e da conta **dentro de uma ONG**: quem tem dois vinculos nao
+  // pode ver as duas organizacoes na mesma lista.
   notifications: defineTable({
+    ...organizationField,
     user_id: v.id("users"),
     tipo: notificationTypeValidator,
     titulo: v.string(),
@@ -255,10 +284,17 @@ export default defineSchema({
     criado_em: v.number(),
     lida_em: v.optional(v.number()),
   })
-    .index("by_user_unread", ["user_id", "lida"])
-    .index("by_user_and_created", ["user_id", "criado_em"]),
+    .index("by_organization_and_user_unread", ["organization_id", "user_id", "lida"])
+    .index("by_organization_and_user_and_created", [
+      "organization_id",
+      "user_id",
+      "criado_em",
+    ]),
 
-  audit_logs: defineTable(auditMetadataFields).index("by_created_at", ["created_at"]),
+  audit_logs: defineTable(auditMetadataFields).index("by_organization_and_created_at", [
+    "organization_id",
+    "created_at",
+  ]),
 
   ocr_logs: defineTable({
     user_id: v.id("users"),
@@ -271,6 +307,7 @@ export default defineSchema({
   }).index("by_created_at", ["created_at"]),
 
   public_reports: defineTable({
+    ...organizationField,
     nome_denunciante: v.optional(v.string()),
     contato: v.optional(v.string()),
     tipo_denuncia: v.string(),
@@ -282,11 +319,12 @@ export default defineSchema({
     occurrence_id_gerada: v.optional(v.id("occurrences")),
     criado_em: v.number(),
   })
-    .index("by_status", ["status"])
-    .index("by_bairro", ["bairro_id"])
-    .index("by_criado_em", ["criado_em"]),
+    .index("by_organization_and_status", ["organization_id", "status"])
+    .index("by_organization_and_bairro", ["organization_id", "bairro_id"])
+    .index("by_organization_and_criado_em", ["organization_id", "criado_em"]),
 
   rescue_requests: defineTable({
+    ...organizationField,
     solicitante_id: v.optional(v.id("people")),
     tipo: v.string(),
     gravidade: severityValidator,
@@ -301,13 +339,14 @@ export default defineSchema({
     criado_em: v.number(),
     atualizado_em: v.optional(v.number()),
   })
-    .index("by_status", ["status"])
-    .index("by_gravity", ["gravidade"])
-    .index("by_bairro", ["bairro_id"])
-    .index("by_dog", ["dog_id"])
-    .index("by_criado_em", ["criado_em"]),
+    .index("by_organization_and_status", ["organization_id", "status"])
+    .index("by_organization_and_gravity", ["organization_id", "gravidade"])
+    .index("by_organization_and_bairro", ["organization_id", "bairro_id"])
+    .index("by_organization_and_dog", ["organization_id", "dog_id"])
+    .index("by_organization_and_criado_em", ["organization_id", "criado_em"]),
 
   castration_requests: defineTable({
+    ...organizationField,
     pessoa_id: v.id("people"),
     dog_id: v.optional(v.id("dogs")),
     animal_descricao: castrationAnimalDescricaoValidator,
@@ -318,13 +357,22 @@ export default defineSchema({
     criado_por: v.id("users"),
     criado_em: v.number(),
   })
-    .index("by_status", ["status"])
-    .index("by_status_and_data_agendada", ["status", "data_agendada"])
-    .index("by_data_solicitacao", ["data_solicitacao"])
-    .index("by_pessoa", ["pessoa_id"])
-    .index("by_dog", ["dog_id"]),
+    .index("by_organization_and_status", ["organization_id", "status"])
+    .index("by_organization_and_status_and_data_agendada", [
+      "organization_id",
+      "status",
+      "data_agendada",
+    ])
+    .index("by_organization_and_data_solicitacao", [
+      "organization_id",
+      "data_solicitacao",
+    ])
+    .index("by_organization_and_pessoa", ["organization_id", "pessoa_id"])
+    .index("by_organization_and_dog", ["organization_id", "dog_id"]),
 
+  // Deixa de ser registro unico: uma linha por ONG.
   organization_settings: defineTable({
+    ...organizationField,
     razao_social: v.string(),
     nome_fantasia: v.optional(v.string()),
     cnpj: v.string(),
@@ -339,18 +387,20 @@ export default defineSchema({
     logo_storage_id: v.optional(v.id("_storage")),
     atualizado_em: v.optional(v.number()),
     atualizado_por: v.optional(v.id("users")),
-  }),
+  }).index("by_organization", ["organization_id"]),
 
   services: defineTable({
+    ...organizationField,
     nome: v.string(),
     descricao: v.optional(v.string()),
     categoria: serviceCategoryValidator,
     valor_padrao: v.number(),
     ativo: v.boolean(),
     ...timestampFields,
-  }),
+  }).index("by_organization", ["organization_id"]),
 
   supplies: defineTable({
+    ...organizationField,
     nome: v.string(),
     descricao: v.optional(v.string()),
     categoria: supplyCategoryValidator,
@@ -358,9 +408,10 @@ export default defineSchema({
     valor_padrao: v.number(),
     ativo: v.boolean(),
     ...timestampFields,
-  }),
+  }).index("by_organization", ["organization_id"]),
 
   service_appointments: defineTable({
+    ...organizationField,
     dog_id: v.id("dogs"),
     solicitante_id: v.optional(v.id("people")),
     veterinario_user_id: v.id("users"),
@@ -390,12 +441,25 @@ export default defineSchema({
     status: appointmentStatusValidator,
     ...timestampFields,
   })
-    .index("by_date", ["data_atendimento"])
-    .index("by_status_and_date", ["status", "data_atendimento"])
-    .index("by_dog_and_date", ["dog_id", "data_atendimento"])
-    .index("by_person_and_date", ["solicitante_id", "data_atendimento"]),
+    .index("by_organization_and_date", ["organization_id", "data_atendimento"])
+    .index("by_organization_and_status_and_date", [
+      "organization_id",
+      "status",
+      "data_atendimento",
+    ])
+    .index("by_organization_and_dog_and_date", [
+      "organization_id",
+      "dog_id",
+      "data_atendimento",
+    ])
+    .index("by_organization_and_person_and_date", [
+      "organization_id",
+      "solicitante_id",
+      "data_atendimento",
+    ]),
 
   medical_records: defineTable({
+    ...organizationField,
     dog_id: v.id("dogs"),
     appointment_id: v.optional(v.id("service_appointments")),
     data_atendimento: v.number(),
@@ -410,11 +474,16 @@ export default defineSchema({
     anexos: v.array(v.id("_storage")),
     ...timestampFields,
   })
-    .index("by_dog_and_date", ["dog_id", "data_atendimento"])
-    .index("by_appointment", ["appointment_id"])
-    .index("by_date", ["data_atendimento"]),
+    .index("by_organization_and_dog_and_date", [
+      "organization_id",
+      "dog_id",
+      "data_atendimento",
+    ])
+    .index("by_organization_and_appointment", ["organization_id", "appointment_id"])
+    .index("by_organization_and_date", ["organization_id", "data_atendimento"]),
 
   adoption_followups: defineTable({
+    ...organizationField,
     dog_id: v.id("dogs"),
     pessoa_id: v.id("people"),
     occurrence_id_adocao: v.id("occurrences"),
@@ -428,8 +497,19 @@ export default defineSchema({
     ocorrencia_visita_id: v.optional(v.id("occurrences")),
     ...timestampFields,
   })
-    .index("by_due", ["data_prevista"])
-    .index("by_status_and_due", ["status", "data_prevista"])
-    .index("by_dog_and_due", ["dog_id", "data_prevista"])
-    .index("by_adoption_occurrence", ["occurrence_id_adocao"]),
+    .index("by_organization_and_due", ["organization_id", "data_prevista"])
+    .index("by_organization_and_status_and_due", [
+      "organization_id",
+      "status",
+      "data_prevista",
+    ])
+    .index("by_organization_and_dog_and_due", [
+      "organization_id",
+      "dog_id",
+      "data_prevista",
+    ])
+    .index("by_organization_and_adoption_occurrence", [
+      "organization_id",
+      "occurrence_id_adocao",
+    ]),
 });

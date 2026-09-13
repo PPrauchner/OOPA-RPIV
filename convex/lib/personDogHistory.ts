@@ -4,11 +4,14 @@ import { validationError } from "../errors";
 
 export async function getVigenteHistory(
   ctx: Pick<MutationCtx, "db">,
+  organizationId: Id<"organizations">,
   dogId: Id<"dogs">,
 ): Promise<Doc<"person_dog_history"> | null> {
   const entries = await ctx.db
     .query("person_dog_history")
-    .withIndex("by_dog", (q) => q.eq("dog_id", dogId))
+    .withIndex("by_organization_and_dog", (q) =>
+      q.eq("organization_id", organizationId).eq("dog_id", dogId),
+    )
     .collect();
 
   const vigentes = entries.filter((entry) => entry.fim === undefined);
@@ -21,6 +24,7 @@ export async function getVigenteHistory(
 
 export async function closeVigenteHistory(
   ctx: Pick<MutationCtx, "db">,
+  organizationId: Id<"organizations">,
   dogId: Id<"dogs">,
   args: {
     fim: number;
@@ -28,7 +32,7 @@ export async function closeVigenteHistory(
     occurrence_id_fim?: Id<"occurrences">;
   },
 ): Promise<void> {
-  const vigente = await getVigenteHistory(ctx, dogId);
+  const vigente = await getVigenteHistory(ctx, organizationId, dogId);
   if (!vigente) {
     return;
   }
@@ -43,6 +47,7 @@ export async function closeVigenteHistory(
 export async function openHistory(
   ctx: Pick<MutationCtx, "db">,
   args: {
+    organization_id: Id<"organizations">;
     dog_id: Id<"dogs">;
     pessoa_id: Id<"people">;
     inicio: number;
@@ -50,12 +55,13 @@ export async function openHistory(
     occurrence_id_inicio?: Id<"occurrences">;
   },
 ): Promise<Id<"person_dog_history">> {
-  const vigente = await getVigenteHistory(ctx, args.dog_id);
+  const vigente = await getVigenteHistory(ctx, args.organization_id, args.dog_id);
   if (vigente) {
     throw validationError("Já existe histórico vigente para este cão.");
   }
 
   return await ctx.db.insert("person_dog_history", {
+    organization_id: args.organization_id,
     dog_id: args.dog_id,
     pessoa_id: args.pessoa_id,
     inicio: args.inicio,
@@ -66,9 +72,10 @@ export async function openHistory(
 
 export async function syncDogPersonFromHistory(
   ctx: Pick<MutationCtx, "db">,
+  organizationId: Id<"organizations">,
   dogId: Id<"dogs">,
 ): Promise<void> {
-  const vigente = await getVigenteHistory(ctx, dogId);
+  const vigente = await getVigenteHistory(ctx, organizationId, dogId);
   await ctx.db.patch(dogId, {
     pessoa_atual_id: vigente?.pessoa_id,
   });
@@ -85,18 +92,20 @@ export async function applyHistoryForOccurrence(
   },
 ): Promise<void> {
   const { dog, occurrenceId, typeName, occurredAt, newPessoaId } = args;
+  const organizationId = dog.organization_id;
 
   switch (typeName) {
     case "Adoção": {
       if (!newPessoaId) {
         throw validationError("Adoção exige pessoa de destino.");
       }
-      await closeVigenteHistory(ctx, dog._id, {
+      await closeVigenteHistory(ctx, organizationId, dog._id, {
         fim: occurredAt,
         tipo_fim: typeName,
         occurrence_id_fim: occurrenceId,
       });
       await openHistory(ctx, {
+        organization_id: organizationId,
         dog_id: dog._id,
         pessoa_id: newPessoaId,
         inicio: occurredAt,
@@ -113,12 +122,13 @@ export async function applyHistoryForOccurrence(
       if (!newPessoaId) {
         throw validationError("Transferência exige pessoa de destino.");
       }
-      await closeVigenteHistory(ctx, dog._id, {
+      await closeVigenteHistory(ctx, organizationId, dog._id, {
         fim: occurredAt,
         tipo_fim: typeName,
         occurrence_id_fim: occurrenceId,
       });
       await openHistory(ctx, {
+        organization_id: organizationId,
         dog_id: dog._id,
         pessoa_id: newPessoaId,
         inicio: occurredAt,
@@ -131,7 +141,7 @@ export async function applyHistoryForOccurrence(
       return;
     }
     case "Devolução a ONG": {
-      await closeVigenteHistory(ctx, dog._id, {
+      await closeVigenteHistory(ctx, organizationId, dog._id, {
         fim: occurredAt,
         tipo_fim: typeName,
         occurrence_id_fim: occurrenceId,
@@ -143,7 +153,7 @@ export async function applyHistoryForOccurrence(
       return;
     }
     case "Abandono Suspeito": {
-      await closeVigenteHistory(ctx, dog._id, {
+      await closeVigenteHistory(ctx, organizationId, dog._id, {
         fim: occurredAt,
         tipo_fim: typeName,
         occurrence_id_fim: occurrenceId,
@@ -154,7 +164,7 @@ export async function applyHistoryForOccurrence(
       return;
     }
     case "Óbito": {
-      await closeVigenteHistory(ctx, dog._id, {
+      await closeVigenteHistory(ctx, organizationId, dog._id, {
         fim: occurredAt,
         tipo_fim: typeName,
         occurrence_id_fim: occurrenceId,

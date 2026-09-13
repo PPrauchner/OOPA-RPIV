@@ -15,7 +15,7 @@ import {
   dogHasRecentGraveOccurrence,
   filterDogForViewer,
 } from "./lib/dogs";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
@@ -82,6 +82,7 @@ export const create = mutation({
   returns: v.id("dogs"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "dogs.create");
 
     const microchip = args.microchip ? assertValidMicrochip(args.microchip) : undefined;
@@ -99,7 +100,9 @@ export const create = mutation({
     if (microchip) {
       const existing = await ctx.db
         .query("dogs")
-        .withIndex("by_microchip", (q) => q.eq("microchip", microchip))
+        .withIndex("by_organization_and_microchip", (q) =>
+          q.eq("organization_id", organizationId).eq("microchip", microchip),
+        )
         .unique();
       if (existing) {
         throw conflict("Já existe um animal com este microchip.");
@@ -108,6 +111,7 @@ export const create = mutation({
 
     const now = Date.now();
     const dogId = await ctx.db.insert("dogs", {
+      organization_id: organizationId,
       microchip,
       nome,
       especie: args.especie,
@@ -130,6 +134,7 @@ export const create = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "dogs.create",
       entityType: "dog",
@@ -162,6 +167,7 @@ export const update = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "dogs.edit");
 
     const dog = await ctx.db.get("dogs", args.dogId);
@@ -200,6 +206,7 @@ export const update = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "dogs.update",
       entityType: "dog",
@@ -219,6 +226,7 @@ export const changeStatus = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "dogs.change_status");
 
     const dog = await ctx.db.get("dogs", args.dogId);
@@ -238,6 +246,7 @@ export const changeStatus = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "dogs.change_status",
       entityType: "dog",
@@ -258,6 +267,7 @@ export const get = query({
   returns: v.union(dogDetailValidator, v.null()),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
     }
@@ -268,7 +278,12 @@ export const get = query({
     }
 
     const filtered = filterDogForViewer(dog, actor.permissions);
-    const grave_alert = await dogHasRecentGraveOccurrence(ctx, dog._id, args.now);
+    const grave_alert = await dogHasRecentGraveOccurrence(
+      ctx,
+      organizationId,
+      dog._id,
+      args.now,
+    );
 
     return {
       ...filtered,
@@ -296,14 +311,23 @@ export const list = query({
   }),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
     }
 
     const search = args.search?.trim().toLowerCase();
     const baseQuery = args.status
-      ? ctx.db.query("dogs").withIndex("by_status", (q) => q.eq("status_atual", args.status!))
-      : ctx.db.query("dogs");
+      ? ctx.db
+          .query("dogs")
+          .withIndex("by_organization_and_status", (q) =>
+            q.eq("organization_id", organizationId).eq("status_atual", args.status!),
+          )
+      : ctx.db
+          .query("dogs")
+          .withIndex("by_organization_and_status", (q) =>
+            q.eq("organization_id", organizationId),
+          );
 
     const result = await baseQuery
       .order("desc")
@@ -323,7 +347,12 @@ export const list = query({
             }
           }
 
-          const grave_alert = await dogHasRecentGraveOccurrence(ctx, dog._id, args.now);
+          const grave_alert = await dogHasRecentGraveOccurrence(
+            ctx,
+            organizationId,
+            dog._id,
+            args.now,
+          );
           if (args.graveRecent && !grave_alert) {
             return null;
           }
@@ -362,6 +391,7 @@ export const microchipExists = query({
   }),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (
       !hasPermission(actor.permissions, "dogs.create") &&
       !hasPermission(actor.permissions, "dogs.read")
@@ -376,7 +406,9 @@ export const microchipExists = query({
 
     const dog = await ctx.db
       .query("dogs")
-      .withIndex("by_microchip", (q) => q.eq("microchip", microchip))
+      .withIndex("by_organization_and_microchip", (q) =>
+        q.eq("organization_id", organizationId).eq("microchip", microchip),
+      )
       .unique();
 
     return { exists: dog !== null, nome: dog?.nome ?? null };
@@ -391,6 +423,7 @@ export const findByMicrochip = query({
   returns: v.union(dogDetailValidator, v.null()),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
     }
@@ -402,7 +435,9 @@ export const findByMicrochip = query({
 
     const dog = await ctx.db
       .query("dogs")
-      .withIndex("by_microchip", (q) => q.eq("microchip", microchip))
+      .withIndex("by_organization_and_microchip", (q) =>
+        q.eq("organization_id", organizationId).eq("microchip", microchip),
+      )
       .unique();
 
     if (!dog) {
@@ -410,7 +445,12 @@ export const findByMicrochip = query({
     }
 
     const filtered = filterDogForViewer(dog, actor.permissions);
-    const grave_alert = await dogHasRecentGraveOccurrence(ctx, dog._id, args.now);
+    const grave_alert = await dogHasRecentGraveOccurrence(
+      ctx,
+      organizationId,
+      dog._id,
+      args.now,
+    );
 
     return {
       ...filtered,

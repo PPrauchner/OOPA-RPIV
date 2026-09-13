@@ -64,11 +64,14 @@ export function filterPersonSnapshotForViewer(
 
 export async function getAttributableOccurrences(
   ctx: QueryCtx,
+  organizationId: Id<"organizations">,
   pessoaId: Id<"people">,
 ): Promise<Doc<"occurrences">[]> {
   const occurrences = await ctx.db
     .query("occurrences")
-    .withIndex("by_pessoa", (q) => q.eq("pessoa_id", pessoaId))
+    .withIndex("by_organization_and_pessoa", (q) =>
+      q.eq("organization_id", organizationId).eq("pessoa_id", pessoaId),
+    )
     .collect();
 
   return occurrences.filter((occurrence) => occurrence.atribuivel_a_pessoa);
@@ -77,9 +80,15 @@ export async function getAttributableOccurrences(
 export function computePersonAlertFromOccurrences(
   occurrences: readonly Doc<"occurrences">[],
 ): PersonAlertSummary {
-  const attributable = occurrences.filter((occurrence) => occurrence.atribuivel_a_pessoa);
-  const altaCount = attributable.filter((occurrence) => occurrence.gravidade === "alta").length;
-  const mediaCount = attributable.filter((occurrence) => occurrence.gravidade === "media").length;
+  const attributable = occurrences.filter(
+    (occurrence) => occurrence.atribuivel_a_pessoa,
+  );
+  const altaCount = attributable.filter(
+    (occurrence) => occurrence.gravidade === "alta",
+  ).length;
+  const mediaCount = attributable.filter(
+    (occurrence) => occurrence.gravidade === "media",
+  ).length;
 
   let level: PersonAlertLevel = "none";
   if (altaCount > 0) {
@@ -93,9 +102,10 @@ export function computePersonAlertFromOccurrences(
 
 export async function computePersonAlert(
   ctx: QueryCtx,
+  organizationId: Id<"organizations">,
   pessoaId: Id<"people">,
 ): Promise<PersonAlertSummary> {
-  const occurrences = await getAttributableOccurrences(ctx, pessoaId);
+  const occurrences = await getAttributableOccurrences(ctx, organizationId, pessoaId);
   return computePersonAlertFromOccurrences(occurrences);
 }
 
@@ -104,7 +114,9 @@ export function normalizePersonInput(input: PersonInput): PersonInput {
   const cpf = input.cpf ? normalizeCpf(input.cpf) : undefined;
   const telefone = input.telefone ? normalizePhone(input.telefone) : undefined;
   const email = input.email?.trim() || undefined;
-  const endereco_cep = input.endereco_cep ? normalizeCep(input.endereco_cep) : undefined;
+  const endereco_cep = input.endereco_cep
+    ? normalizeCep(input.endereco_cep)
+    : undefined;
 
   const rg = input.rg ? normalizeRg(input.rg) : undefined;
 
@@ -151,8 +163,13 @@ export function validatePersonInput(input: PersonInput): void {
   }
 }
 
+/**
+ * A unicidade e **dentro da ONG**. Checar na base inteira denunciaria o CPF de
+ * uma pessoa cadastrada em outra organizacao — a forma "nao revela" do ADR 0001.
+ */
 export async function assertUniqueCpf(
   ctx: Pick<MutationCtx, "db">,
+  organizationId: Id<"organizations">,
   cpf: string | undefined,
   excludePersonId?: Id<"people">,
 ): Promise<void> {
@@ -162,7 +179,9 @@ export async function assertUniqueCpf(
 
   const existing = await ctx.db
     .query("people")
-    .withIndex("by_cpf", (q) => q.eq("cpf", cpf))
+    .withIndex("by_organization_and_cpf", (q) =>
+      q.eq("organization_id", organizationId).eq("cpf", cpf),
+    )
     .unique();
 
   if (existing && existing._id !== excludePersonId) {
@@ -172,6 +191,7 @@ export async function assertUniqueCpf(
 
 export async function assertUniqueRg(
   ctx: Pick<MutationCtx, "db">,
+  organizationId: Id<"organizations">,
   rg: string | undefined,
   excludePersonId?: Id<"people">,
 ): Promise<void> {
@@ -181,7 +201,9 @@ export async function assertUniqueRg(
 
   const existing = await ctx.db
     .query("people")
-    .withIndex("by_rg", (q) => q.eq("rg", rg))
+    .withIndex("by_organization_and_rg", (q) =>
+      q.eq("organization_id", organizationId).eq("rg", rg),
+    )
     .unique();
 
   if (existing && existing._id !== excludePersonId) {

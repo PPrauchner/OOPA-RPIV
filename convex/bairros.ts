@@ -2,9 +2,16 @@ import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
 import { forbidden, notFound, validationError, conflict } from "./errors";
-import { getCurrentUser, requirePermission, requireAnyPermission } from "./lib/auth";
+import {
+  getCurrentUser,
+  requireAnyPermission,
+  requireOrganizationId,
+  requirePermission,
+} from "./lib/auth";
+import { resolvePublicOrganization } from "./lib/organizations";
 import { hasPermission } from "./permissions";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
 
 const bairroSummaryValidator = v.object({
   _id: v.id("bairros"),
@@ -23,6 +30,18 @@ function normalizeNome(nome: string): string {
   return nome.trim().replace(/\s+/g, " ");
 }
 
+async function listBairros(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+): Promise<Doc<"bairros">[]> {
+  return await ctx.db
+    .query("bairros")
+    .withIndex("by_organization_and_nome", (q) =>
+      q.eq("organization_id", organizationId),
+    )
+    .collect();
+}
+
 function matchesPrefix(nome: string, prefix: string): boolean {
   return nome.toLowerCase().startsWith(prefix.toLowerCase());
 }
@@ -39,8 +58,9 @@ export const list = query({
       throw forbidden();
     }
 
+    const organizationId = requireOrganizationId(actor);
     const search = args.search?.trim().toLowerCase();
-    const bairros = await ctx.db.query("bairros").collect();
+    const bairros = await listBairros(ctx, organizationId);
 
     return bairros
       .filter((bairro) => {
@@ -78,12 +98,16 @@ export const search = query({
       "bairros.manage",
     ]);
 
+    const organizationId = requireOrganizationId(actor);
     const prefix = args.prefix?.trim() ?? "";
     const limit = Math.min(Math.max(args.limit ?? 20, 1), 50);
-    const bairros = await ctx.db.query("bairros").collect();
+    const bairros = await listBairros(ctx, organizationId);
 
     return bairros
-      .filter((bairro) => bairro.ativo && (prefix === "" || matchesPrefix(bairro.nome, prefix)))
+      .filter(
+        (bairro) =>
+          bairro.ativo && (prefix === "" || matchesPrefix(bairro.nome, prefix)),
+      )
       .sort((left, right) => left.nome.localeCompare(right.nome, "pt-BR"))
       .slice(0, limit)
       .map((bairro) => ({
@@ -102,7 +126,8 @@ export const listPublicOptions = query({
   args: {},
   returns: v.array(bairroOptionValidator),
   handler: async (ctx) => {
-    const bairros = await ctx.db.query("bairros").collect();
+    const organization = await resolvePublicOrganization(ctx);
+    const bairros = await listBairros(ctx, organization._id);
 
     return bairros
       .filter((bairro) => bairro.ativo)
@@ -128,9 +153,12 @@ export const create = mutation({
       throw validationError("Nome do bairro obrigatório.");
     }
 
+    const organizationId = requireOrganizationId(actor);
     const existing = await ctx.db
       .query("bairros")
-      .withIndex("by_nome", (q) => q.eq("nome", nome))
+      .withIndex("by_organization_and_nome", (q) =>
+        q.eq("organization_id", organizationId).eq("nome", nome),
+      )
       .unique();
     if (existing) {
       throw conflict("Já existe um bairro com este nome.");
@@ -138,12 +166,14 @@ export const create = mutation({
 
     const now = Date.now();
     const bairroId = await ctx.db.insert("bairros", {
+      organization_id: organizationId,
       nome,
       ativo: true,
       criado_em: now,
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "bairros.create",
       entityType: "bairro",
@@ -163,6 +193,7 @@ export const setActive = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "bairros.manage");
 
     const bairro = await ctx.db.get("bairros", args.bairroId);
@@ -181,6 +212,7 @@ export const setActive = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: args.ativo ? "bairros.activate" : "bairros.deactivate",
       entityType: "bairro",

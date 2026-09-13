@@ -33,11 +33,13 @@ import {
   hasTeamAccess,
   requireAnyPermission,
   requireMembership,
+  requireOrganizationId,
   requirePermission,
 } from "./lib/auth";
 import {
   getMembership,
   insertMembership,
+  resolveDefaultMembership,
   resolveMembershipPermissions,
   setMembershipPermissions,
 } from "./lib/memberships";
@@ -155,31 +157,41 @@ export const list = query({
     const membership = requireMembership(actor);
 
     const search = args.search?.trim().toLowerCase();
-    const baseQuery =
-      args.ativo === undefined
-        ? ctx.db.query("users")
-        : ctx.db.query("users").withIndex("by_active", (q) => q.eq("ativo", args.ativo!));
 
-    const result = await baseQuery
+    // A equipe e a lista de **vinculos** da ONG, nao a lista de contas: a conta
+    // e global e pode pertencer a mais de uma organizacao.
+    const result = await ctx.db
+      .query("memberships")
+      .withIndex("by_organization", (q) =>
+        q.eq("organization_id", membership.organization_id),
+      )
       .order("desc")
       .paginate(normalizePaginationOpts(args.paginationOpts));
 
-    const visible = result.page
-      .filter((user) => {
-        if (
-          args.organizacao &&
-          user.organizacao.toLowerCase() !== args.organizacao.toLowerCase()
-        ) {
-          return false;
-        }
-        if (!search) {
-          return true;
-        }
-        return (
-          user.nome.toLowerCase().includes(search) ||
-          (user.email ?? "").toLowerCase().includes(search)
-        );
-      });
+    const members = (
+      await Promise.all(
+        result.page.map((vinculo) => ctx.db.get("users", vinculo.user_id)),
+      )
+    ).filter((user): user is Doc<"users"> => user !== null);
+
+    const visible = members.filter((user) => {
+      if (args.ativo !== undefined && user.ativo !== args.ativo) {
+        return false;
+      }
+      if (
+        args.organizacao &&
+        user.organizacao.toLowerCase() !== args.organizacao.toLowerCase()
+      ) {
+        return false;
+      }
+      if (!search) {
+        return true;
+      }
+      return (
+        user.nome.toLowerCase().includes(search) ||
+        (user.email ?? "").toLowerCase().includes(search)
+      );
+    });
 
     const page = (
       await Promise.all(
@@ -290,6 +302,7 @@ export const createInvite = internalMutation({
     });
 
     await ctx.db.insert("user_invites", {
+      organization_id: args.organizationId,
       user_id: userId,
       email: args.email,
       token_hash: await hashToken(args.token),
@@ -299,6 +312,7 @@ export const createInvite = internalMutation({
     });
 
     await recordAudit(ctx, {
+      organizationId: args.organizationId,
       actorUserId: args.actorId,
       action: "users.invite",
       entityType: "user",
@@ -364,6 +378,7 @@ export const updatePermissions = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "users.manage_permissions");
     const actorMembership = requireMembership(actor);
 
@@ -389,15 +404,21 @@ export const updatePermissions = mutation({
       hasTeamAccess(membership.permissions) &&
       !hasTeamAccess(permissions)
     ) {
-      const managers = await countActiveTeamManagers(ctx, actorMembership.organization_id);
+      const managers = await countActiveTeamManagers(
+        ctx,
+        actorMembership.organization_id,
+      );
       if (managers <= 1) {
-        throw conflict("Não e possível remover a ultima conta ativa com acesso a Equipe.");
+        throw conflict(
+          "Não e possível remover a ultima conta ativa com acesso a Equipe.",
+        );
       }
     }
 
     await setMembershipPermissions(ctx, membership._id, permissions, actor._id);
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "users.update_permissions",
       entityType: "user",
@@ -418,6 +439,7 @@ export const setVeterinario = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "users.manage_permissions");
 
     const user = await ctx.db.get("users", args.userId);
@@ -432,6 +454,7 @@ export const setVeterinario = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "users.set_veterinario",
       entityType: "user",
@@ -466,6 +489,7 @@ export const deactivate = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "users.deactivate");
     const actorMembership = requireMembership(actor);
 
@@ -485,9 +509,14 @@ export const deactivate = mutation({
     );
 
     if (user.ativo && hasTeamAccess(permissions)) {
-      const managers = await countActiveTeamManagers(ctx, actorMembership.organization_id);
+      const managers = await countActiveTeamManagers(
+        ctx,
+        actorMembership.organization_id,
+      );
       if (managers <= 1) {
-        throw conflict("Não e possível desativar a ultima conta ativa com acesso a Equipe.");
+        throw conflict(
+          "Não e possível desativar a ultima conta ativa com acesso a Equipe.",
+        );
       }
     }
 
@@ -498,6 +527,7 @@ export const deactivate = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "users.deactivate",
       entityType: "user",
@@ -659,7 +689,14 @@ export const auditInviteAccepted = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    // O log de auditoria e da ONG. Conta sem vinculo efetivo nao tem onde
+    // registrar — e o evento e da conta, nao de uma organizacao.
+    const membership = await resolveDefaultMembership(ctx, args.userId);
+    if (!membership) {
+      return null;
+    }
     await recordAudit(ctx, {
+      organizationId: membership.organization_id,
       actorUserId: args.userId,
       action: "users.accept_invite",
       entityType: "user",
@@ -785,7 +822,12 @@ export const auditPasswordReset = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    const membership = await resolveDefaultMembership(ctx, args.userId);
+    if (!membership) {
+      return null;
+    }
     await recordAudit(ctx, {
+      organizationId: membership.organization_id,
       actorUserId: args.userId,
       action: "users.reset_password",
       entityType: "user",

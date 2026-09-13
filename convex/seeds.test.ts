@@ -8,9 +8,9 @@ import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions
 import { insertMembership } from "./lib/memberships";
 import {
   asUser,
-  ensureSeeds,
   ensureTestOrganization,
   seedAdmin,
+  seedOrganization,
 } from "./testHelpers";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -37,7 +37,9 @@ test("seeds occurrence types, bairros and permission templates", async () => {
     permissionTemplates: 0,
   });
 
-  const summary = await t.query(api.seeds.getSeedSummary, {});
+  const summary = await asUser(t, adminId, async (client) =>
+    client.query(api.seeds.getSeedSummary, {}),
+  );
   expect(summary).toMatchObject({
     occurrenceTypeCount: 16,
     bairroCount: 48,
@@ -48,21 +50,31 @@ test("seeds occurrence types, bairros and permission templates", async () => {
 
 test("syncBairros insere apenas bairros faltantes", async () => {
   const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
 
   await t.run(async (ctx) => {
-    await ctx.db.insert("bairros", { nome: "Centro", ativo: true, criado_em: Date.now() });
+    await ctx.db.insert("bairros", {
+      organization_id: organizationId,
+      nome: "Centro",
+      ativo: true,
+      criado_em: Date.now(),
+    });
   });
 
-  const first = await t.run(async (ctx) => (await ctx.db.query("bairros").collect()).length);
+  const first = await t.run(
+    async (ctx) => (await ctx.db.query("bairros").collect()).length,
+  );
   expect(first).toBe(1);
 
-  const result = await t.mutation(internal.seeds.syncBairros, {});
+  const result = await t.mutation(internal.seeds.syncBairros, { organizationId });
   expect(result.inserted).toBe(47);
 
-  const again = await t.mutation(internal.seeds.syncBairros, {});
+  const again = await t.mutation(internal.seeds.syncBairros, { organizationId });
   expect(again.inserted).toBe(0);
 
-  const total = await t.run(async (ctx) => (await ctx.db.query("bairros").collect()).length);
+  const total = await t.run(
+    async (ctx) => (await ctx.db.query("bairros").collect()).length,
+  );
   expect(total).toBe(48);
 });
 
@@ -74,9 +86,12 @@ test("seedAll exige templates.manage", async () => {
 
 test("permission templates round-trip through module maps", async () => {
   const t = convexTest(schema, modules);
-  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+  await asUser(t, adminId, async (client) => client.mutation(api.seeds.seedAll, {}));
 
-  const templateMaps = await t.query(api.seeds.getPermissionTemplateMaps, {});
+  const templateMaps = await asUser(t, adminId, async (client) =>
+    client.query(api.seeds.getPermissionTemplateMaps, {}),
+  );
   const admin = templateMaps.find((template) => template.nome === "Administrador ONG");
 
   expect(admin?.moduleMap).toMatchObject({
@@ -100,20 +115,23 @@ test("permission templates round-trip through module maps", async () => {
 
 test("schema indexes support lookups used by the domain", async () => {
   const t = convexTest(schema, modules);
-  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+  await asUser(t, adminId, async (client) => client.mutation(api.seeds.seedAll, {}));
 
   const now = Date.now();
   const bairroId = await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
     const bairro = await ctx.db
       .query("bairros")
-      .withIndex("by_nome", (q) => q.eq("nome", "Centro"))
+      .withIndex("by_organization_and_nome", (q) =>
+        q.eq("organization_id", organizationId).eq("nome", "Centro"),
+      )
       .unique();
     if (!bairro) {
       throw new Error("Bairro Centro nao encontrado");
     }
 
-    const organizationId = await ensureTestOrganization(ctx);
-    const adminId = await ctx.db.insert("users", {
+    const seedUserId = await ctx.db.insert("users", {
       nome: "Admin Seed",
       name: "Admin Seed",
       email: "seed-admin@ong.local",
@@ -123,12 +141,13 @@ test("schema indexes support lookups used by the domain", async () => {
     });
 
     await insertMembership(ctx, {
-      user_id: adminId,
+      user_id: seedUserId,
       organization_id: organizationId,
       permissions: moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap),
     });
 
     const personId = await ctx.db.insert("people", {
+      organization_id: organizationId,
       nome_completo: "Tutor Seed",
       cpf: "52998224725",
       bairro_id: bairro._id,
@@ -137,6 +156,7 @@ test("schema indexes support lookups used by the domain", async () => {
     });
 
     const dogId = await ctx.db.insert("dogs", {
+      organization_id: organizationId,
       microchip: "123456789012345",
       nome: "Seed Dog",
       sexo: "macho",
@@ -155,6 +175,7 @@ test("schema indexes support lookups used by the domain", async () => {
     }
 
     await ctx.db.insert("occurrences", {
+      organization_id: organizationId,
       dog_id: dogId,
       pessoa_id: personId,
       atribuivel_a_pessoa: false,
@@ -163,14 +184,16 @@ test("schema indexes support lookups used by the domain", async () => {
       data_ocorrencia: now,
       bairro_id: bairro._id,
       descricao: "Consulta inicial",
-      registrado_por: adminId,
+      registrado_por: seedUserId,
       criado_em: now,
     });
 
     return bairro._id;
   });
 
-  const summary = await t.query(api.seeds.getSeedSummary, {});
+  const summary = await asUser(t, adminId, async (client) =>
+    client.query(api.seeds.getSeedSummary, {}),
+  );
   expect(summary.occurrenceTypeCount).toBe(16);
   expect(bairroId).toBeDefined();
 });

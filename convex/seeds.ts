@@ -1,8 +1,9 @@
 import { v } from "convex/values";
 
+import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { internalMutation, mutation, query } from "./_generated/server";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import {
   moduleMapToPermissions,
   modulePermissionMapValidator,
@@ -164,18 +165,24 @@ const SEED_BAIRROS = [
 
 const now = () => Date.now();
 
-async function seedOccurrenceTypes(ctx: Pick<MutationCtx, "db">) {
+async function seedOccurrenceTypes(
+  ctx: Pick<MutationCtx, "db">,
+  organizationId: Id<"organizations">,
+) {
   let inserted = 0;
   for (const type of SEED_OCCURRENCE_TYPES) {
     const existing = await ctx.db
       .query("occurrence_types")
-      .withIndex("by_nome", (q) => q.eq("nome", type.nome))
+      .withIndex("by_organization_and_nome", (q) =>
+        q.eq("organization_id", organizationId).eq("nome", type.nome),
+      )
       .unique();
     if (existing) {
       continue;
     }
 
     await ctx.db.insert("occurrence_types", {
+      organization_id: organizationId,
       ...type,
       ativo: true,
       criado_em: now(),
@@ -191,18 +198,24 @@ async function seedOccurrenceTypes(ctx: Pick<MutationCtx, "db">) {
  * índice by_nome). Idempotente: pode rodar em deployments já populados sem
  * duplicar e preenchendo os que faltam. Retorna quantos foram inseridos.
  */
-async function upsertMissingBairros(ctx: Pick<MutationCtx, "db">) {
+async function upsertMissingBairros(
+  ctx: Pick<MutationCtx, "db">,
+  organizationId: Id<"organizations">,
+) {
   let inserted = 0;
   for (const nome of SEED_BAIRROS) {
     const existing = await ctx.db
       .query("bairros")
-      .withIndex("by_nome", (q) => q.eq("nome", nome))
+      .withIndex("by_organization_and_nome", (q) =>
+        q.eq("organization_id", organizationId).eq("nome", nome),
+      )
       .unique();
     if (existing) {
       continue;
     }
 
     await ctx.db.insert("bairros", {
+      organization_id: organizationId,
       nome,
       ativo: true,
       criado_em: now(),
@@ -213,14 +226,21 @@ async function upsertMissingBairros(ctx: Pick<MutationCtx, "db">) {
   return inserted;
 }
 
-async function seedPermissionTemplates(ctx: Pick<MutationCtx, "db">) {
-  const existing = await ctx.db.query("permission_templates").first();
+async function seedPermissionTemplates(
+  ctx: Pick<MutationCtx, "db">,
+  organizationId: Id<"organizations">,
+) {
+  const existing = await ctx.db
+    .query("permission_templates")
+    .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+    .first();
   if (existing) {
     return 0;
   }
 
   for (const template of SEED_PERMISSION_TEMPLATES) {
     await ctx.db.insert("permission_templates", {
+      organization_id: organizationId,
       nome: template.nome,
       descricao: template.descricao,
       permissions: moduleMapToPermissions(template.moduleMap),
@@ -233,26 +253,27 @@ async function seedPermissionTemplates(ctx: Pick<MutationCtx, "db">) {
 }
 
 export const runInitialSeeds = internalMutation({
-  args: {},
+  args: { organizationId: v.id("organizations") },
   returns: v.object({
     occurrenceTypes: v.number(),
     bairros: v.number(),
     permissionTemplates: v.number(),
   }),
-  handler: async (ctx) => {
-    const occurrenceTypes = await seedOccurrenceTypes(ctx);
-    const bairros = await upsertMissingBairros(ctx);
-    const permissionTemplates = await seedPermissionTemplates(ctx);
+  handler: async (ctx, args) => {
+    const organizationId = args.organizationId;
+    const occurrenceTypes = await seedOccurrenceTypes(ctx, organizationId);
+    const bairros = await upsertMissingBairros(ctx, organizationId);
+    const permissionTemplates = await seedPermissionTemplates(ctx, organizationId);
 
     return { occurrenceTypes, bairros, permissionTemplates };
   },
 });
 
 export const syncBairros = internalMutation({
-  args: {},
+  args: { organizationId: v.id("organizations") },
   returns: v.object({ inserted: v.number() }),
-  handler: async (ctx) => {
-    const inserted = await upsertMissingBairros(ctx);
+  handler: async (ctx, args) => {
+    const inserted = await upsertMissingBairros(ctx, args.organizationId);
     return { inserted };
   },
 });
@@ -266,11 +287,12 @@ export const seedAll = mutation({
   }),
   handler: async (ctx) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "templates.manage");
 
-    const occurrenceTypes = await seedOccurrenceTypes(ctx);
-    const bairros = await upsertMissingBairros(ctx);
-    const permissionTemplates = await seedPermissionTemplates(ctx);
+    const occurrenceTypes = await seedOccurrenceTypes(ctx, organizationId);
+    const bairros = await upsertMissingBairros(ctx, organizationId);
+    const permissionTemplates = await seedPermissionTemplates(ctx, organizationId);
 
     return { occurrenceTypes, bairros, permissionTemplates };
   },
@@ -286,9 +308,23 @@ export const getSeedSummary = query({
     uiModuleCount: v.number(),
   }),
   handler: async (ctx) => {
-    const occurrenceTypes = await ctx.db.query("occurrence_types").collect();
-    const bairros = await ctx.db.query("bairros").collect();
-    const permissionTemplates = await ctx.db.query("permission_templates").collect();
+    const organizationId = requireOrganizationId(await getCurrentUser(ctx));
+    const occurrenceTypes = await ctx.db
+      .query("occurrence_types")
+      .withIndex("by_organization_and_nome", (q) =>
+        q.eq("organization_id", organizationId),
+      )
+      .collect();
+    const bairros = await ctx.db
+      .query("bairros")
+      .withIndex("by_organization_and_nome", (q) =>
+        q.eq("organization_id", organizationId),
+      )
+      .collect();
+    const permissionTemplates = await ctx.db
+      .query("permission_templates")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+      .collect();
 
     return {
       occurrenceTypeCount: occurrenceTypes.length,
@@ -309,7 +345,11 @@ export const getPermissionTemplateMaps = query({
     }),
   ),
   handler: async (ctx) => {
-    const templates = await ctx.db.query("permission_templates").collect();
+    const organizationId = requireOrganizationId(await getCurrentUser(ctx));
+    const templates = await ctx.db
+      .query("permission_templates")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+      .collect();
     return templates.map((template) => ({
       nome: template.nome,
       moduleMap: permissionsToModuleMap(template.permissions),

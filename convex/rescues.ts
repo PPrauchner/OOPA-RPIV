@@ -5,7 +5,7 @@ import type { QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
 import { rescueStatusValidator, severityValidator } from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import { fanOutNotification } from "./lib/notifications";
 import { validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
@@ -78,6 +78,7 @@ export const create = mutation({
   returns: v.id("rescue_requests"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "rescues.create");
 
     const tipo = args.tipo.trim();
@@ -117,6 +118,7 @@ export const create = mutation({
 
     const now = Date.now();
     const rescueId = await ctx.db.insert("rescue_requests", {
+      organization_id: organizationId,
       solicitante_id: args.solicitante_id,
       tipo,
       gravidade: args.gravidade,
@@ -131,6 +133,7 @@ export const create = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "rescues.create",
       entityType: "rescue_request",
@@ -141,7 +144,7 @@ export const create = mutation({
 
     if (args.gravidade === "alta") {
       await fanOutNotification(ctx, {
-        organizacao: actor.organizacao,
+        organizationId,
         shouldNotify: (user) =>
           hasPermission(user.permissions, "rescues.manage") &&
           user.receber_alertas_resgate !== false,
@@ -165,6 +168,7 @@ export const updateStatus = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "rescues.manage");
 
     const rescue = await ctx.db.get("rescue_requests", args.rescueId);
@@ -182,6 +186,7 @@ export const updateStatus = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "rescues.update_status",
       entityType: "rescue_request",
@@ -202,6 +207,7 @@ export const setOngDescription = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "rescues.manage");
 
     const rescue = await ctx.db.get("rescue_requests", args.rescueId);
@@ -220,6 +226,7 @@ export const setOngDescription = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "rescues.set_ong_description",
       entityType: "rescue_request",
@@ -238,6 +245,7 @@ export const list = query({
   returns: v.array(rescueSummaryValidator),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "rescues.read")) {
       throw forbidden();
     }
@@ -246,12 +254,20 @@ export const list = query({
     const rescues = status
       ? await ctx.db
           .query("rescue_requests")
-          .withIndex("by_status", (q) => q.eq("status", status))
+          .withIndex("by_organization_and_status", (q) =>
+            q.eq("organization_id", organizationId).eq("status", status),
+          )
           .collect()
-      : await ctx.db.query("rescue_requests").collect();
+      : await ctx.db
+          .query("rescue_requests")
+          .withIndex("by_organization_and_status", (q) =>
+            q.eq("organization_id", organizationId),
+          )
+          .collect();
 
     const sorted = [...rescues].sort((left, right) => {
-      const gravityDiff = SEVERITY_RANK[right.gravidade] - SEVERITY_RANK[left.gravidade];
+      const gravityDiff =
+        SEVERITY_RANK[right.gravidade] - SEVERITY_RANK[left.gravidade];
       if (gravityDiff !== 0) {
         return gravityDiff;
       }

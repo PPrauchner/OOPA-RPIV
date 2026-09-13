@@ -4,9 +4,12 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
-import { castrationAnimalDescricaoValidator, castrationStatusValidator } from "./domainValidators";
+import {
+  castrationAnimalDescricaoValidator,
+  castrationStatusValidator,
+} from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { hasPermission } from "./permissions";
 import { mutation, query } from "./_generated/server";
@@ -24,7 +27,10 @@ const castrationSummaryValidator = v.object({
   observacoes: v.optional(v.string()),
 });
 
-async function enrichCastration(ctx: Pick<QueryCtx, "db">, request: Doc<"castration_requests">) {
+async function enrichCastration(
+  ctx: Pick<QueryCtx, "db">,
+  request: Doc<"castration_requests">,
+) {
   const [pessoa, dog] = await Promise.all([
     ctx.db.get("people", request.pessoa_id),
     request.dog_id ? ctx.db.get("dogs", request.dog_id) : null,
@@ -54,6 +60,7 @@ export const create = mutation({
   returns: v.id("castration_requests"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "castration.create");
 
     const pessoa = await ctx.db.get("people", args.pessoa_id);
@@ -70,6 +77,7 @@ export const create = mutation({
 
     const now = Date.now();
     const castrationId = await ctx.db.insert("castration_requests", {
+      organization_id: organizationId,
       pessoa_id: args.pessoa_id,
       dog_id: args.dog_id,
       animal_descricao: {
@@ -87,6 +95,7 @@ export const create = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "castration.create",
       entityType: "castration_request",
@@ -106,6 +115,7 @@ export const updateDataSolicitacao = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "castration.manage");
 
     const request = await ctx.db.get("castration_requests", args.castrationId);
@@ -116,6 +126,7 @@ export const updateDataSolicitacao = mutation({
     await ctx.db.patch(args.castrationId, { data_solicitacao: args.data_solicitacao });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "castration.update_data_solicitacao",
       entityType: "castration_request",
@@ -140,6 +151,7 @@ export const updateStatus = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "castration.manage");
 
     if (args.status === "realizada") {
@@ -164,6 +176,7 @@ export const updateStatus = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "castration.update_status",
       entityType: "castration_request",
@@ -184,6 +197,7 @@ export const markRealizada = mutation({
   returns: v.id("dogs"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "castration.manage");
 
     const request = await ctx.db.get("castration_requests", args.castrationId);
@@ -206,6 +220,7 @@ export const markRealizada = mutation({
       const now = Date.now();
       const nome = request.animal_descricao.nome?.trim() || "Sem nome";
       dogId = await ctx.db.insert("dogs", {
+        organization_id: organizationId,
         nome,
         especie: request.animal_descricao.especie,
         sexo: request.animal_descricao.sexo,
@@ -222,6 +237,7 @@ export const markRealizada = mutation({
       dogCriado = true;
 
       await recordAudit(ctx, {
+        organizationId,
         actorUserId: actor._id,
         action: "dogs.create",
         entityType: "dog",
@@ -236,6 +252,7 @@ export const markRealizada = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "castration.mark_realizada",
       entityType: "castration_request",
@@ -260,6 +277,7 @@ export const list = query({
   }),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "castration.read")) {
       throw forbidden();
     }
@@ -269,7 +287,9 @@ export const list = query({
 
     const result = await ctx.db
       .query("castration_requests")
-      .withIndex("by_data_solicitacao")
+      .withIndex("by_organization_and_data_solicitacao", (q) =>
+        q.eq("organization_id", organizationId),
+      )
       .order("asc")
       .paginate(paginationOpts);
 
@@ -277,7 +297,9 @@ export const list = query({
       ? result.page.filter((request) => request.status === status)
       : result.page;
 
-    const page = await Promise.all(filtered.map((request) => enrichCastration(ctx, request)));
+    const page = await Promise.all(
+      filtered.map((request) => enrichCastration(ctx, request)),
+    );
 
     return {
       page,

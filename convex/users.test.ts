@@ -12,13 +12,16 @@ vi.mock("resend", () => ({
 
 import { api, internal } from "./_generated/api";
 import { hashToken, INVITE_TTL_MS, RESET_TTL_MS } from "./lib/tokens";
-import {
-  insertMembership,
-  resolveMembershipPermissions,
-} from "./lib/memberships";
+import { insertMembership, resolveMembershipPermissions } from "./lib/memberships";
 import { insertOrganization } from "./lib/organizations";
 import schema from "./schema";
-import { asUser, seedAdmin, seedUser } from "./testHelpers";
+import {
+  asUser,
+  ensureTestOrganization,
+  seedAdmin,
+  seedOrganization,
+  seedUser,
+} from "./testHelpers";
 
 const modules = import.meta.glob("./**/*.ts");
 
@@ -111,6 +114,7 @@ test("convite rejeita email duplicado", async () => {
 
 test("convite falha sem email configurado e nao cria usuario", async () => {
   const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
   const adminId = await seedAdmin(t);
   const originalApiKey = process.env.RESEND_API_KEY;
   delete process.env.RESEND_API_KEY;
@@ -134,17 +138,21 @@ test("convite falha sem email configurado e nao cria usuario", async () => {
     }
   }
 
-  const user = await t.run(async (ctx) =>
-    await ctx.db
-      .query("users")
-      .withIndex("email", (q) => q.eq("email", "sem-email@ong.local"))
-      .unique(),
+  const user = await t.run(
+    async (ctx) =>
+      await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", "sem-email@ong.local"))
+        .unique(),
   );
-  const invite = await t.run(async (ctx) =>
-    await ctx.db
-      .query("user_invites")
-      .withIndex("by_email", (q) => q.eq("email", "sem-email@ong.local"))
-      .unique(),
+  const invite = await t.run(
+    async (ctx) =>
+      await ctx.db
+        .query("user_invites")
+        .withIndex("by_organization_and_email", (q) =>
+          q.eq("organization_id", organizationId).eq("email", "sem-email@ong.local"),
+        )
+        .unique(),
   );
 
   expect(user).toBeNull();
@@ -156,6 +164,7 @@ test("token de convite expirado e reutilizado sao rejeitados", async () => {
   const now = Date.now();
 
   const { token, userId } = await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
     const userId = await ctx.db.insert("users", {
       nome: "Convidado",
       name: "Convidado",
@@ -166,6 +175,7 @@ test("token de convite expirado e reutilizado sao rejeitados", async () => {
     });
     const token = "expired-token";
     await ctx.db.insert("user_invites", {
+      organization_id: organizationId,
       user_id: userId,
       email: "convidado@ong.local",
       token_hash: await hashToken(token),
@@ -182,7 +192,9 @@ test("token de convite expirado e reutilizado sao rejeitados", async () => {
 
   const usedToken = "used-token";
   await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
     await ctx.db.insert("user_invites", {
+      organization_id: organizationId,
       user_id: userId,
       email: "convidado2@ong.local",
       token_hash: await hashToken(usedToken),
@@ -316,13 +328,17 @@ test("permissao vem do vinculo, nao da conta", async () => {
     return organizationId;
   });
 
-  const perfil = await asUser(t, userId, async (client) => client.query(api.users.me, {}));
+  const perfil = await asUser(t, userId, async (client) =>
+    client.query(api.users.me, {}),
+  );
 
   // A ONG ativa e a do vinculo mais antigo; o vinculo com a ONG vizinha existe
   // e nao vaza permissao para dentro da ONG em que a conta esta operando.
   expect(perfil?.permissions).toEqual(["dogs.read"]);
   expect(
-    await t.run(async (ctx) => await resolveMembershipPermissions(ctx, userId, outraOng)),
+    await t.run(
+      async (ctx) => await resolveMembershipPermissions(ctx, userId, outraOng),
+    ),
   ).toEqual(["dogs.read", "dogs.edit", "people.read"]);
 });
 
