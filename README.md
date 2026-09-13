@@ -66,7 +66,7 @@ Para atualizar os AI files: `npm run convex:ai-files`.
 | Documento | Diagramas |
 |---|---|
 | [Casos de uso](docs/documentacao-casos-de-uso.md) | Diagrama de casos de uso do sistema |
-| [Diagramas de classes](docs/documentacao-diagrama-de-classes.md) | Cinco visões do mesmo domínio: núcleo, denúncias e resgates, castrações, usuários e segurança, configuração e catálogos |
+| [Diagrama de classes](docs/documentacao-diagrama-de-classes.md) | Visão unificada de pessoas, animais, ocorrências, resgates, castrações, adoções, atendimentos veterinários e administração |
 | [Diagramas de sequência](docs/diagrama-sequencia.md) | Sete fluxos, de UC01 a UC07 |
 | [Componentes e pacotes](docs/documentacao-diagramas-de-componentes-e-pacotes.md) | Diagrama de componentes e diagrama de pacotes, com a legenda de estereótipos |
 
