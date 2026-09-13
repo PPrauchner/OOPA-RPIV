@@ -27,10 +27,86 @@ Em outro terminal, para trabalhar no backend:
 npm run dev:convex
 ```
 
-Na primeira vez, `npm run dev:convex` pergunta em qual projeto Convex conectar e
-grava a configuração em `.env.local`, que não é versionado. As variáveis
-esperadas estão em [`.env.example`](.env.example); os segredos das integrações
-externas (Resend, OCR.space) são configurados no dashboard do Convex.
+### Cada pessoa tem o próprio deployment
+
+O Convex não tem "deployment de desenvolvimento compartilhado": o modelo é **um
+deployment de dev por pessoa**. A equipe entra no mesmo projeto Convex
+(`oopa-rpiv`, time `pietro-mprauchner`) — o que se compartilha é o projeto: um
+dashboard, os deployments visíveis entre o time e um lugar comum para o
+deployment de produção quando existir. Os **dados são de cada um**, e as
+**chaves das integrações são por deployment**.
+
+Na primeira vez:
+
+```bash
+npx convex login     # precisa de terminal interativo — pede aceite dos ToS
+npm run dev:convex   # pergunta em qual projeto conectar e grava .env.local
+```
+
+`npx convex login` **não roda dentro de agente nem em shell não-interativo**.
+
+Se em algum momento várias pessoas precisarem ver **os mesmos dados na mesma
+tela** — a apresentação da disciplina, por exemplo —, a saída é copiar o mesmo
+`.env.local` para todas, apontando todo mundo para um único deployment. É
+exceção pontual, não forma de trabalho: todos escrevem no mesmo banco, e quem
+rodar `npm run dev:convex` sobrescreve as funções para todos.
+
+### Os dois lugares de env — e a falha silenciosa
+
+Existem **dois** lugares de variável de ambiente, e eles não se falam:
+
+| Onde | O quê | Quem lê |
+|---|---|---|
+| `.env.local` (arquivo, ignorado pelo git) | `CONVEX_DEPLOYMENT`, `VITE_CONVEX_URL` | o Vite, no build do frontend |
+| Deployment Convex (servidor) | `OCR_SPACE_API_KEY`, `OCR_SPACE_API_URL`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `SITE_URL` | o backend, via `process.env` em `convex/` |
+
+> **A armadilha.** Chave de integração colocada no `.env.local` compila, roda e
+> falha em runtime **sem nunca ter sido lida**: `process.env.RESEND_API_KEY` em
+> `convex/emails.ts` e `process.env.OCR_SPACE_API_KEY` em
+> `convex/ocrRecognize.ts` leem o env do **deployment**, não o arquivo. O
+> [`.env.example`](.env.example) lista os nomes das duas famílias para
+> referência — só as duas primeiras linhas dele vão para o arquivo.
+
+> **Nunca prefixe uma chave com `VITE_`.** O prefixo publica o valor no bundle
+> do navegador. `VITE_CONVEX_URL` é pública por natureza; chave de API não é.
+
+Variáveis do deployment se setam por linha de comando ou pelo dashboard do
+Convex — é o mesmo lugar:
+
+```bash
+npx convex env set RESEND_API_KEY re_...
+npx convex env set RESEND_FROM_EMAIL "OOPA <onboarding@resend.dev>"
+npx convex env set SITE_URL http://localhost:5173
+npx convex env set OCR_SPACE_API_KEY sua-chave
+npx convex env list
+```
+
+`OCR_SPACE_API_URL` fica **vazio** no plano gratuito — sem ele o código usa
+`https://api.ocr.space/parse/image`. Só planos PRO recebem endpoint próprio.
+
+**De onde saem as chaves:**
+
+- **OCR.space** — chave gratuita em `https://ocr.space/ocrapi/freekey`, com cota
+  por IP/dia e limite de 1 MB por arquivo (o frontend já reduz a foto antes de
+  enviar).
+- **Resend** — conta gratuita em `https://resend.com`. Sem domínio verificado, o
+  remetente `onboarding@resend.dev` só entrega para o e-mail do titular da
+  conta; para os outros, o envio é aceito e não chega.
+
+**Nada do multi-tenant depende dessas chaves.** Sem elas o sistema roda: o que
+não funciona é convite/reset de senha (`convex/emails.ts`) e a leitura do
+microchip pela câmera (`convex/ocrRecognize.ts`) — ambos falham com uma
+mensagem de "não configurado", e o microchip continua podendo ser digitado à
+mão.
+
+**Não ligue `OCR_PROVIDER=fixture` no seu deployment.** Esse seam existe para os
+testes automatizados, que setam `OCR_PROVIDER` e `OCR_FIXTURE_TEXT` no próprio
+processo. Ligado no deployment para poupar cota, ele faz a `OCR_SPACE_API_KEY`
+nunca ser lida e qualquer foto devolver o mesmo número — se ligar, desligue
+depois com `npx convex env remove OCR_PROVIDER`.
+
+Isto aqui é **desenvolvimento local**. Publicação em produção tem checklist
+próprio: [`docs/sistema/deploy-checklist.md`](docs/sistema/deploy-checklist.md).
 
 ### Portão de qualidade
 
