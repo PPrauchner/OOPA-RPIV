@@ -257,15 +257,28 @@ export const getInviteActor = internalQuery({
   },
 });
 
-export const findUserByEmail = internalQuery({
-  args: { email: v.string() },
-  returns: v.boolean(),
+/**
+ * Conta ja existente nao bloqueia o convite: e o caminho de uma pessoa entrar
+ * numa segunda ONG. So o vinculo repetido com **esta** ONG e conflito.
+ */
+export const resolveInviteTarget = internalQuery({
+  args: { email: v.string(), organizationId: v.id("organizations") },
+  returns: v.object({
+    contaExistente: v.boolean(),
+    jaVinculada: v.boolean(),
+  }),
   handler: async (ctx, args) => {
     const user = await ctx.db
       .query("users")
       .withIndex("email", (q) => q.eq("email", args.email))
       .unique();
-    return user !== null;
+
+    if (!user) {
+      return { contaExistente: false, jaVinculada: false };
+    }
+
+    const membership = await getMembership(ctx, user._id, args.organizationId);
+    return { contaExistente: true, jaVinculada: membership !== null };
   },
 });
 
@@ -282,27 +295,43 @@ export const createInvite = internalMutation({
       .query("users")
       .withIndex("email", (q) => q.eq("email", args.email))
       .unique();
+
     if (existing) {
-      throw conflict("Já existe um usuário com este email.");
+      const membership = await getMembership(
+        ctx,
+        existing._id,
+        args.organizationId,
+      );
+      if (membership) {
+        throw conflict("Esta conta já tem vínculo com esta ONG.");
+      }
     }
 
     const now = Date.now();
-    const userId = await ctx.db.insert("users", {
-      nome: args.nome.trim(),
-      name: args.nome.trim(),
-      email: args.email,
-      telefone: args.telefone,
-      organizacao: args.organizacao.trim(),
-      ativo: false,
-      criado_em: now,
-      criado_por: args.actorId,
-    });
+    // A conta e global: convidar quem ja tem conta nao cria outra, nem mexe no
+    // nome ou na afiliacao dela — so acrescenta o vinculo com esta ONG.
+    const userId =
+      existing?._id ??
+      (await ctx.db.insert("users", {
+        nome: args.nome.trim(),
+        name: args.nome.trim(),
+        email: args.email,
+        telefone: args.telefone,
+        organizacao: args.organizacao.trim(),
+        ativo: false,
+        criado_em: now,
+        criado_por: args.actorId,
+      }));
 
-    // A permissao e do vinculo com a ONG que convidou, nunca da conta.
+    // A permissao e do vinculo com a ONG que convidou, nunca da conta. Quando
+    // a conta ja existe, o vinculo nasce **pendente**: uma ONG nao anexa a
+    // conta de alguem sem que a pessoa concorde. Na conta que nasce aqui, quem
+    // faz esse papel e o proprio `ativo: false` ate o convite ser aceito.
     await insertMembership(ctx, {
       user_id: userId,
       organization_id: args.organizationId,
       permissions: args.permissions,
+      aceite: existing ? "pendente" : "aceito",
       criado_por: args.actorId,
     });
 
@@ -310,6 +339,7 @@ export const createInvite = internalMutation({
       organization_id: args.organizationId,
       user_id: userId,
       email: args.email,
+      conta_existente: existing !== null,
       token_hash: await hashToken(args.token),
       expires_at: now + INVITE_TTL_MS,
       criado_em: now,
@@ -344,9 +374,12 @@ export const invite = action({
       throw validationError("Email inválido.");
     }
 
-    const existing = await ctx.runQuery(internal.users.findUserByEmail, { email });
-    if (existing) {
-      throw conflict("Já existe um usuário com este email.");
+    const target = await ctx.runQuery(internal.users.resolveInviteTarget, {
+      email,
+      organizationId: actor.organizationId,
+    });
+    if (target.jaVinculada) {
+      throw conflict("Esta conta já tem vínculo com esta ONG.");
     }
 
     const permissions = validatePermissions(args.permissions);
@@ -569,6 +602,7 @@ export const getInvitePreview = query({
       nome: v.string(),
       email: v.string(),
       organizacao: v.string(),
+      conta_existente: v.boolean(),
     }),
     v.object({ status: v.literal("expired") }),
     v.object({ status: v.literal("used") }),
@@ -601,6 +635,7 @@ export const getInvitePreview = query({
       nome: user.nome,
       email: user.email ?? invite.email,
       organizacao: user.organizacao,
+      conta_existente: invite.conta_existente === true,
     };
   },
 });
@@ -609,6 +644,8 @@ export const consumeInviteToken = internalMutation({
   args: { token: v.string() },
   returns: v.object({
     userId: v.id("users"),
+    organizationId: v.id("organizations"),
+    contaExistente: v.boolean(),
     email: v.string(),
     nome: v.string(),
     organizacao: v.string(),
@@ -639,6 +676,8 @@ export const consumeInviteToken = internalMutation({
 
     return {
       userId: user._id,
+      organizationId: invite.organization_id,
+      contaExistente: invite.conta_existente === true,
       email: user.email ?? invite.email,
       nome: user.nome,
       organizacao: user.organizacao,
@@ -660,39 +699,75 @@ export const activateAfterInvite = internalMutation({
   },
 });
 
-export const acceptInvite = action({
+/**
+ * O vinculo so passa a valer quando a pessoa aceita — e e aqui que `aceite`
+ * deixa de ser `"pendente"`. Ate entao ela nao ve nada da ONG que convidou.
+ */
+export const acceptMembershipAfterInvite = internalMutation({
   args: {
-    token: v.string(),
-    password: v.string(),
+    userId: v.id("users"),
+    organizationId: v.id("organizations"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    if (args.password.length < 8) {
-      throw validationError("Senha deve ter pelo menos 8 caracteres.");
+    const membership = await getMembership(ctx, args.userId, args.organizationId);
+    if (!membership) {
+      throw notFound("Vínculo");
+    }
+    if (membership.aceite === "aceito") {
+      return null;
     }
 
+    await ctx.db.patch(membership._id, {
+      aceite: "aceito",
+      aceito_em: Date.now(),
+    });
+    return null;
+  },
+});
+
+export const acceptInvite = action({
+  args: {
+    token: v.string(),
+    // Ausente quando a conta ja existe: a pessoa entra com a senha que ja tem.
+    password: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
     const invite = await ctx.runMutation(internal.users.consumeInviteToken, {
       token: args.token,
     });
 
-    await createAccount(ctx, {
-      provider: "password",
-      account: {
-        id: invite.email,
-        secret: args.password,
-      },
-      profile: {
-        email: invite.email,
-        name: invite.nome,
-        nome: invite.nome,
-        organizacao: invite.organizacao,
-        ativo: true,
-        criado_em: Date.now(),
-      },
-    });
+    if (!invite.contaExistente) {
+      const password = args.password ?? "";
+      if (password.length < 8) {
+        throw validationError("Senha deve ter pelo menos 8 caracteres.");
+      }
 
-    await ctx.runMutation(internal.users.activateAfterInvite, {
+      await createAccount(ctx, {
+        provider: "password",
+        account: {
+          id: invite.email,
+          secret: password,
+        },
+        profile: {
+          email: invite.email,
+          name: invite.nome,
+          nome: invite.nome,
+          organizacao: invite.organizacao,
+          ativo: true,
+          criado_em: Date.now(),
+        },
+      });
+
+      await ctx.runMutation(internal.users.activateAfterInvite, {
+        userId: invite.userId,
+      });
+    }
+
+    await ctx.runMutation(internal.users.acceptMembershipAfterInvite, {
       userId: invite.userId,
+      organizationId: invite.organizationId,
     });
 
     await ctx.runMutation(internal.users.auditInviteAccepted, {

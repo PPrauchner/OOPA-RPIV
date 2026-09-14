@@ -89,7 +89,7 @@ test("convite valido cria usuario inativo e token", async () => {
   expect(membership?.permissions).toEqual(["dogs.read"]);
 });
 
-test("convite rejeita email duplicado", async () => {
+test("convite rejeita vinculo repetido com a mesma ONG", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);
 
@@ -108,7 +108,7 @@ test("convite rejeita email duplicado", async () => {
         organizacao: "ONG OOPA",
         permissions: ["dogs.read"],
       }),
-    ).rejects.toThrow(/email/i);
+    ).rejects.toThrow(/vínculo/i);
   });
 });
 
@@ -375,6 +375,136 @@ test("organizacao do convite continua texto livre e nao vira ONG", async () => {
   expect(convidado?.organizacao).toBe("Prefeitura");
   expect(organizacoes).toHaveLength(1);
   expect(membership?.organization_id).toBe(organizacoes[0]._id);
+});
+
+test("conta existente pode ser convidada para uma segunda ONG", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const conviteId = await asUser(t, adminId, async (client) => {
+    await client.action(api.users.invite, {
+      nome: "Carla Agente",
+      email: "carla@ong.local",
+      organizacao: "ONG OOPA",
+      permissions: ["dogs.read"],
+    });
+    return null;
+  });
+  expect(conviteId).toBeNull();
+
+  const carlaId = await t.run(async (ctx) => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", "carla@ong.local"))
+      .unique();
+    return user!._id;
+  });
+
+  // A segunda ONG, com o proprio gerente de equipe.
+  const { vizinhaId, gerenteId } = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    const gerenteId = await ctx.db.insert("users", {
+      nome: "Gerente Vizinha",
+      name: "Gerente Vizinha",
+      email: "gerente@vizinha.local",
+      organizacao: "ONG Vizinha",
+      ativo: true,
+      criado_em: Date.now(),
+    });
+    await insertMembership(ctx, {
+      user_id: gerenteId,
+      organization_id: vizinhaId,
+      permissions: ["users.invite", "users.manage_permissions"],
+    });
+    return { vizinhaId, gerenteId };
+  });
+
+  await asUser(t, gerenteId, async (client) => {
+    await client.action(api.users.invite, {
+      nome: "Carla Agente",
+      email: "carla@ong.local",
+      organizacao: "ONG Vizinha",
+      permissions: ["dogs.read", "dogs.edit"],
+    });
+  });
+
+  const { contas, vinculoVizinha, convite } = await t.run(async (ctx) => {
+    const contas = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", "carla@ong.local"))
+      .collect();
+    const vinculoVizinha = await ctx.db
+      .query("memberships")
+      .withIndex("by_user_and_organization", (q) =>
+        q.eq("user_id", carlaId).eq("organization_id", vizinhaId),
+      )
+      .unique();
+    const convite = await ctx.db
+      .query("user_invites")
+      .withIndex("by_organization_and_email", (q) =>
+        q.eq("organization_id", vizinhaId).eq("email", "carla@ong.local"),
+      )
+      .unique();
+    return { contas, vinculoVizinha, convite };
+  });
+
+  // A conta e uma so; o que a segunda ONG ganha e o vinculo — pendente, porque
+  // quem aceita e a pessoa.
+  expect(contas).toHaveLength(1);
+  expect(vinculoVizinha?.permissions).toEqual(["dogs.read", "dogs.edit"]);
+  expect(vinculoVizinha?.aceite).toBe("pendente");
+  expect(convite?.conta_existente).toBe(true);
+});
+
+test("aceitar convite de conta existente efetiva o vinculo sem criar senha", async () => {
+  const t = convexTest(schema, modules);
+  const carlaId = await seedUser(t, {
+    nome: "Carla Agente",
+    email: "carla@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  const token = "token-segunda-ong";
+  const vizinhaId = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    await insertMembership(ctx, {
+      user_id: carlaId,
+      organization_id: vizinhaId,
+      permissions: ["dogs.edit"],
+      aceite: "pendente",
+    });
+    await ctx.db.insert("user_invites", {
+      organization_id: vizinhaId,
+      user_id: carlaId,
+      email: "carla@ong.local",
+      conta_existente: true,
+      token_hash: await hashToken(token),
+      expires_at: Date.now() + INVITE_TTL_MS,
+      criado_em: Date.now(),
+      criado_por: carlaId,
+    });
+    return vizinhaId;
+  });
+
+  const preview = await t.query(api.users.getInvitePreview, { token });
+  expect(preview.status).toBe("valid");
+  expect(preview.status === "valid" && preview.conta_existente).toBe(true);
+
+  // Sem senha: a pessoa ja tem a dela.
+  await t.action(api.users.acceptInvite, { token });
+
+  expect(
+    await t.run(
+      async (ctx) => await resolveMembershipPermissions(ctx, carlaId, vizinhaId),
+    ),
+  ).toEqual(["dogs.edit"]);
 });
 
 test("desativar exige que a conta tenha vinculo com a ONG do ator", async () => {
