@@ -723,6 +723,60 @@ test("desativar o ultimo vinculo desativa tambem a conta", async () => {
   expect(vinculos.map((vinculo) => vinculo.ativo)).toEqual([false]);
 });
 
+test("setVeterinario alcanca so quem tem vinculo com a ONG do ator", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const brunoId = await seedUser(t, {
+    nome: "Bruno",
+    email: "bruno@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  const forasteiroId = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    const userId = await ctx.db.insert("users", {
+      nome: "Vet Forasteiro",
+      name: "Vet Forasteiro",
+      email: "vet@vizinha.local",
+      organizacao: "ONG Vizinha",
+      ativo: true,
+      criado_em: Date.now(),
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: vizinhaId,
+      permissions: ["dogs.read"],
+    });
+    return userId;
+  });
+
+  await asUser(t, adminId, async (client) => {
+    await client.mutation(api.users.setVeterinario, {
+      userId: brunoId,
+      veterinario: true,
+    });
+
+    await expect(
+      client.mutation(api.users.setVeterinario, {
+        userId: forasteiroId,
+        veterinario: true,
+      }),
+    ).rejects.toThrow(/não encontrad/i);
+  });
+
+  const { bruno, forasteiro } = await t.run(async (ctx) => ({
+    bruno: await ctx.db.get("users", brunoId),
+    forasteiro: await ctx.db.get("users", forasteiroId),
+  }));
+
+  expect(bruno?.veterinario).toBe(true);
+  expect(forasteiro?.veterinario).toBeUndefined();
+});
+
 test("get so devolve a ficha de quem tem vinculo com a ONG do ator", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);
