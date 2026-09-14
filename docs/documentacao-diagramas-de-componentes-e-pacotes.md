@@ -8,46 +8,41 @@
 
 ### 1.1 O que este tipo de diagrama mostra
 
-Um diagrama de componentes UML mostra as peças de software que existem fisicamente em execução (interfaces web, serviços de backend, sistemas de terceiros) e as dependências de chamada entre elas. Ele não mostra classes nem lógica interna, mostra "caixas que conversam com caixas".
+Um diagrama de componentes UML mostra as peças de software que existem fisicamente em execução (interfaces web, serviços de backend, sistemas de terceiros) e as dependências de chamada entre elas. Ele não mostra atores nem lógica interna, mostra "caixas que conversam com caixas" — por isso esta versão não traz atores (Denunciante, Voluntário, Coordenador, Veterinário): eles pertencem ao diagrama de casos de uso (`docs/documentacao-casos-de-uso.md`), não a este.
 
-### 1.2 Atores
+### 1.2 Componentes do sistema
 
-- **Denunciante**: não tem login; é qualquer pessoa da rua que quer relatar um caso de maus-tratos, abandono ou acúmulo de animais.
-- **Voluntário de campo**: normalmente acessa pelo celular, tirando fotos de animais e microchips.
-- **Coordenador da ONG**: acesso via desktop, com permissões mais amplas de gestão.
-- **Veterinário**: um usuário do sistema marcado com esse papel, responsável por atendimentos clínicos.
+**Portal Público de Denúncia**: a única porta de entrada que não exige login. A rota multi-tenant prevista é `/o/{slug}/denuncia`: como não há login, é essa parte da URL que diz ao sistema **para qual organização** aquela denúncia é destinada. Hoje a rota ainda é `/denuncia`, sem o slug — o `resolvePublicOrganization` (`convex/lib/organizations.ts`) já existe para resolver a ONG a partir do slug, mas o roteamento por slug em si segue pendente (nota laranja no diagrama).
 
-### 1.3 Componentes do sistema
-
-**Portal Público de Denúncia**: a única porta de entrada que não exige login. Na versão multi-tenant, defini que a rota passa a incluir o identificador da ONG (`/o/{org}/denuncia`): como não há login, é essa parte da URL que diz ao sistema **para qual organização** aquela denúncia é destinada. 
-
-**Cliente Web SPA**: a aplicação React usada por voluntário, coordenador e veterinário. Na versão multi-tenant ela precisa de um seletor de organização (para o caso de alguém ter acesso a mais de uma ONG).
+**Cliente Web SPA**: a aplicação React autenticada. O schema já suporta uma conta com vínculo em mais de uma ONG (tabela `memberships`), mas a resolução hoje é implícita — `resolveDefaultMembership` (`convex/lib/auth.ts`) escolhe um vínculo padrão; um seletor de organização na interface segue pendente (nota laranja no diagrama).
 
 **Convex API**: o componente central. Concentra as *queries* (leitura), *mutations* (escrita) e *actions* (chamadas a serviços externos) do backend. É nele que o Portal e a SPA "batem" através da interface fornecida `ConvexAPI` (o círculo, notação de interface fornecida em UML).
 
-A partir da Convex API, quatro sub-componentes são acionados:
+A partir da Convex API, seis sub-componentes são acionados:
 
-- **Convex Auth**: valida sessão e permissão do usuário. Estendi para também validar **a qual organização (tenant)** aquela sessão pertence; sem isso, um usuário de uma ONG poderia enxergar dados de outra.
-- **Convex Organizations** *(novo)*: cadastro das organizações que usam o sistema e o mecanismo que garante que os dados de uma ONG não vazem para outra. É a peça que criei especificamente para viabilizar o multi-tenant.
-- **Convex Storage**: gera URLs assinadas para upload e leitura de arquivos (fotos, PDF do termo de adoção, XML de nota fiscal).
-- **Convex Cron Jobs**: tarefa agendada que dispara diariamente o acompanhamento pós-adoção. Marquei como planejado porque a funcionalidade de follow-up ainda não foi implementada.
+- **Convex Auth** (`sessão + ONG ativa`): autentica a conta (`@convex-dev/auth`) e resolve o vínculo/ONG ativa da sessão (`getCurrentUser`, `convex/lib/auth.ts`). É também esta camada — não um componente separado — que expõe o guard `requireOrganizationId`/`requirePermission`, chamado manualmente no início de cada função de domínio sensível. A ADR 0001 previa builders `orgQuery`/`orgMutation` e uma regra de ESLint para tornar essa chamada obrigatória em tempo de compilação; **nenhum dos dois existe no código hoje** — o isolamento depende de cada função lembrar de chamar o guard (nota laranja no diagrama, porque é exatamente o padrão que a própria ADR chamou de "o modo de falha que se quer eliminar").
+- **Organizations & Memberships**: as tabelas do tenant. `organizations` é a raiz (nome, cidade, slug); `memberships` liga conta e ONG e é onde a permissão realmente mora — a mesma conta pode ser `manage` numa ONG e `read` em outra. O Convex Auth consulta esta camada para resolver o vínculo efetivo.
+- **Módulos de Domínio**: os arquivos de domínio do backend (`dogs`, `people`, `occurrences`, `rescues`, `castration`, `appointments`, `services`/`supplies`, `medical_records`, `public_reports`, `bairros`, `occurrence_types`, `notifications`, `audit`, entre outros). Quase toda tabela de domínio carrega `organization_id` e todo índice de listagem o usa como primeiro campo; a garantia de que o campo certo é usado vem do Convex Auth (`actor` + `organizationId`), não de um mecanismo do próprio banco.
+- **Convex Storage**: gera URLs assinadas para upload e leitura de arquivos (fotos, XML/PDF de nota fiscal).
+- **Convex Cron Jobs**: tarefa agendada (`crons.ts`) que dispara diariamente `adoptionFollowups.runDaily` para todas as ONGs.
+- **Integração OCR** e **Integração de E-mail**: *actions* Convex que chamam serviços externos — a fronteira que separa "código do sistema" de "serviço de terceiro".
 
-### 1.4 Sistemas externos
+### 1.3 Sistemas externos
 
-Fora da fronteira do sistema, em cinza, estão os serviços de terceiros:
+Fora da fronteira do sistema, em amarelo, estão os serviços de terceiros:
 
-- **OpenAI API**: faz a leitura por OCR do número do microchip a partir de uma foto.
-- **Resend**: envia e-mails transacionais (convite de novo usuário, redefinição de senha).
-- **Cloudflare R2**: planejado para armazenar mídia pública no futuro; hoje ainda não está integrado.
+- **OCR.space API**: faz a leitura por OCR do número do microchip a partir de uma foto (`convex/ocrRecognize.ts`).
+- **Resend**: envia e-mails transacionais (convite de novo usuário, redefinição de senha) a partir de `convex/emails.ts`.
 
-As setas tracejadas rotuladas `«call»` indicam que a Convex API invoca esses serviços via *actions*.
+As setas tracejadas rotuladas `«call»` indicam que as integrações da Convex API invocam esses serviços via *actions*.
 
-### 1.5 Legenda de cores e bordas
+### 1.4 Legenda de cores e bordas
 
 | Elemento | Significado |
 |---|---|
 | Caixa azul | Componente que é código do próprio Sistema OOPA |
-| Caixa Amarela | Sistema externo (serviço de terceiro) |
+| Caixa amarela | Sistema externo (serviço de terceiro) |
+| Nota de borda laranja | Item do desenho multi-tenant ainda pendente de implementação |
 
 
 ## 2. Diagrama de Pacotes

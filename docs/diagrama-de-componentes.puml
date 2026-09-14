@@ -1,0 +1,94 @@
+@startuml diagrama-de-componentes
+skinparam componentStyle uml2
+skinparam backgroundColor white
+skinparam defaultTextAlignment center
+skinparam wrapWidth 220
+skinparam shadowing false
+
+skinparam component {
+  BackgroundColor<<sistema>> #DCE8FA
+  BorderColor<<sistema>> #1D4ED8
+  BackgroundColor<<externo>> #FDF3C7
+  BorderColor<<externo>> #A16207
+  BackgroundColor<<pendente>> #DCE8FA
+  BorderColor<<pendente>> #C2410C
+}
+skinparam note {
+  BackgroundColor #FFFFFF
+  BorderColor #C2410C
+}
+
+title Sistema OOPA — Diagrama de Componentes (multi-tenant)
+
+package "Sistema OOPA" {
+
+  [Portal Público de\nDenúncia] as Portal <<sistema>>
+  note right of Portal
+    Sem login. Hoje atende a única
+    ONG por padrão; a rota já prevista
+    é <b>/o/{slug}/denuncia</b>, que resolve
+    a organização pelo slug da URL.
+    (roteamento por slug: pendente)
+  end note
+
+  [Cliente Web SPA\n(React)] as SPA <<sistema>>
+  note left of SPA
+    Uma conta pode ter vínculo
+    com mais de uma ONG
+    (tabela memberships).
+    Seletor de organização
+    na UI: pendente.
+  end note
+
+  interface "ConvexAPI" as IConvexAPI
+
+  package "Convex API" as ConvexAPI {
+
+    [Convex Auth\n(sessão + ONG ativa)] as Auth <<sistema>>
+    note bottom of Auth
+      Autentica a conta e resolve o vínculo/ONG ativa da sessão (getCurrentUser, lib/auth.ts). Expõe o guard requireOrganizationId/requirePermission, chamado manualmente em cada função de domínio.
+      ..
+      A ADR 0001 previa builders orgQuery/orgMutation + regra de ESLint para isso; nenhum dos dois existe no código hoje.
+    end note
+
+    [Organizations &\nMemberships] as Org <<sistema>>
+    note bottom of Org
+      Tabelas organizations (tenant raiz)
+      e memberships (vínculo conta-ONG,
+      onde a permissão realmente mora).
+    end note
+
+    [Módulos de Domínio\n(dogs, people, occurrences,\nrescues, castration, appointments,\nservices, supplies, medical_records,\npublic_reports, bairros,\noccurrence_types, notifications, audit)] as Domain <<sistema>>
+
+    [Convex Storage] as Storage <<sistema>>
+    [Convex Cron Jobs\n(adoption_followups)] as Cron <<sistema>>
+    [Integração OCR] as OcrInt <<sistema>>
+    [Integração de E-mail] as EmailInt <<sistema>>
+  }
+
+  ConvexAPI -up- IConvexAPI
+}
+
+cloud "OCR.space API" as OcrExt <<externo>>
+cloud "Resend" as ResendExt <<externo>>
+
+Portal ..> IConvexAPI : <<use>>
+SPA ..> IConvexAPI : <<use>>
+SPA ..> OcrInt : <<use>>
+
+Domain --> Auth : <<use>>\n(actor + organizationId)
+Auth --> Org : <<resolve membership>>
+Domain --> Storage : <<use>>
+Domain --> EmailInt : <<call>>\n(convite / redefinição)
+Cron --> Domain : <<schedule>>\nadoptionFollowups.runDaily\n(todas as ONGs)
+
+OcrInt ..> OcrExt : <<call>>
+EmailInt ..> ResendExt : <<call>>
+
+legend right
+  Caixa azul = componente do próprio Sistema OOPA
+  Caixa amarela = sistema externo (serviço de terceiro)
+  Nota de borda laranja = item multi-tenant planejado, ainda não implementado
+endlegend
+
+@enduml
