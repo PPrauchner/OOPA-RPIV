@@ -146,7 +146,7 @@ export const list = query({
           )
       : ctx.db
           .query("public_reports")
-          .withIndex("by_organization_and_status", (q) =>
+          .withIndex("by_organization_and_criado_em", (q) =>
             q.eq("organization_id", organizationId),
           );
 
@@ -236,7 +236,9 @@ export const convertToOccurrence = mutation({
     }
 
     const report = await ctx.db.get("public_reports", args.publicReportId);
-    if (!report) {
+    // A denuncia de outra ONG nao existe para esta: converte-la importaria a
+    // denuncia e as fotos dela para dentro desta base.
+    if (!report || report.organization_id !== organizationId) {
       throw notFound("Denúncia");
     }
     if (report.status === "convertido") {
@@ -248,7 +250,7 @@ export const convertToOccurrence = mutation({
 
     if (args.dogId) {
       const dog = await ctx.db.get("dogs", args.dogId);
-      if (!dog) {
+      if (!dog || dog.organization_id !== organizationId) {
         throw notFound("Cão");
       }
     }
@@ -328,7 +330,7 @@ export const archive = mutation({
     }
 
     const report = await ctx.db.get("public_reports", args.publicReportId);
-    if (!report) {
+    if (!report || report.organization_id !== organizationId) {
       throw notFound("Denúncia");
     }
     if (report.status === "convertido") {
