@@ -1,7 +1,7 @@
 ## Diagramas de Sequência
 
 ### Caso de uso
-#### UC01 — Registrar ocorrência animal
+#### UC01 — Registrar Ocorrência de Animal
 Registro de uma ocorrência (categoria, gravidade, descrição, fotos) associada a um animal e/ou pessoa, de forma imutável, alimentando o histórico de risco.
 
 **Ator Principal** Voluntário de Campo, Veterinário ou Coordenador da ONG — qualquer um pode executar
