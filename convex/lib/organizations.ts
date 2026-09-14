@@ -42,6 +42,10 @@ export async function findOrganizationBySlug(
  * unica ONG ativa da base. Havendo mais de uma, o canal publico nao tem como
  * decidir e recusa — que e exatamente o sinal de que a rota por slug precisa
  * existir.
+ *
+ * Por isso ativar uma segunda ONG e **bloqueio de deploy**, nao pendencia: a
+ * rota por slug tem de entrar no mesmo PR. Ver
+ * `docs/sistema/deploy-checklist.md`.
  */
 export async function resolvePublicOrganization(
   ctx: OrganizationCtx,
