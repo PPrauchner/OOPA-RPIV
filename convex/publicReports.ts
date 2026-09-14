@@ -4,7 +4,8 @@ import { v } from "convex/values";
 import { recordAudit } from "./audit";
 import { publicReportStatusValidator } from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId } from "./lib/auth";
+import { resolvePublicOrganization } from "./lib/organizations";
 import { requireOccurrenceTypeByName } from "./lib/occurrences";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { MAX_PUBLIC_REPORT_PHOTOS, validateImageStorage } from "./lib/storage";
@@ -57,6 +58,7 @@ export const create = mutation({
   },
   returns: v.id("public_reports"),
   handler: async (ctx, args) => {
+    const organizationId = (await resolvePublicOrganization(ctx))._id;
     const descricao = args.descricao.trim();
     if (!descricao) {
       throw validationError("Descrição obrigatória.");
@@ -103,6 +105,7 @@ export const create = mutation({
     }
 
     return await ctx.db.insert("public_reports", {
+      organization_id: organizationId,
       nome_denunciante: nomeDenunciante,
       contato,
       tipo_denuncia: tipoDenuncia,
@@ -128,6 +131,7 @@ export const list = query({
   }),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "public_reports.triage")) {
       throw forbidden();
     }
@@ -135,16 +139,28 @@ export const list = query({
     const paginationOpts = normalizePaginationOpts(args.paginationOpts);
     const status = args.status;
     const baseQuery = status
-      ? ctx.db.query("public_reports").withIndex("by_status", (q) => q.eq("status", status))
-      : ctx.db.query("public_reports");
+      ? ctx.db
+          .query("public_reports")
+          .withIndex("by_organization_and_status", (q) =>
+            q.eq("organization_id", organizationId).eq("status", status),
+          )
+      : ctx.db
+          .query("public_reports")
+          .withIndex("by_organization_and_criado_em", (q) =>
+            q.eq("organization_id", organizationId),
+          );
 
     const result = await baseQuery.order("desc").paginate(paginationOpts);
 
     const page = await Promise.all(
       result.page.map(async (report) => {
-        const bairro = report.bairro_id ? await ctx.db.get("bairros", report.bairro_id) : null;
+        const bairro = report.bairro_id
+          ? await ctx.db.get("bairros", report.bairro_id)
+          : null;
         const photoUrls = (
-          await Promise.all(report.fotos.map((storageId) => ctx.storage.getUrl(storageId)))
+          await Promise.all(
+            report.fotos.map((storageId) => ctx.storage.getUrl(storageId)),
+          )
         ).filter((url): url is string => url !== null);
 
         return {
@@ -182,6 +198,7 @@ export const pendingCount = query({
   returns: v.number(),
   handler: async (ctx) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "public_reports.triage")) {
       throw forbidden();
     }
@@ -190,7 +207,9 @@ export const pendingCount = query({
       (["novo", "em_analise"] as const).map((status) =>
         ctx.db
           .query("public_reports")
-          .withIndex("by_status", (q) => q.eq("status", status))
+          .withIndex("by_organization_and_status", (q) =>
+            q.eq("organization_id", organizationId).eq("status", status),
+          )
           .take(PENDING_COUNT_CAP),
       ),
     );
@@ -211,12 +230,15 @@ export const convertToOccurrence = mutation({
   returns: v.id("occurrences"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "public_reports.triage")) {
       throw forbidden();
     }
 
     const report = await ctx.db.get("public_reports", args.publicReportId);
-    if (!report) {
+    // A denuncia de outra ONG nao existe para esta: converte-la importaria a
+    // denuncia e as fotos dela para dentro desta base.
+    if (!report || report.organization_id !== organizationId) {
       throw notFound("Denúncia");
     }
     if (report.status === "convertido") {
@@ -228,25 +250,32 @@ export const convertToOccurrence = mutation({
 
     if (args.dogId) {
       const dog = await ctx.db.get("dogs", args.dogId);
-      if (!dog) {
+      if (!dog || dog.organization_id !== organizationId) {
         throw notFound("Cão");
       }
     }
 
-    const type = await requireOccurrenceTypeByName(ctx, "Denúncia Externa");
+    const type = await requireOccurrenceTypeByName(
+      ctx,
+      organizationId,
+      "Denúncia Externa",
+    );
     if (!type.ativo) {
       throw validationError(
         'O tipo de ocorrência "Denúncia Externa" está inativo. Reative-o em Configurações para converter denúncias.',
       );
     }
 
-    const contatoLine = [report.nome_denunciante, report.contato].filter(Boolean).join(" · ");
+    const contatoLine = [report.nome_denunciante, report.contato]
+      .filter(Boolean)
+      .join(" · ");
     const descricao = contatoLine
       ? `${report.descricao}\n\nDenunciante: ${contatoLine}`
       : report.descricao;
 
     const now = Date.now();
     const occurrenceId = await ctx.db.insert("occurrences", {
+      organization_id: organizationId,
       dog_id: args.dogId,
       atribuivel_a_pessoa: false,
       occurrence_type_id: type._id,
@@ -261,6 +290,7 @@ export const convertToOccurrence = mutation({
 
     for (const storageId of report.fotos) {
       await ctx.db.insert("occurrence_photos", {
+        organization_id: organizationId,
         occurrence_id: occurrenceId,
         storage_id: storageId,
         criado_em: now,
@@ -274,6 +304,7 @@ export const convertToOccurrence = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "public_reports.convert_to_occurrence",
       entityType: "public_report",
@@ -293,12 +324,13 @@ export const archive = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "public_reports.triage")) {
       throw forbidden();
     }
 
     const report = await ctx.db.get("public_reports", args.publicReportId);
-    if (!report) {
+    if (!report || report.organization_id !== organizationId) {
       throw notFound("Denúncia");
     }
     if (report.status === "convertido") {
@@ -311,6 +343,7 @@ export const archive = mutation({
     await ctx.db.patch(args.publicReportId, { status: "arquivado" });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "public_reports.archive",
       entityType: "public_report",

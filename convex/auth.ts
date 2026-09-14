@@ -33,7 +33,6 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
           nome: displayName,
           organizacao: "",
           ativo: false,
-          permissions: [],
           criado_em: Date.now(),
         };
       },

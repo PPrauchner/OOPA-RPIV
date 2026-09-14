@@ -5,7 +5,7 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, query } from "./_generated/server";
 import { entityTypeValidator } from "./domainValidators";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import { normalizePaginationOpts } from "./lib/pagination";
 
 type AuditEntityType = Infer<typeof entityTypeValidator>;
@@ -31,6 +31,7 @@ const auditActorValidator = v.object({
 export async function recordAudit(
   ctx: Pick<MutationCtx, "db">,
   args: {
+    organizationId: Id<"organizations">;
     actorUserId?: Id<"users">;
     action: string;
     entityType: AuditEntityType;
@@ -40,6 +41,7 @@ export async function recordAudit(
   },
 ) {
   return await ctx.db.insert("audit_logs", {
+    organization_id: args.organizationId,
     actor_user_id: args.actorUserId,
     action: args.action,
     entity_type: args.entityType,
@@ -52,6 +54,7 @@ export async function recordAudit(
 
 export const recordAuditInternal = internalMutation({
   args: {
+    organizationId: v.id("organizations"),
     actorUserId: v.optional(v.id("users")),
     action: v.string(),
     entityType: entityTypeValidator,
@@ -62,6 +65,7 @@ export const recordAuditInternal = internalMutation({
   returns: v.id("audit_logs"),
   handler: async (ctx, args) => {
     return await recordAudit(ctx, {
+      organizationId: args.organizationId,
       actorUserId: args.actorUserId,
       action: args.action,
       entityType: args.entityType,
@@ -154,7 +158,9 @@ export const list = query({
 
     const result = await ctx.db
       .query("audit_logs")
-      .withIndex("by_created_at")
+      .withIndex("by_organization_and_created_at", (q) =>
+        q.eq("organization_id", requireOrganizationId(actor)),
+      )
       .order("desc")
       .paginate(normalizePaginationOpts(args.paginationOpts));
 
@@ -177,7 +183,9 @@ export const listActors = query({
 
     const entries = await ctx.db
       .query("audit_logs")
-      .withIndex("by_created_at")
+      .withIndex("by_organization_and_created_at", (q) =>
+        q.eq("organization_id", requireOrganizationId(actor)),
+      )
       .order("desc")
       .take(300);
 
@@ -185,7 +193,9 @@ export const listActors = query({
       ...new Set(entries.map((entry) => entry.actor_user_id).filter(Boolean)),
     ] as Id<"users">[];
 
-    const actors = await Promise.all(actorIds.map((userId) => ctx.db.get("users", userId)));
+    const actors = await Promise.all(
+      actorIds.map((userId) => ctx.db.get("users", userId)),
+    );
     return actors
       .filter((user): user is NonNullable<typeof user> => Boolean(user))
       .map((user) => ({ _id: user._id, nome: user.nome }))
@@ -221,9 +231,10 @@ function buildAuditCsv(
     entry.summary.replaceAll('"', '""'),
   ]);
 
-  return [header.join(","), ...rows.map((row) => row.map((cell) => `"${cell}"`).join(","))].join(
-    "\n",
-  );
+  return [
+    header.join(","),
+    ...rows.map((row) => row.map((cell) => `"${cell}"`).join(",")),
+  ].join("\n");
 }
 
 export const exportCsv = query({
@@ -243,7 +254,9 @@ export const exportCsv = query({
     const maxRows = Math.min(args.limit ?? 1000, 5000);
     const entries = await ctx.db
       .query("audit_logs")
-      .withIndex("by_created_at")
+      .withIndex("by_organization_and_created_at", (q) =>
+        q.eq("organization_id", requireOrganizationId(actor)),
+      )
       .order("desc")
       .take(maxRows);
 

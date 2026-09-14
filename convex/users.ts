@@ -8,13 +8,14 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   action,
   internalMutation,
   internalQuery,
   mutation,
   query,
+  type QueryCtx,
 } from "./_generated/server";
 import { recordAudit } from "./audit";
 import { isValidEmail } from "./domainValidators";
@@ -31,8 +32,20 @@ import {
   getCurrentUser,
   hasTeamAccess,
   requireAnyPermission,
+  requireMembership,
+  requireOrganizationId,
   requirePermission,
 } from "./lib/auth";
+import {
+  getMembership,
+  insertMembership,
+  isMembershipEffective,
+  listActiveMemberships,
+  listOrganizationUsers,
+  resolveDefaultMembership,
+  resolveMembershipPermissions,
+  setMembershipPermissions,
+} from "./lib/memberships";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { generateRawToken, hashToken, INVITE_TTL_MS, RESET_TTL_MS } from "./lib/tokens";
 import {
@@ -59,16 +72,32 @@ const userSummaryValidator = v.object({
   receber_alertas_resgate: v.boolean(),
 });
 
-function toUserSummary(user: Doc<"users">) {
+/**
+ * A ficha do usuario e sempre lida de dentro de uma ONG: as permissoes que
+ * aparecem sao as do vinculo dele com **aquela** organizacao.
+ */
+async function toUserSummary(
+  ctx: QueryCtx,
+  user: Doc<"users">,
+  organizationId: Id<"organizations"> | null,
+) {
+  const membership = organizationId
+    ? await getMembership(ctx, user._id, organizationId)
+    : null;
+  const vinculo = membership && isMembershipEffective(membership) ? membership : null;
+  const permissions = vinculo ? [...vinculo.permissions] : [];
+
   return {
     _id: user._id,
     nome: user.nome,
     email: user.email ?? "",
     telefone: user.telefone,
     organizacao: user.organizacao,
-    ativo: user.ativo,
-    permissions: user.permissions,
-    moduleMap: permissionsToModuleMap(user.permissions),
+    // Dentro de uma ONG, "ativo" e o vinculo: a conta e global e segue ativa na
+    // outra organizacao depois de desativada aqui.
+    ativo: user.ativo && vinculo !== null,
+    permissions,
+    moduleMap: permissionsToModuleMap(permissions),
     ultimo_acesso_em: user.ultimo_acesso_em,
     criado_em: user.criado_em,
     veterinario: user.veterinario ?? false,
@@ -100,6 +129,7 @@ const inviteArgs = {
 
 const inviteActorValidator = v.object({
   actorId: v.id("users"),
+  organizationId: v.id("organizations"),
   permissions: v.array(permissionValidator),
 });
 
@@ -109,7 +139,7 @@ export const me = query({
   handler: async (ctx) => {
     try {
       const user = await getCurrentUser(ctx);
-      return toUserSummary(user);
+      return await toUserSummary(ctx, user, user.membership?.organization_id ?? null);
     } catch {
       return null;
     }
@@ -131,19 +161,37 @@ export const list = query({
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
     requireAnyPermission(actor, ["users.invite", "users.manage_permissions"]);
+    const membership = requireMembership(actor);
 
     const search = args.search?.trim().toLowerCase();
-    const baseQuery =
-      args.ativo === undefined
-        ? ctx.db.query("users")
-        : ctx.db.query("users").withIndex("by_active", (q) => q.eq("ativo", args.ativo!));
 
-    const result = await baseQuery
+    // A equipe e a lista de **vinculos** da ONG, nao a lista de contas: a conta
+    // e global e pode pertencer a mais de uma organizacao.
+    const result = await ctx.db
+      .query("memberships")
+      .withIndex("by_organization", (q) =>
+        q.eq("organization_id", membership.organization_id),
+      )
       .order("desc")
       .paginate(normalizePaginationOpts(args.paginationOpts));
 
-    const page = result.page
+    const members = (
+      await Promise.all(
+        result.page.map((vinculo) => ctx.db.get("users", vinculo.user_id)),
+      )
+    ).filter((user): user is Doc<"users"> => user !== null);
+
+    // O filtro corre sobre a ficha, e nao sobre a conta: e a ficha que sabe se o
+    // vinculo com **esta** ONG vale.
+    const fichas = await Promise.all(
+      members.map((user) => toUserSummary(ctx, user, membership.organization_id)),
+    );
+
+    const page = fichas
       .filter((user) => {
+        if (args.ativo !== undefined && user.ativo !== args.ativo) {
+          return false;
+        }
         if (
           args.organizacao &&
           user.organizacao.toLowerCase() !== args.organizacao.toLowerCase()
@@ -155,10 +203,9 @@ export const list = query({
         }
         return (
           user.nome.toLowerCase().includes(search) ||
-          (user.email ?? "").toLowerCase().includes(search)
+          user.email.toLowerCase().includes(search)
         );
       })
-      .map(toUserSummary)
       .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
     return {
@@ -175,9 +222,12 @@ export const listOrganizations = query({
   handler: async (ctx) => {
     const actor = await getCurrentUser(ctx);
     requireAnyPermission(actor, ["users.invite", "users.manage_permissions"]);
+    const membership = requireMembership(actor);
 
-    const users = await ctx.db.query("users").take(500);
-    return [...new Set(users.map((user) => user.organizacao))].sort((a, b) =>
+    // O filtro da lista de equipe: as afiliacoes que aparecem nela, e so as
+    // dela. Varrer `users` devolveria o texto livre de todas as ONGs da base.
+    const members = await listOrganizationUsers(ctx, membership.organization_id);
+    return [...new Set(members.map((user) => user.organizacao))].sort((a, b) =>
       a.localeCompare(b, "pt-BR"),
     );
   },
@@ -189,13 +239,21 @@ export const get = query({
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
     requireAnyPermission(actor, ["users.invite", "users.manage_permissions"]);
+    const membership = requireMembership(actor);
 
     const user = await ctx.db.get("users", args.userId);
     if (!user) {
       throw notFound("Usuário");
     }
 
-    return toUserSummary(user);
+    // A ONG so le a ficha de quem e dela: sem o vinculo, a conta e de outro
+    // tenant e nem o nome dela sai daqui.
+    const alvo = await getMembership(ctx, args.userId, membership.organization_id);
+    if (!alvo) {
+      throw notFound("Usuário");
+    }
+
+    return await toUserSummary(ctx, user, membership.organization_id);
   },
 });
 
@@ -204,22 +262,42 @@ export const getInviteActor = internalQuery({
   returns: inviteActorValidator,
   handler: async (ctx) => {
     const actor = await getCurrentUser(ctx);
+    const membership = requireMembership(actor);
     return {
       actorId: actor._id,
+      organizationId: membership.organization_id,
       permissions: validatePermissions(actor.permissions),
     };
   },
 });
 
-export const findUserByEmail = internalQuery({
-  args: { email: v.string() },
-  returns: v.boolean(),
+/**
+ * Conta ja existente nao bloqueia o convite: e o caminho de uma pessoa entrar
+ * numa segunda ONG. So o vinculo que **ja vale** com esta ONG e conflito — o
+ * pendente e o convite em aberto que o proprio fluxo criou, e reconvidar e a
+ * unica saida quando o token expira ou o e-mail se perde.
+ */
+export const resolveInviteTarget = internalQuery({
+  args: { email: v.string(), organizationId: v.id("organizations") },
+  returns: v.object({
+    contaExistente: v.boolean(),
+    jaVinculada: v.boolean(),
+  }),
   handler: async (ctx, args) => {
     const user = await ctx.db
       .query("users")
       .withIndex("email", (q) => q.eq("email", args.email))
       .unique();
-    return user !== null;
+
+    if (!user) {
+      return { contaExistente: false, jaVinculada: false };
+    }
+
+    const membership = await getMembership(ctx, user._id, args.organizationId);
+    return {
+      contaExistente: true,
+      jaVinculada: membership !== null && isMembershipEffective(membership),
+    };
   },
 });
 
@@ -228,6 +306,7 @@ export const createInvite = internalMutation({
     ...inviteArgs,
     token: v.string(),
     actorId: v.id("users"),
+    organizationId: v.id("organizations"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -235,26 +314,62 @@ export const createInvite = internalMutation({
       .query("users")
       .withIndex("email", (q) => q.eq("email", args.email))
       .unique();
-    if (existing) {
-      throw conflict("Já existe um usuário com este email.");
+
+    const vinculoAtual = existing
+      ? await getMembership(ctx, existing._id, args.organizationId)
+      : null;
+    if (vinculoAtual && isMembershipEffective(vinculoAtual)) {
+      throw conflict("Esta conta já tem vínculo com esta ONG.");
     }
 
     const now = Date.now();
-    const userId = await ctx.db.insert("users", {
-      nome: args.nome.trim(),
-      name: args.nome.trim(),
-      email: args.email,
-      telefone: args.telefone,
-      organizacao: args.organizacao.trim(),
-      ativo: false,
-      permissions: args.permissions,
-      criado_em: now,
-      criado_por: args.actorId,
-    });
+    // A conta e global: convidar quem ja tem conta nao cria outra, nem mexe no
+    // nome ou na afiliacao dela — so acrescenta o vinculo com esta ONG.
+    const userId =
+      existing?._id ??
+      (await ctx.db.insert("users", {
+        nome: args.nome.trim(),
+        name: args.nome.trim(),
+        email: args.email,
+        telefone: args.telefone,
+        organizacao: args.organizacao.trim(),
+        ativo: false,
+        criado_em: now,
+        criado_por: args.actorId,
+      }));
+
+    if (vinculoAtual) {
+      // Reconvite: o vinculo que ainda nao vale e este mesmo convite em aberto.
+      // Inserir outro deixaria dois vinculos com a mesma ONG — e `getMembership`
+      // le por `.unique()`. Renovar este reemite o convite e devolve o aceite a
+      // pessoa, que e quem decide entrar.
+      await ctx.db.patch(vinculoAtual._id, {
+        permissions: args.permissions,
+        ativo: true,
+        aceite: "pendente",
+        aceito_em: undefined,
+        atualizado_em: now,
+        atualizado_por: args.actorId,
+      });
+    } else {
+      // A permissao e do vinculo com a ONG que convidou, nunca da conta. Quando
+      // a conta ja existe, o vinculo nasce **pendente**: uma ONG nao anexa a
+      // conta de alguem sem que a pessoa concorde. Na conta que nasce aqui, quem
+      // faz esse papel e o proprio `ativo: false` ate o convite ser aceito.
+      await insertMembership(ctx, {
+        user_id: userId,
+        organization_id: args.organizationId,
+        permissions: args.permissions,
+        aceite: existing ? "pendente" : "aceito",
+        criado_por: args.actorId,
+      });
+    }
 
     await ctx.db.insert("user_invites", {
+      organization_id: args.organizationId,
       user_id: userId,
       email: args.email,
+      conta_existente: existing !== null,
       token_hash: await hashToken(args.token),
       expires_at: now + INVITE_TTL_MS,
       criado_em: now,
@@ -262,6 +377,7 @@ export const createInvite = internalMutation({
     });
 
     await recordAudit(ctx, {
+      organizationId: args.organizationId,
       actorUserId: args.actorId,
       action: "users.invite",
       entityType: "user",
@@ -288,9 +404,12 @@ export const invite = action({
       throw validationError("Email inválido.");
     }
 
-    const existing = await ctx.runQuery(internal.users.findUserByEmail, { email });
-    if (existing) {
-      throw conflict("Já existe um usuário com este email.");
+    const target = await ctx.runQuery(internal.users.resolveInviteTarget, {
+      email,
+      organizationId: actor.organizationId,
+    });
+    if (target.jaVinculada) {
+      throw conflict("Esta conta já tem vínculo com esta ONG.");
     }
 
     const permissions = validatePermissions(args.permissions);
@@ -312,6 +431,7 @@ export const invite = action({
       permissions,
       token: rawToken,
       actorId: actor.actorId,
+      organizationId: actor.organizationId,
     });
 
     return null;
@@ -326,29 +446,47 @@ export const updatePermissions = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "users.manage_permissions");
+    const actorMembership = requireMembership(actor);
 
     const user = await ctx.db.get("users", args.userId);
     if (!user) {
       throw notFound("Usuário");
     }
 
+    // Concessao e sempre local: a ONG mexe no vinculo dela, e so nele.
+    const membership = await getMembership(
+      ctx,
+      args.userId,
+      actorMembership.organization_id,
+    );
+    if (!membership) {
+      throw notFound("Usuário");
+    }
+
     const permissions = validatePermissions(args.permissions);
 
-    if (user.ativo && hasTeamAccess(user) && !hasTeamAccess({ ...user, permissions })) {
-      const managers = await countActiveTeamManagers(ctx);
+    if (
+      user.ativo &&
+      hasTeamAccess(membership.permissions) &&
+      !hasTeamAccess(permissions)
+    ) {
+      const managers = await countActiveTeamManagers(
+        ctx,
+        actorMembership.organization_id,
+      );
       if (managers <= 1) {
-        throw conflict("Não e possível remover a ultima conta ativa com acesso a Equipe.");
+        throw conflict(
+          "Não e possível remover a ultima conta ativa com acesso a Equipe.",
+        );
       }
     }
 
-    await ctx.db.patch(args.userId, {
-      permissions,
-      atualizado_em: Date.now(),
-      atualizado_por: actor._id,
-    });
+    await setMembershipPermissions(ctx, membership._id, permissions, actor._id);
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "users.update_permissions",
       entityType: "user",
@@ -369,10 +507,17 @@ export const setVeterinario = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "users.manage_permissions");
 
     const user = await ctx.db.get("users", args.userId);
     if (!user) {
+      throw notFound("Usuário");
+    }
+
+    // A ONG so mexe em quem e dela: sem o vinculo, a conta e de outro tenant.
+    const membership = await getMembership(ctx, args.userId, organizationId);
+    if (!membership) {
       throw notFound("Usuário");
     }
 
@@ -383,6 +528,7 @@ export const setVeterinario = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "users.set_veterinario",
       entityType: "user",
@@ -417,7 +563,9 @@ export const deactivate = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "users.deactivate");
+    const actorMembership = requireMembership(actor);
 
     if (args.userId === actor._id) {
       throw forbidden("Você não pode desativar a propria conta.");
@@ -428,20 +576,59 @@ export const deactivate = mutation({
       throw notFound("Usuário");
     }
 
-    if (user.ativo && hasTeamAccess(user)) {
-      const managers = await countActiveTeamManagers(ctx);
+    // Sem o vinculo efetivo, a guarda do ultimo gerente passaria trivialmente e
+    // a desativacao atingiria a conta em **todas** as ONGs dela.
+    const membership = await getMembership(
+      ctx,
+      args.userId,
+      actorMembership.organization_id,
+    );
+    if (!membership || !isMembershipEffective(membership)) {
+      throw notFound("Usuário");
+    }
+
+    const permissions = await resolveMembershipPermissions(
+      ctx,
+      args.userId,
+      actorMembership.organization_id,
+    );
+
+    if (user.ativo && hasTeamAccess(permissions)) {
+      const managers = await countActiveTeamManagers(
+        ctx,
+        actorMembership.organization_id,
+      );
       if (managers <= 1) {
-        throw conflict("Não e possível desativar a ultima conta ativa com acesso a Equipe.");
+        throw conflict(
+          "Não e possível desativar a ultima conta ativa com acesso a Equipe.",
+        );
       }
     }
 
-    await ctx.db.patch(args.userId, {
+    const now = Date.now();
+
+    // Quem sai e o **vinculo**: a conta e global, e a ONG que desativa nao pode
+    // derrubar o acesso da pessoa nas outras organizacoes dela.
+    await ctx.db.patch(membership._id, {
       ativo: false,
-      atualizado_em: Date.now(),
+      atualizado_em: now,
       atualizado_por: actor._id,
     });
 
+    // Sem nenhum vinculo sobrando, a conta autenticaria sem pertencer a ONG
+    // nenhuma — um estado que o dominio nao tem. Ai a desativacao alcanca a
+    // conta, que e exatamente o que ela ja fazia quando so havia uma ONG.
+    const vinculosRestantes = await listActiveMemberships(ctx, args.userId);
+    if (vinculosRestantes.length === 0) {
+      await ctx.db.patch(args.userId, {
+        ativo: false,
+        atualizado_em: now,
+        atualizado_por: actor._id,
+      });
+    }
+
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "users.deactivate",
       entityType: "user",
@@ -461,6 +648,7 @@ export const getInvitePreview = query({
       nome: v.string(),
       email: v.string(),
       organizacao: v.string(),
+      conta_existente: v.boolean(),
     }),
     v.object({ status: v.literal("expired") }),
     v.object({ status: v.literal("used") }),
@@ -493,6 +681,7 @@ export const getInvitePreview = query({
       nome: user.nome,
       email: user.email ?? invite.email,
       organizacao: user.organizacao,
+      conta_existente: invite.conta_existente === true,
     };
   },
 });
@@ -501,10 +690,11 @@ export const consumeInviteToken = internalMutation({
   args: { token: v.string() },
   returns: v.object({
     userId: v.id("users"),
+    organizationId: v.id("organizations"),
+    contaExistente: v.boolean(),
     email: v.string(),
     nome: v.string(),
     organizacao: v.string(),
-    permissions: v.array(v.string()),
   }),
   handler: async (ctx, args) => {
     const tokenHash = await hashToken(args.token);
@@ -532,10 +722,11 @@ export const consumeInviteToken = internalMutation({
 
     return {
       userId: user._id,
+      organizationId: invite.organization_id,
+      contaExistente: invite.conta_existente === true,
       email: user.email ?? invite.email,
       nome: user.nome,
       organizacao: user.organizacao,
-      permissions: user.permissions,
     };
   },
 });
@@ -554,40 +745,75 @@ export const activateAfterInvite = internalMutation({
   },
 });
 
-export const acceptInvite = action({
+/**
+ * O vinculo so passa a valer quando a pessoa aceita — e e aqui que `aceite`
+ * deixa de ser `"pendente"`. Ate entao ela nao ve nada da ONG que convidou.
+ */
+export const acceptMembershipAfterInvite = internalMutation({
   args: {
-    token: v.string(),
-    password: v.string(),
+    userId: v.id("users"),
+    organizationId: v.id("organizations"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    if (args.password.length < 8) {
-      throw validationError("Senha deve ter pelo menos 8 caracteres.");
+    const membership = await getMembership(ctx, args.userId, args.organizationId);
+    if (!membership) {
+      throw notFound("Vínculo");
+    }
+    if (membership.aceite === "aceito") {
+      return null;
     }
 
+    await ctx.db.patch(membership._id, {
+      aceite: "aceito",
+      aceito_em: Date.now(),
+    });
+    return null;
+  },
+});
+
+export const acceptInvite = action({
+  args: {
+    token: v.string(),
+    // Ausente quando a conta ja existe: a pessoa entra com a senha que ja tem.
+    password: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
     const invite = await ctx.runMutation(internal.users.consumeInviteToken, {
       token: args.token,
     });
 
-    await createAccount(ctx, {
-      provider: "password",
-      account: {
-        id: invite.email,
-        secret: args.password,
-      },
-      profile: {
-        email: invite.email,
-        name: invite.nome,
-        nome: invite.nome,
-        organizacao: invite.organizacao,
-        ativo: true,
-        permissions: invite.permissions,
-        criado_em: Date.now(),
-      },
-    });
+    if (!invite.contaExistente) {
+      const password = args.password ?? "";
+      if (password.length < 8) {
+        throw validationError("Senha deve ter pelo menos 8 caracteres.");
+      }
 
-    await ctx.runMutation(internal.users.activateAfterInvite, {
+      await createAccount(ctx, {
+        provider: "password",
+        account: {
+          id: invite.email,
+          secret: password,
+        },
+        profile: {
+          email: invite.email,
+          name: invite.nome,
+          nome: invite.nome,
+          organizacao: invite.organizacao,
+          ativo: true,
+          criado_em: Date.now(),
+        },
+      });
+
+      await ctx.runMutation(internal.users.activateAfterInvite, {
+        userId: invite.userId,
+      });
+    }
+
+    await ctx.runMutation(internal.users.acceptMembershipAfterInvite, {
       userId: invite.userId,
+      organizationId: invite.organizationId,
     });
 
     await ctx.runMutation(internal.users.auditInviteAccepted, {
@@ -606,7 +832,14 @@ export const auditInviteAccepted = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    // O log de auditoria e da ONG. Conta sem vinculo efetivo nao tem onde
+    // registrar — e o evento e da conta, nao de uma organizacao.
+    const membership = await resolveDefaultMembership(ctx, args.userId);
+    if (!membership) {
+      return null;
+    }
     await recordAudit(ctx, {
+      organizationId: membership.organization_id,
       actorUserId: args.userId,
       action: "users.accept_invite",
       entityType: "user",
@@ -732,7 +965,12 @@ export const auditPasswordReset = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    const membership = await resolveDefaultMembership(ctx, args.userId);
+    if (!membership) {
+      return null;
+    }
     await recordAudit(ctx, {
+      organizationId: membership.organization_id,
       actorUserId: args.userId,
       action: "users.reset_password",
       entityType: "user",

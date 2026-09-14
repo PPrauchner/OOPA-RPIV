@@ -8,8 +8,10 @@ import { BAIRRO_WARNING_MESSAGE } from "./lib/adoptions";
 import {
   asUser,
   ensureSeeds,
+  ensureTestOrganization,
   seedAdmin,
   seedBairro,
+  seedOrganization,
   seedUser,
   storeTestImage,
   storeTestPdf,
@@ -76,7 +78,9 @@ test("create exige confirmacoes e atualiza pessoa e historico", async () => {
   );
 
   const dog = await t.run(async (ctx) => ctx.db.get("dogs", dogId));
-  const occurrence = await t.run(async (ctx) => ctx.db.get("occurrences", occurrenceId));
+  const occurrence = await t.run(async (ctx) =>
+    ctx.db.get("occurrences", occurrenceId),
+  );
 
   expect(dog?.pessoa_atual_id).toBe(personId);
   expect(dog?.status_atual).toBe("adotado");
@@ -123,14 +127,19 @@ test("create rejeita animal ja adotado sem criar nova ocorrencia", async () => {
   ).rejects.toThrow(/disponível para adoção/i);
 
   const state = await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
     const dog = await ctx.db.get("dogs", dogId);
     const occurrences = await ctx.db
       .query("occurrences")
-      .withIndex("by_dog", (q) => q.eq("dog_id", dogId))
+      .withIndex("by_organization_and_dog", (q) =>
+        q.eq("organization_id", organizationId).eq("dog_id", dogId),
+      )
       .collect();
     const history = await ctx.db
       .query("person_dog_history")
-      .withIndex("by_dog", (q) => q.eq("dog_id", dogId))
+      .withIndex("by_organization_and_dog", (q) =>
+        q.eq("organization_id", organizationId).eq("dog_id", dogId),
+      )
       .collect();
     return { dog, occurrences, history };
   });
@@ -196,6 +205,7 @@ test("evaluatePerson retorna alerta e warning de bairro", async () => {
 
 test("returnToOng encerra historico vigente", async () => {
   const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
   await ensureSeeds(t);
   const adminId = await seedAdmin(t);
   const dogId = await seedDog(t, adminId);
@@ -226,7 +236,12 @@ test("returnToOng encerra historico vigente", async () => {
 
   const dog = await t.run(async (ctx) => ctx.db.get("dogs", dogId));
   const history = await t.run(async (ctx) =>
-    ctx.db.query("person_dog_history").withIndex("by_dog", (q) => q.eq("dog_id", dogId)).collect(),
+    ctx.db
+      .query("person_dog_history")
+      .withIndex("by_organization_and_dog", (q) =>
+        q.eq("organization_id", organizationId).eq("dog_id", dogId),
+      )
+      .collect(),
   );
 
   expect(dog?.pessoa_atual_id).toBeUndefined();

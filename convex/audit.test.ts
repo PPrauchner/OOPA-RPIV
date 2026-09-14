@@ -3,7 +3,7 @@ import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
-import { asUser, seedAdmin, seedUser } from "./testHelpers";
+import { asUser, ensureTestOrganization, seedAdmin, seedUser } from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -33,7 +33,9 @@ test("audit.list e exportCsv exigem system.audit_log", async () => {
 
   expect(Array.isArray(page.page)).toBe(true);
 
-  const csv = await asUser(t, adminId, async (client) => client.query(api.audit.exportCsv, {}));
+  const csv = await asUser(t, adminId, async (client) =>
+    client.query(api.audit.exportCsv, {}),
+  );
   expect(csv.startsWith("created_at,")).toBe(true);
 
   await expect(
@@ -46,7 +48,9 @@ test("audit.list filtra por acao", async () => {
   const adminId = await seedAdmin(t);
 
   await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
     await ctx.db.insert("audit_logs", {
+      organization_id: organizationId,
       actor_user_id: adminId,
       action: "dogs.create",
       entity_type: "dog",
@@ -55,6 +59,7 @@ test("audit.list filtra por acao", async () => {
       created_at: Date.now(),
     });
     await ctx.db.insert("audit_logs", {
+      organization_id: organizationId,
       actor_user_id: adminId,
       action: "people.create",
       entity_type: "person",

@@ -2,7 +2,7 @@ import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
 import { forbidden, notFound } from "./errors";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import { MAX_GALLERY_PHOTOS, validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
 import { mutation, query } from "./_generated/server";
@@ -25,6 +25,7 @@ export const listByDog = query({
   }),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
     }
@@ -36,7 +37,9 @@ export const listByDog = query({
 
     const photos = await ctx.db
       .query("dog_photos")
-      .withIndex("by_dog", (q) => q.eq("dog_id", args.dogId))
+      .withIndex("by_organization_and_dog", (q) =>
+        q.eq("organization_id", organizationId).eq("dog_id", args.dogId),
+      )
       .order("desc")
       .collect();
 
@@ -68,6 +71,7 @@ export const add = mutation({
   returns: v.id("dog_photos"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "dogs.edit");
 
     const dog = await ctx.db.get("dogs", args.dogId);
@@ -79,7 +83,9 @@ export const add = mutation({
 
     const existing = await ctx.db
       .query("dog_photos")
-      .withIndex("by_dog", (q) => q.eq("dog_id", args.dogId))
+      .withIndex("by_organization_and_dog", (q) =>
+        q.eq("organization_id", organizationId).eq("dog_id", args.dogId),
+      )
       .collect();
 
     if (existing.length >= MAX_GALLERY_PHOTOS) {
@@ -87,6 +93,7 @@ export const add = mutation({
     }
 
     const photoId = await ctx.db.insert("dog_photos", {
+      organization_id: organizationId,
       dog_id: args.dogId,
       storage_id: args.storageId,
       descricao: args.descricao?.trim() || undefined,
@@ -95,6 +102,7 @@ export const add = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "dog_photos.add",
       entityType: "dog",

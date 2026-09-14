@@ -6,6 +6,7 @@ import { api } from "./_generated/api";
 import {
   asUser,
   seedAdmin,
+  seedOrganization,
   seedUser,
   storeTestImage,
   storeTestXml,
@@ -24,7 +25,10 @@ const NFE_XML = `<?xml version="1.0" encoding="UTF-8"?>
   </NFe>
 </nfeProc>`;
 
-async function createDog(t: ReturnType<typeof convexTest>, adminId: Awaited<ReturnType<typeof seedAdmin>>) {
+async function createDog(
+  t: ReturnType<typeof convexTest>,
+  adminId: Awaited<ReturnType<typeof seedAdmin>>,
+) {
   const imageId = await storeTestImage(t);
   return await asUser(t, adminId, (client) =>
     client.mutation(api.dogs.create, {
@@ -39,7 +43,10 @@ async function createDog(t: ReturnType<typeof convexTest>, adminId: Awaited<Retu
   );
 }
 
-async function createService(t: ReturnType<typeof convexTest>, adminId: Awaited<ReturnType<typeof seedAdmin>>) {
+async function createService(
+  t: ReturnType<typeof convexTest>,
+  adminId: Awaited<ReturnType<typeof seedAdmin>>,
+) {
   return await asUser(t, adminId, (client) =>
     client.mutation(api.services.create, {
       nome: "Consulta clínica",
@@ -155,6 +162,7 @@ test("create e list respeitam a permissão de atendimentos", async () => {
 
 test("complete cria prontuário e notifica dogs.edit uma única vez para microchip pendente", async () => {
   const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
   const adminId = await seedAdmin(t);
   const recipientId = await seedUser(t, {
     nome: "Cadastro",
@@ -202,7 +210,12 @@ test("complete cria prontuário e notifica dogs.edit uma única vez para microch
   const notificationsBefore = await t.run(async (ctx) =>
     ctx.db
       .query("notifications")
-      .withIndex("by_user_unread", (q) => q.eq("user_id", recipientId).eq("lida", false))
+      .withIndex("by_organization_and_user_unread", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("user_id", recipientId)
+          .eq("lida", false),
+      )
       .collect(),
   );
   expect(notificationsBefore).toHaveLength(1);
@@ -214,7 +227,12 @@ test("complete cria prontuário e notifica dogs.edit uma única vez para microch
   const notificationsAfter = await t.run(async (ctx) =>
     ctx.db
       .query("notifications")
-      .withIndex("by_user_unread", (q) => q.eq("user_id", recipientId).eq("lida", false))
+      .withIndex("by_organization_and_user_unread", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("user_id", recipientId)
+          .eq("lida", false),
+      )
       .collect(),
   );
   expect(notificationsAfter).toHaveLength(1);

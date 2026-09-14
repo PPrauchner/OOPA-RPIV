@@ -66,9 +66,14 @@ async function resolvePersonBairroId(
 
 export async function computeBairroWarning(
   ctx: Pick<QueryCtx, "db">,
+  organizationId: Id<"organizations">,
   dogId: Id<"dogs">,
   newPessoaId: Id<"people">,
-): Promise<{ has_warning: boolean; message: string | null; bairro_nome: string | null }> {
+): Promise<{
+  has_warning: boolean;
+  message: string | null;
+  bairro_nome: string | null;
+}> {
   const newPessoa = await ctx.db.get("people", newPessoaId);
   if (!newPessoa?.bairro_id) {
     return { has_warning: false, message: null, bairro_nome: null };
@@ -77,7 +82,9 @@ export async function computeBairroWarning(
   const bairro = await ctx.db.get("bairros", newPessoa.bairro_id);
   const occurrences = await ctx.db
     .query("occurrences")
-    .withIndex("by_dog", (q) => q.eq("dog_id", dogId))
+    .withIndex("by_organization_and_dog", (q) =>
+      q.eq("organization_id", organizationId).eq("dog_id", dogId),
+    )
     .collect();
 
   for (const occurrence of occurrences) {
@@ -105,6 +112,7 @@ export async function computeBairroWarning(
 
 export async function buildPersonAssessment(
   ctx: QueryCtx,
+  organizationId: Id<"organizations">,
   pessoaId: Id<"people">,
   permissions: readonly string[],
 ) {
@@ -113,7 +121,9 @@ export async function buildPersonAssessment(
     throw validationError("Pessoa não encontrada.");
   }
 
-  const bairro = pessoa.bairro_id ? await ctx.db.get("bairros", pessoa.bairro_id) : null;
+  const bairro = pessoa.bairro_id
+    ? await ctx.db.get("bairros", pessoa.bairro_id)
+    : null;
   const canSeeSensitive = canReadSensitivePersonData(permissions);
 
   if (!canSeeSensitive) {
@@ -124,15 +134,17 @@ export async function buildPersonAssessment(
     };
   }
 
-  const alertSummary = await computePersonAlert(ctx, pessoaId);
-  const attributable = await getAttributableOccurrences(ctx, pessoaId);
+  const alertSummary = await computePersonAlert(ctx, organizationId, pessoaId);
+  const attributable = await getAttributableOccurrences(ctx, organizationId, pessoaId);
   const alertOccurrences = attributable.filter(
     (occurrence) => occurrence.gravidade === "alta" || occurrence.gravidade === "media",
   );
 
   const occurrences = await Promise.all(
     alertOccurrences.map(async (occurrence) => {
-      const dog = occurrence.dog_id ? await ctx.db.get("dogs", occurrence.dog_id) : null;
+      const dog = occurrence.dog_id
+        ? await ctx.db.get("dogs", occurrence.dog_id)
+        : null;
       return {
         _id: occurrence._id,
         gravidade: occurrence.gravidade,
@@ -157,6 +169,7 @@ export async function buildPersonAssessment(
 
 async function insertOccurrencePhotos(
   ctx: MutationCtx,
+  organizationId: Id<"organizations">,
   occurrenceId: Id<"occurrences">,
   storageIds: Id<"_storage">[],
   actorId: Id<"users">,
@@ -164,6 +177,7 @@ async function insertOccurrencePhotos(
   for (const storageId of storageIds) {
     await validateImageStorage(ctx, storageId);
     await ctx.db.insert("occurrence_photos", {
+      organization_id: organizationId,
       occurrence_id: occurrenceId,
       storage_id: storageId,
       criado_em: Date.now(),
@@ -171,6 +185,7 @@ async function insertOccurrencePhotos(
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actorId,
       action: "occurrence_photos.add",
       entityType: "occurrence",
@@ -195,7 +210,8 @@ export async function createOccurrenceWithHistory(
     atribuivel_a_pessoa?: boolean;
   },
 ): Promise<Id<"occurrences">> {
-  const type = await requireOccurrenceTypeByName(ctx, args.typeName);
+  const organizationId = args.dog.organization_id;
+  const type = await requireOccurrenceTypeByName(ctx, organizationId, args.typeName);
   if (!type.ativo) {
     throw validationError(`Tipo de ocorrência indisponível: ${args.typeName}`);
   }
@@ -205,7 +221,8 @@ export async function createOccurrenceWithHistory(
   }
 
   const gravidade = resolveSeverity(type.gravidade_padrao, undefined);
-  const atribuivel = args.atribuivel_a_pessoa ?? defaultAtribuivelForCategory(type.categoria);
+  const atribuivel =
+    args.atribuivel_a_pessoa ?? defaultAtribuivelForCategory(type.categoria);
 
   let pessoaId = args.dog.pessoa_atual_id;
   let pessoaSnapshot: Awaited<ReturnType<typeof buildPersonSnapshot>> | undefined;
@@ -222,6 +239,7 @@ export async function createOccurrenceWithHistory(
 
   const now = Date.now();
   const occurrenceId = await ctx.db.insert("occurrences", {
+    organization_id: organizationId,
     dog_id: args.dog._id,
     pessoa_id: pessoaId,
     pessoa_snapshot: pessoaSnapshot,
@@ -237,7 +255,13 @@ export async function createOccurrenceWithHistory(
   });
 
   if (args.photo_storage_ids.length > 0) {
-    await insertOccurrencePhotos(ctx, occurrenceId, args.photo_storage_ids, actor._id);
+    await insertOccurrencePhotos(
+      ctx,
+      organizationId,
+      occurrenceId,
+      args.photo_storage_ids,
+      actor._id,
+    );
   }
 
   await applyHistoryForOccurrence(ctx, {

@@ -4,7 +4,16 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { asUser, ensureSeeds, seedAdmin, seedBairro, seedUser, storeTestImage } from "./testHelpers";
+import { insertOrganization } from "./lib/organizations";
+import {
+  asUser,
+  ensureSeeds,
+  ensureTestOrganization,
+  seedAdmin,
+  seedBairro,
+  seedUser,
+  storeTestImage,
+} from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -248,4 +257,85 @@ test("pendingCount conta apenas a fila de triagem e exige permissao", async () =
     client.query(api.publicReports.pendingCount, {}),
   );
   expect(count).toBe(1);
+});
+
+test("triagem nao alcanca denuncia nem cao de outra ONG", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+  const dogDaCasa = await seedDog(t, adminId);
+
+  const { reportForasteiro, dogForasteiro } = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    const now = Date.now();
+    const reportForasteiro = await ctx.db.insert("public_reports", {
+      organization_id: vizinhaId,
+      tipo_denuncia: "maus_tratos",
+      descricao: "Denúncia da ONG vizinha.",
+      status: "novo",
+      fotos: [],
+      criado_em: now,
+    });
+    const dogForasteiro = await ctx.db.insert("dogs", {
+      organization_id: vizinhaId,
+      nome: "Cão da vizinha",
+      sexo: "macho",
+      porte: "medio",
+      castrado: false,
+      vacinas_em_dia: false,
+      status_atual: "na_ong",
+      criado_em: now,
+    });
+    return { reportForasteiro, dogForasteiro };
+  });
+
+  await asUser(t, adminId, async (client) => {
+    await expect(
+      client.mutation(api.publicReports.convertToOccurrence, {
+        publicReportId: reportForasteiro,
+      }),
+    ).rejects.toThrow(/não encontrad/i);
+
+    await expect(
+      client.mutation(api.publicReports.archive, {
+        publicReportId: reportForasteiro,
+      }),
+    ).rejects.toThrow(/não encontrad/i);
+
+    // Denuncia da propria ONG, mas apontada para um cao de outra. Inserida a
+    // mao: com duas ONGs ativas o canal publico recusa, que e a regra interina
+    // registrada como bloqueio de deploy no checklist.
+    const reportDaCasa = await t.run(async (ctx) => {
+      const organizationId = await ensureTestOrganization(ctx);
+      return await ctx.db.insert("public_reports", {
+        organization_id: organizationId,
+        tipo_denuncia: "maus_tratos",
+        descricao: "Denúncia local.",
+        status: "novo",
+        fotos: [],
+        criado_em: Date.now(),
+      });
+    });
+    await expect(
+      client.mutation(api.publicReports.convertToOccurrence, {
+        publicReportId: reportDaCasa,
+        dogId: dogForasteiro,
+      }),
+    ).rejects.toThrow(/não encontrad/i);
+
+    // O cao da propria ONG continua aceito.
+    await client.mutation(api.publicReports.convertToOccurrence, {
+      publicReportId: reportDaCasa,
+      dogId: dogDaCasa,
+    });
+  });
+
+  const forasteiro = await t.run(
+    async (ctx) => await ctx.db.get("public_reports", reportForasteiro),
+  );
+  expect(forasteiro?.status).toBe("novo");
 });

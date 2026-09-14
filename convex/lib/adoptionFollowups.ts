@@ -26,6 +26,7 @@ export function addCalendarMonths(timestamp: number, months: number): number {
 export async function createInitialAdoptionFollowup(
   ctx: MutationCtx,
   args: {
+    organizationId: Id<"organizations">;
     dogId: Id<"dogs">;
     pessoaId: Id<"people">;
     occurrenceIdAdocao: Id<"occurrences">;
@@ -34,6 +35,7 @@ export async function createInitialAdoptionFollowup(
   },
 ): Promise<Id<"adoption_followups">> {
   return await ctx.db.insert("adoption_followups", {
+    organization_id: args.organizationId,
     dog_id: args.dogId,
     pessoa_id: args.pessoaId,
     occurrence_id_adocao: args.occurrenceIdAdocao,

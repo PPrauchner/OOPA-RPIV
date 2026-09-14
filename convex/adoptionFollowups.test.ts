@@ -9,6 +9,7 @@ import {
   asUser,
   ensureSeeds,
   seedAdmin,
+  seedOrganization,
   seedUser,
   storeTestImage,
 } from "./testHelpers";
@@ -64,6 +65,7 @@ async function createAdoption(
 
 test("cria o primeiro acompanhamento três meses após a adoção", async () => {
   const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
   await ensureSeeds(t);
   const adminId = await seedAdmin(t);
   const adoptionDate = Date.UTC(2026, 0, 31);
@@ -76,8 +78,10 @@ test("cria o primeiro acompanhamento três meses após a adoção", async () => 
   const followups = await t.run(async (ctx) =>
     ctx.db
       .query("adoption_followups")
-      .withIndex("by_adoption_occurrence", (q) =>
-        q.eq("occurrence_id_adocao", occurrenceId),
+      .withIndex("by_organization_and_adoption_occurrence", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("occurrence_id_adocao", occurrenceId),
       )
       .collect(),
   );
@@ -94,14 +98,17 @@ test("cria o primeiro acompanhamento três meses após a adoção", async () => 
 
 test("contato realizado encerra o ciclo e agenda o próximo em seis meses", async () => {
   const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
   await ensureSeeds(t);
   const adminId = await seedAdmin(t);
   const { occurrenceId } = await createAdoption(t, adminId, Date.UTC(2026, 0, 10));
   const initial = await t.run(async (ctx) =>
     ctx.db
       .query("adoption_followups")
-      .withIndex("by_adoption_occurrence", (q) =>
-        q.eq("occurrence_id_adocao", occurrenceId),
+      .withIndex("by_organization_and_adoption_occurrence", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("occurrence_id_adocao", occurrenceId),
       )
       .unique(),
   );
@@ -122,8 +129,10 @@ test("contato realizado encerra o ciclo e agenda o próximo em seis meses", asyn
   const followups = await t.run(async (ctx) =>
     ctx.db
       .query("adoption_followups")
-      .withIndex("by_adoption_occurrence", (q) =>
-        q.eq("occurrence_id_adocao", occurrenceId),
+      .withIndex("by_organization_and_adoption_occurrence", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("occurrence_id_adocao", occurrenceId),
       )
       .collect(),
   );
@@ -143,6 +152,7 @@ test("contato realizado encerra o ciclo e agenda o próximo em seis meses", asyn
 
 test("cron notifica uma vez e cria visita após sete dias sem resposta", async () => {
   const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
   await ensureSeeds(t);
   const adminId = await seedAdmin(t);
   const { dogId, occurrenceId } = await createAdoption(
@@ -153,8 +163,10 @@ test("cron notifica uma vez e cria visita após sete dias sem resposta", async (
   const initial = await t.run(async (ctx) =>
     ctx.db
       .query("adoption_followups")
-      .withIndex("by_adoption_occurrence", (q) =>
-        q.eq("occurrence_id_adocao", occurrenceId),
+      .withIndex("by_organization_and_adoption_occurrence", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("occurrence_id_adocao", occurrenceId),
       )
       .unique(),
   );
@@ -175,7 +187,12 @@ test("cron notifica uma vez e cria visita após sete dias sem resposta", async (
   const notification = await t.run(async (ctx) =>
     ctx.db
       .query("notifications")
-      .withIndex("by_user_unread", (q) => q.eq("user_id", adminId).eq("lida", false))
+      .withIndex("by_organization_and_user_unread", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("user_id", adminId)
+          .eq("lida", false),
+      )
       .filter((q) => q.eq(q.field("tipo"), "adoption_followup_due"))
       .unique(),
   );
@@ -195,7 +212,9 @@ test("cron notifica uma vez e cria visita após sete dias sem resposta", async (
   const visits = await t.run(async (ctx) =>
     ctx.db
       .query("occurrences")
-      .withIndex("by_dog", (q) => q.eq("dog_id", dogId))
+      .withIndex("by_organization_and_dog", (q) =>
+        q.eq("organization_id", organizationId).eq("dog_id", dogId),
+      )
       .collect(),
   );
   const visit = visits.find(
@@ -212,6 +231,7 @@ test("cron notifica uma vez e cria visita após sete dias sem resposta", async (
 
 test("somente gestão pode registrar contato", async () => {
   const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
   await ensureSeeds(t);
   const adminId = await seedAdmin(t);
   const readerId = await seedUser(t, {
@@ -223,8 +243,10 @@ test("somente gestão pode registrar contato", async () => {
   const initial = await t.run(async (ctx) =>
     ctx.db
       .query("adoption_followups")
-      .withIndex("by_adoption_occurrence", (q) =>
-        q.eq("occurrence_id_adocao", occurrenceId),
+      .withIndex("by_organization_and_adoption_occurrence", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("occurrence_id_adocao", occurrenceId),
       )
       .unique(),
   );

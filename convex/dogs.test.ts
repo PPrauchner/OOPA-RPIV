@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import { FIXTURE_DOG, FIXTURE_MICROCHIP } from "./testFixtures";
-import { asUser, seedAdmin, storeTestImage } from "./testHelpers";
+import { asUser, seedAdmin, seedUser, storeTestImage } from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -172,16 +172,10 @@ test("list filtra animais pelo status informado", async () => {
 test("usuario sem dogs.read nao lista caes", async () => {
   const t = convexTest(schema, modules);
   const now = Date.now();
-  const readerId = await t.run(async (ctx) => {
-    return await ctx.db.insert("users", {
-      nome: "Sem caes",
-      name: "Sem caes",
-      email: "semcaes@ong.local",
-      organizacao: "ONG OOPA",
-      ativo: true,
-      permissions: ["templates.manage"],
-      criado_em: now,
-    });
+  const readerId = await seedUser(t, {
+    nome: "Sem caes",
+    email: "semcaes@ong.local",
+    permissions: ["templates.manage"],
   });
 
   await expect(
@@ -223,4 +217,45 @@ test("limite de fotos adicionais por cao", async () => {
       });
     }),
   ).rejects.toThrow(/limite/i);
+});
+
+test("list sem filtro sai do mais recente, e nao agrupado por status", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const storageId = await storeTestImage(t);
+
+  const primeiroId = await asUser(t, adminId, async (client) =>
+    client.mutation(api.dogs.create, {
+      ...baseDogInput,
+      nome: "Primeiro",
+      microchip: "111222333444555",
+      foto_perfil_storage_id: storageId,
+    }),
+  );
+  const ultimoId = await asUser(t, adminId, async (client) =>
+    client.mutation(api.dogs.create, {
+      ...baseDogInput,
+      nome: "Último",
+      microchip: "555444333222111",
+      foto_perfil_storage_id: storageId,
+    }),
+  );
+
+  // Muda o status do mais recente: num indice com `status_atual` na segunda
+  // coluna, a lista sairia agrupada por status em vez de pela data.
+  await asUser(t, adminId, async (client) => {
+    await client.mutation(api.dogs.changeStatus, {
+      dogId: ultimoId,
+      status: "adotado",
+    });
+  });
+
+  const result = await asUser(t, adminId, async (client) =>
+    client.query(api.dogs.list, {
+      paginationOpts: { numItems: 10, cursor: null },
+      now: Date.now(),
+    }),
+  );
+
+  expect(result.page.map((dog) => dog._id)).toEqual([ultimoId, primeiroId]);
 });

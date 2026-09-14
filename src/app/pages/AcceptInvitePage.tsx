@@ -76,6 +76,51 @@ export function AcceptInvitePage() {
     }
   };
 
+  // A conta ja existe: o convite e para uma segunda ONG, entao nao ha senha a
+  // criar — aceitar so efetiva o vinculo, e a pessoa entra com a senha dela.
+  const handleAcceptExisting = async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      await acceptInvite({ token });
+      void navigate("/login");
+    } catch (submitError) {
+      setError(getErrorMessage(submitError, "Não foi possível aceitar o convite."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (preview.conta_existente) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Aceitar convite</CardTitle>
+          <CardDescription>
+            Você já tem conta no OOPA. Aceite para passar a acessar também esta
+            organização, entrando com a senha que já usa.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="email">Email</Label>
+            <Input disabled id="email" readOnly type="email" value={preview.email} />
+          </div>
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <Button
+            className="min-h-11"
+            disabled={loading}
+            onClick={() => void handleAcceptExisting()}
+            type="button"
+          >
+            {loading ? "Aceitando..." : "Aceitar convite"}
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card>
       <CardHeader>

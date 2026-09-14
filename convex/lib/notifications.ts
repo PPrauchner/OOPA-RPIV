@@ -1,13 +1,22 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { normalizeMicrochip } from "../domainValidators";
+import type { Permission } from "../permissions";
+import { listOrganizationMembers } from "./memberships";
+
+/** Teto do disparo dentro de uma mutation: o fan-out nao pode ser ilimitado. */
+const MAX_FAN_OUT_USERS = 200;
 
 type NotificationType = Doc<"notifications">["tipo"];
 type EntityType = NonNullable<Doc<"notifications">["entidade_tipo"]>;
 
+/** Conta candidata ao disparo, ja com as permissoes dos vinculos dela. */
+type NotifiableUser = Doc<"users"> & { permissions: Permission[] };
+
 export async function insertNotification(
   ctx: MutationCtx,
   args: {
+    organizationId: Id<"organizations">;
     userId: Id<"users">;
     tipo: NotificationType;
     titulo: string;
@@ -18,6 +27,7 @@ export async function insertNotification(
   },
 ): Promise<Id<"notifications">> {
   return await ctx.db.insert("notifications", {
+    organization_id: args.organizationId,
     user_id: args.userId,
     tipo: args.tipo,
     titulo: args.titulo,
@@ -32,8 +42,8 @@ export async function insertNotification(
 export async function fanOutNotification(
   ctx: MutationCtx,
   args: {
-    organizacao: string;
-    shouldNotify: (user: Doc<"users">) => boolean;
+    organizationId: Id<"organizations">;
+    shouldNotify: (user: NotifiableUser) => boolean;
     tipo: NotificationType;
     titulo: string;
     mensagem: string;
@@ -41,22 +51,22 @@ export async function fanOutNotification(
     entidade_id?: string;
   },
 ): Promise<number> {
-  const users = await ctx.db
-    .query("users")
-    .withIndex("by_organization_and_active", (q) =>
-      q.eq("organizacao", args.organizacao).eq("ativo", true),
-    )
-    .take(200);
+  const members = await listOrganizationMembers(
+    ctx,
+    args.organizationId,
+    MAX_FAN_OUT_USERS,
+  );
 
   const now = Date.now();
   let count = 0;
 
-  for (const user of users) {
-    if (!args.shouldNotify(user)) {
+  for (const { user, permissions } of members) {
+    if (!args.shouldNotify({ ...user, permissions })) {
       continue;
     }
 
     await insertNotification(ctx, {
+      organizationId: args.organizationId,
       userId: user._id,
       tipo: args.tipo,
       titulo: args.titulo,
@@ -74,7 +84,7 @@ export async function fanOutNotification(
 export async function notifyLegalOccurrence(
   ctx: MutationCtx,
   args: {
-    organizacao: string;
+    organizationId: Id<"organizations">;
     occurrenceId: Id<"occurrences">;
     dogNome: string;
     typeNome: string;
@@ -82,7 +92,7 @@ export async function notifyLegalOccurrence(
   },
 ): Promise<number> {
   return await fanOutNotification(ctx, {
-    organizacao: args.organizacao,
+    organizationId: args.organizationId,
     shouldNotify: (user) => user.permissions.includes("occurrences.read_legal"),
     tipo: "legal_occurrence",
     titulo: "Ocorrência legal registrada",
@@ -113,7 +123,10 @@ export async function resolveNotificationHref(
   }
 
   if (notification.entidade_tipo === "occurrence" && notification.entidade_id) {
-    const occurrence = await ctx.db.get("occurrences", notification.entidade_id as Id<"occurrences">);
+    const occurrence = await ctx.db.get(
+      "occurrences",
+      notification.entidade_id as Id<"occurrences">,
+    );
     if (!occurrence) {
       return null;
     }

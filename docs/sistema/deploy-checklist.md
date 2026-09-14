@@ -57,6 +57,21 @@ npx convex deploy
 - [ ] Verificar notificacoes e exportacao de auditoria
 - [ ] Confirmar HTTPS e dominio do `VITE_CONVEX_URL`
 
+## Bloqueio de deploy: a segunda ONG
+
+Enquanto a rota `/o/{slug}/denuncia` do ADR 0001 nao existir, o canal publico
+resolve a ONG pela regra interina "a unica ONG ativa da base"
+(`convex/lib/organizations.ts`, `resolvePublicOrganization`). Ela falha fechada:
+com **duas** ONGs ativas o canal publico inteiro para de responder — a denuncia
+e tambem o seletor de bairros (`bairros.listPublicOptions`), antes de qualquer
+denuncia ser escrita.
+
+Isso nao e uma pendencia a resolver depois. **Marcar uma segunda ONG como
+`ativa` exige que a rota por slug entre no mesmo PR.** Ate la:
+
+- [ ] Exatamente uma ONG com `situacao: "ativa"` em producao
+- [ ] Criar a segunda ONG so junto da rota `/o/{slug}/denuncia`
+
 ## Seguranca
 
 - [ ] Nenhum segredo commitado no repositorio

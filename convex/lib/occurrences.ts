@@ -1,11 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { notFound, validationError } from "../errors";
-import {
-  hasAllPermissions,
-  hasPermission,
-  type Permission,
-} from "../permissions";
+import { hasAllPermissions, hasPermission, type Permission } from "../permissions";
 
 export type OccurrenceCategory =
   | "rotina"
@@ -101,7 +97,9 @@ export async function buildPersonSnapshot(
     throw validationError("Pessoa não encontrada para snapshot.");
   }
 
-  const bairro = pessoa.bairro_id ? await ctx.db.get("bairros", pessoa.bairro_id) : null;
+  const bairro = pessoa.bairro_id
+    ? await ctx.db.get("bairros", pessoa.bairro_id)
+    : null;
 
   return {
     nome_completo: pessoa.nome_completo,
@@ -122,11 +120,14 @@ export async function buildPersonSnapshot(
 
 export async function getOccurrenceTypeByName(
   ctx: Pick<QueryCtx, "db">,
+  organizationId: Id<"organizations">,
   nome: string,
 ): Promise<Doc<"occurrence_types"> | null> {
   return await ctx.db
     .query("occurrence_types")
-    .withIndex("by_nome", (q) => q.eq("nome", nome))
+    .withIndex("by_organization_and_nome", (q) =>
+      q.eq("organization_id", organizationId).eq("nome", nome),
+    )
     .unique();
 }
 
@@ -137,9 +138,10 @@ export async function getOccurrenceTypeByName(
  */
 export async function requireOccurrenceTypeByName(
   ctx: Pick<QueryCtx, "db">,
+  organizationId: Id<"organizations">,
   nome: string,
 ): Promise<Doc<"occurrence_types">> {
-  const type = await getOccurrenceTypeByName(ctx, nome);
+  const type = await getOccurrenceTypeByName(ctx, organizationId, nome);
   if (!type) {
     throw notFound(
       `Tipo de ocorrência "${nome}" (rode os seeds do catálogo para criá-lo)`,

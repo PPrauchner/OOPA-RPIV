@@ -3,51 +3,17 @@ import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
 import schema from "./schema";
+import { asUser, seedAdmin, seedUser } from "./testHelpers";
 
 const modules = import.meta.glob("./**/*.ts");
 
-async function seedAdmin(t: ReturnType<typeof convexTest>) {
-  const now = Date.now();
-  return await t.run(async (ctx) => {
-    return await ctx.db.insert("users", {
-      nome: "Admin",
-      name: "Admin",
-      email: "admin@ong.local",
-      organizacao: "ONG OOPA",
-      ativo: true,
-      permissions: moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap),
-      criado_em: now,
-    });
-  });
-}
-
-type ConvexTestClient = ReturnType<typeof convexTest>;
-type AuthenticatedTestClient = ReturnType<ConvexTestClient["withIdentity"]>;
-
-async function asUser<TReturn>(
-  t: ConvexTestClient,
-  userId: Id<"users">,
-  run: (apiClient: AuthenticatedTestClient) => Promise<TReturn>,
-) {
-  return await run(t.withIdentity({ subject: `${userId}` }));
-}
-
 test("templates exige templates.manage", async () => {
   const t = convexTest(schema, modules);
-  const now = Date.now();
-  const readerId = await t.run(async (ctx) => {
-    return await ctx.db.insert("users", {
-      nome: "Leitor",
-      name: "Leitor",
-      email: "leitor@ong.local",
-      organizacao: "ONG OOPA",
-      ativo: true,
-      permissions: ["dogs.read"],
-      criado_em: now,
-    });
+  const readerId = await seedUser(t, {
+    nome: "Leitor",
+    email: "leitor@ong.local",
+    permissions: ["dogs.read"],
   });
 
   await expect(

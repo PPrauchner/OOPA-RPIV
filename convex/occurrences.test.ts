@@ -4,7 +4,16 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { asUser, ensureSeeds, seedAdmin, seedBairro, seedUser, storeTestImage } from "./testHelpers";
+import {
+  asUser,
+  ensureSeeds,
+  ensureTestOrganization,
+  seedAdmin,
+  seedBairro,
+  seedOrganization,
+  seedUser,
+  storeTestImage,
+} from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -158,6 +167,7 @@ test("retificacao cria ocorrencia com original_id", async () => {
 
 test("adocao atualiza historico vigente e pessoa atual", async () => {
   const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
   await ensureSeeds(t);
   const adminId = await seedAdmin(t);
   const dogId = await seedDog(t, adminId);
@@ -171,8 +181,10 @@ test("adocao atualiza historico vigente e pessoa atual", async () => {
   const adocaoTypeId = await getTypeId(t, adminId, "Adoção");
 
   await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
     await ctx.db.patch(dogId, { pessoa_atual_id: oldPersonId, status_atual: "na_ong" });
     await ctx.db.insert("person_dog_history", {
+      organization_id: organizationId,
       dog_id: dogId,
       pessoa_id: oldPersonId,
       inicio: Date.now() - 1000,
@@ -193,7 +205,12 @@ test("adocao atualiza historico vigente e pessoa atual", async () => {
 
   const dog = await t.run(async (ctx) => ctx.db.get("dogs", dogId));
   const history = await t.run(async (ctx) =>
-    ctx.db.query("person_dog_history").withIndex("by_dog", (q) => q.eq("dog_id", dogId)).collect(),
+    ctx.db
+      .query("person_dog_history")
+      .withIndex("by_organization_and_dog", (q) =>
+        q.eq("organization_id", organizationId).eq("dog_id", dogId),
+      )
+      .collect(),
   );
 
   expect(dog?.pessoa_atual_id).toBe(newPersonId);
@@ -280,7 +297,9 @@ test("listAll retorna ocorrencias com filtros e nome do cao/pessoa", async () =>
   );
 
   const all = await asUser(t, adminId, async (client) =>
-    client.query(api.occurrences.listAll, { paginationOpts: { numItems: 10, cursor: null } }),
+    client.query(api.occurrences.listAll, {
+      paginationOpts: { numItems: 10, cursor: null },
+    }),
   );
   expect(all.page).toHaveLength(2);
   const rotina = all.page.find((item) => item.type_nome === "Consulta/Visualização");
@@ -342,13 +361,17 @@ test("listAll oculta categoria de risco de quem nao tem read_legal", async () =>
   );
 
   const asReader = await asUser(t, readerId, async (client) =>
-    client.query(api.occurrences.listAll, { paginationOpts: { numItems: 10, cursor: null } }),
+    client.query(api.occurrences.listAll, {
+      paginationOpts: { numItems: 10, cursor: null },
+    }),
   );
   expect(asReader.page).toHaveLength(1);
   expect(asReader.page[0]?.type_nome).toBe("Consulta/Visualização");
 
   const asAdmin = await asUser(t, adminId, async (client) =>
-    client.query(api.occurrences.listAll, { paginationOpts: { numItems: 10, cursor: null } }),
+    client.query(api.occurrences.listAll, {
+      paginationOpts: { numItems: 10, cursor: null },
+    }),
   );
   expect(asAdmin.page).toHaveLength(2);
 });

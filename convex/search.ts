@@ -1,9 +1,10 @@
 import { v } from "convex/values";
 
+import type { Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { query } from "./_generated/server";
 import { canReadOccurrenceCategory } from "./lib/occurrences";
-import { getCurrentUser } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId } from "./lib/auth";
 import { hasPermission } from "./permissions";
 
 /** Termo mínimo para disparar a busca; abaixo disso o resultado é vazio. */
@@ -48,9 +49,20 @@ function matches(term: string, ...fields: Array<string | undefined>): boolean {
   return fields.some((field) => field?.toLowerCase().includes(term));
 }
 
-async function searchDogs(ctx: QueryCtx, term: string, limit: number): Promise<SearchItem[]> {
+async function searchDogs(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+  term: string,
+  limit: number,
+): Promise<SearchItem[]> {
   const digits = term.replace(/\D/g, "");
-  const dogs = await ctx.db.query("dogs").order("desc").take(SCAN_LIMIT);
+  const dogs = await ctx.db
+    .query("dogs")
+    .withIndex("by_organization", (q) =>
+      q.eq("organization_id", organizationId),
+    )
+    .order("desc")
+    .take(SCAN_LIMIT);
   const items: SearchItem[] = [];
 
   for (const dog of dogs) {
@@ -74,12 +86,19 @@ async function searchDogs(ctx: QueryCtx, term: string, limit: number): Promise<S
 
 async function searchPeople(
   ctx: QueryCtx,
+  organizationId: Id<"organizations">,
   term: string,
   limit: number,
   canSeeSensitive: boolean,
 ): Promise<SearchItem[]> {
   const digits = canSeeSensitive ? term.replace(/\D/g, "") : "";
-  const people = await ctx.db.query("people").order("desc").take(SCAN_LIMIT);
+  const people = await ctx.db
+    .query("people")
+    .withIndex("by_organization", (q) =>
+      q.eq("organization_id", organizationId),
+    )
+    .order("desc")
+    .take(SCAN_LIMIT);
   const items: SearchItem[] = [];
 
   for (const person of people) {
@@ -102,16 +121,26 @@ async function searchPeople(
 
 async function searchOccurrences(
   ctx: QueryCtx,
+  organizationId: Id<"organizations">,
   term: string,
   limit: number,
   permissions: readonly string[],
 ): Promise<SearchItem[]> {
   const types = new Map(
-    (await ctx.db.query("occurrence_types").collect()).map((type) => [type._id, type]),
+    (
+      await ctx.db
+        .query("occurrence_types")
+        .withIndex("by_organization_and_nome", (q) =>
+          q.eq("organization_id", organizationId),
+        )
+        .collect()
+    ).map((type) => [type._id, type]),
   );
   const occurrences = await ctx.db
     .query("occurrences")
-    .withIndex("by_date")
+    .withIndex("by_organization_and_date", (q) =>
+      q.eq("organization_id", organizationId),
+    )
     .order("desc")
     .take(SCAN_LIMIT);
   const items: SearchItem[] = [];
@@ -140,16 +169,25 @@ async function searchOccurrences(
   return items;
 }
 
-async function searchRescues(ctx: QueryCtx, term: string, limit: number): Promise<SearchItem[]> {
+async function searchRescues(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+  term: string,
+  limit: number,
+): Promise<SearchItem[]> {
   const rescues = await ctx.db
     .query("rescue_requests")
-    .withIndex("by_criado_em")
+    .withIndex("by_organization_and_criado_em", (q) =>
+      q.eq("organization_id", organizationId),
+    )
     .order("desc")
     .take(SCAN_LIMIT);
   const items: SearchItem[] = [];
 
   for (const rescue of rescues) {
-    if (!matches(term, rescue.tipo, rescue.descricao_solicitante, rescue.local_descricao)) {
+    if (
+      !matches(term, rescue.tipo, rescue.descricao_solicitante, rescue.local_descricao)
+    ) {
       continue;
     }
     items.push({
@@ -168,12 +206,15 @@ async function searchRescues(ctx: QueryCtx, term: string, limit: number): Promis
 
 async function searchCastrations(
   ctx: QueryCtx,
+  organizationId: Id<"organizations">,
   term: string,
   limit: number,
 ): Promise<SearchItem[]> {
   const requests = await ctx.db
     .query("castration_requests")
-    .withIndex("by_data_solicitacao")
+    .withIndex("by_organization_and_data_solicitacao", (q) =>
+      q.eq("organization_id", organizationId),
+    )
     .order("desc")
     .take(SCAN_LIMIT);
   const items: SearchItem[] = [];
@@ -217,6 +258,7 @@ export const global = query({
   returns: v.array(searchGroupValidator),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
 
     const term = args.termo.trim().toLowerCase();
     if (term.length < MIN_TERM_LENGTH) {
@@ -241,13 +283,14 @@ export const global = query({
     };
 
     if (hasPermission(permissions, "dogs.read")) {
-      push("dogs", await searchDogs(ctx, term, limit));
+      push("dogs", await searchDogs(ctx, organizationId, term, limit));
     }
     if (hasPermission(permissions, "people.read")) {
       push(
         "people",
         await searchPeople(
           ctx,
+          organizationId,
           term,
           limit,
           hasPermission(permissions, "people.read_sensitive"),
@@ -258,13 +301,16 @@ export const global = query({
       hasPermission(permissions, "occurrences.read") ||
       hasPermission(permissions, "occurrences.read_legal")
     ) {
-      push("occurrences", await searchOccurrences(ctx, term, limit, permissions));
+      push(
+        "occurrences",
+        await searchOccurrences(ctx, organizationId, term, limit, permissions),
+      );
     }
     if (hasPermission(permissions, "rescues.read")) {
-      push("rescues", await searchRescues(ctx, term, limit));
+      push("rescues", await searchRescues(ctx, organizationId, term, limit));
     }
     if (hasPermission(permissions, "castration.read")) {
-      push("castration", await searchCastrations(ctx, term, limit));
+      push("castration", await searchCastrations(ctx, organizationId, term, limit));
     }
 
     return groups;

@@ -1,12 +1,9 @@
 import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
-import {
-  occurrenceCategoryValidator,
-  severityValidator,
-} from "./domainValidators";
+import { occurrenceCategoryValidator, severityValidator } from "./domainValidators";
 import { conflict, forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import {
   canCreateOccurrenceCategory,
   categoryPermissionLabel,
@@ -46,12 +43,18 @@ export const list = query({
   returns: v.array(occurrenceTypeSummaryValidator),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "occurrence_types.manage")) {
       throw forbidden();
     }
 
     const search = args.search?.trim().toLowerCase();
-    const types = await ctx.db.query("occurrence_types").collect();
+    const types = await ctx.db
+      .query("occurrence_types")
+      .withIndex("by_organization_and_nome", (q) =>
+        q.eq("organization_id", organizationId),
+      )
+      .collect();
 
     return types
       .filter((type) => {
@@ -83,7 +86,13 @@ export const availableForCreate = query({
   returns: v.array(occurrenceTypeOptionValidator),
   handler: async (ctx) => {
     const actor = await getCurrentUser(ctx);
-    const types = await ctx.db.query("occurrence_types").collect();
+    const organizationId = requireOrganizationId(actor);
+    const types = await ctx.db
+      .query("occurrence_types")
+      .withIndex("by_organization_and_nome", (q) =>
+        q.eq("organization_id", organizationId),
+      )
+      .collect();
 
     return types
       .filter(
@@ -113,6 +122,7 @@ export const create = mutation({
   returns: v.id("occurrence_types"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "occurrence_types.manage");
 
     const nome = normalizeNome(args.nome);
@@ -120,15 +130,21 @@ export const create = mutation({
       throw validationError("Nome do tipo obrigatório.");
     }
 
-    const existing = (await ctx.db.query("occurrence_types").collect()).find(
-      (type) => type.nome.toLowerCase() === nome.toLowerCase(),
-    );
+    const existing = (
+      await ctx.db
+        .query("occurrence_types")
+        .withIndex("by_organization_and_nome", (q) =>
+          q.eq("organization_id", organizationId),
+        )
+        .collect()
+    ).find((type) => type.nome.toLowerCase() === nome.toLowerCase());
     if (existing) {
       throw conflict("Já existe um tipo com este nome.");
     }
 
     const now = Date.now();
     const typeId = await ctx.db.insert("occurrence_types", {
+      organization_id: organizationId,
       nome,
       categoria: args.categoria,
       requer_foto: args.requer_foto,
@@ -139,6 +155,7 @@ export const create = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "occurrence_types.create",
       entityType: "occurrence_type",
@@ -161,6 +178,7 @@ export const update = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "occurrence_types.manage");
 
     const type = await ctx.db.get("occurrence_types", args.occurrenceTypeId);
@@ -173,9 +191,17 @@ export const update = mutation({
       throw validationError("Nome do tipo obrigatório.");
     }
 
-    const duplicate = (await ctx.db.query("occurrence_types").collect()).find(
+    const duplicate = (
+      await ctx.db
+        .query("occurrence_types")
+        .withIndex("by_organization_and_nome", (q) =>
+          q.eq("organization_id", organizationId),
+        )
+        .collect()
+    ).find(
       (item) =>
-        item._id !== args.occurrenceTypeId && item.nome.toLowerCase() === nome.toLowerCase(),
+        item._id !== args.occurrenceTypeId &&
+        item.nome.toLowerCase() === nome.toLowerCase(),
     );
     if (duplicate) {
       throw conflict("Já existe um tipo com este nome.");
@@ -192,6 +218,7 @@ export const update = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "occurrence_types.update",
       entityType: "occurrence_type",
@@ -211,6 +238,7 @@ export const setActive = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "occurrence_types.manage");
 
     const type = await ctx.db.get("occurrence_types", args.occurrenceTypeId);
@@ -230,6 +258,7 @@ export const setActive = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: args.ativo ? "occurrence_types.activate" : "occurrence_types.deactivate",
       entityType: "occurrence_type",

@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { recordAudit } from "./audit";
 import { serviceCategoryValidator } from "./domainValidators";
 import { conflict, forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import { hasPermission } from "./permissions";
 import { mutation, query } from "./_generated/server";
 
@@ -36,12 +36,16 @@ export const list = query({
   returns: v.array(serviceValidator),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     if (!hasPermission(actor.permissions, "services.manage")) {
       throw forbidden();
     }
 
     const search = args.search?.trim().toLowerCase();
-    const services = await ctx.db.query("services").collect();
+    const services = await ctx.db
+      .query("services")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+      .collect();
 
     return services
       .filter((service) => {
@@ -73,9 +77,13 @@ export const listActiveForAppointments = query({
   returns: v.array(serviceValidator),
   handler: async (ctx) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "appointments.create");
 
-    const services = await ctx.db.query("services").take(500);
+    const services = await ctx.db
+      .query("services")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+      .take(500);
     return services
       .filter((service) => service.ativo)
       .sort((left, right) => left.nome.localeCompare(right.nome, "pt-BR"))
@@ -102,6 +110,7 @@ export const create = mutation({
   returns: v.id("services"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "services.manage");
 
     const nome = normalizeNome(args.nome);
@@ -110,15 +119,19 @@ export const create = mutation({
     }
     assertValidValor(args.valor_padrao);
 
-    const existing = (await ctx.db.query("services").collect()).find(
-      (service) => service.nome.toLowerCase() === nome.toLowerCase(),
-    );
+    const existing = (
+      await ctx.db
+        .query("services")
+        .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+        .collect()
+    ).find((service) => service.nome.toLowerCase() === nome.toLowerCase());
     if (existing) {
       throw conflict("Já existe um serviço com este nome.");
     }
 
     const now = Date.now();
     const serviceId = await ctx.db.insert("services", {
+      organization_id: organizationId,
       nome,
       descricao: args.descricao?.trim() || undefined,
       categoria: args.categoria,
@@ -129,6 +142,7 @@ export const create = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "services.create",
       entityType: "service",
@@ -151,6 +165,7 @@ export const update = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "services.manage");
 
     const service = await ctx.db.get("services", args.serviceId);
@@ -164,8 +179,14 @@ export const update = mutation({
     }
     assertValidValor(args.valor_padrao);
 
-    const duplicate = (await ctx.db.query("services").collect()).find(
-      (item) => item._id !== args.serviceId && item.nome.toLowerCase() === nome.toLowerCase(),
+    const duplicate = (
+      await ctx.db
+        .query("services")
+        .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+        .collect()
+    ).find(
+      (item) =>
+        item._id !== args.serviceId && item.nome.toLowerCase() === nome.toLowerCase(),
     );
     if (duplicate) {
       throw conflict("Já existe um serviço com este nome.");
@@ -181,6 +202,7 @@ export const update = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "services.update",
       entityType: "service",
@@ -200,6 +222,7 @@ export const setActive = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "services.manage");
 
     const service = await ctx.db.get("services", args.serviceId);
@@ -218,6 +241,7 @@ export const setActive = mutation({
     });
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: args.ativo ? "services.activate" : "services.deactivate",
       entityType: "service",

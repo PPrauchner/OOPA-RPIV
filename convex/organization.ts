@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { recordAudit } from "./audit";
 import { isValidCnpj, normalizeCnpj } from "./domainValidators";
 import { validationError } from "./errors";
-import { getCurrentUser, requirePermission } from "./lib/auth";
+import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
 import { validateImageStorage } from "./lib/storage";
 import { mutation, query } from "./_generated/server";
 
@@ -35,14 +35,20 @@ export const get = query({
   args: {},
   returns: v.union(organizationValidator, v.null()),
   handler: async (ctx) => {
-    await getCurrentUser(ctx);
+    const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
 
-    const settings = await ctx.db.query("organization_settings").first();
+    const settings = await ctx.db
+      .query("organization_settings")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+      .unique();
     if (!settings) {
       return null;
     }
 
-    const bairro = settings.bairro_id ? await ctx.db.get("bairros", settings.bairro_id) : null;
+    const bairro = settings.bairro_id
+      ? await ctx.db.get("bairros", settings.bairro_id)
+      : null;
 
     return {
       _id: settings._id,
@@ -84,6 +90,7 @@ export const update = mutation({
   returns: v.id("organization_settings"),
   handler: async (ctx, args) => {
     const actor = await getCurrentUser(ctx);
+    const organizationId = requireOrganizationId(actor);
     requirePermission(actor, "organization.manage");
 
     const razaoSocial = args.razao_social.trim();
@@ -108,6 +115,7 @@ export const update = mutation({
     }
 
     const payload = {
+      organization_id: organizationId,
       razao_social: razaoSocial,
       nome_fantasia: args.nome_fantasia?.trim() || undefined,
       cnpj,
@@ -124,7 +132,11 @@ export const update = mutation({
       atualizado_por: actor._id,
     };
 
-    const existing = await ctx.db.query("organization_settings").first();
+    // Uma linha por ONG: a ficha cadastral e da organizacao, nao do sistema.
+    const existing = await ctx.db
+      .query("organization_settings")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+      .unique();
     const settingsId = existing
       ? existing._id
       : await ctx.db.insert("organization_settings", payload);
@@ -134,6 +146,7 @@ export const update = mutation({
     }
 
     await recordAudit(ctx, {
+      organizationId,
       actorUserId: actor._id,
       action: "organization.update",
       entityType: "organization_settings",
