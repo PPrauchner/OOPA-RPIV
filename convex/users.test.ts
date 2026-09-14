@@ -553,6 +553,101 @@ test("desativar exige que a conta tenha vinculo com a ONG do ator", async () => 
   expect(forasteiro?.veterinario).toBeUndefined();
 });
 
+test("reconvite reaproveita o vinculo pendente e reemite o token", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const carlaId = await seedUser(t, {
+    nome: "Carla Agente",
+    email: "carla@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  const { vizinhaId, gerenteId } = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    const gerenteId = await ctx.db.insert("users", {
+      nome: "Gerente Vizinha",
+      name: "Gerente Vizinha",
+      email: "gerente@vizinha.local",
+      organizacao: "ONG Vizinha",
+      ativo: true,
+      criado_em: Date.now(),
+    });
+    await insertMembership(ctx, {
+      user_id: gerenteId,
+      organization_id: vizinhaId,
+      permissions: ["users.invite", "users.manage_permissions"],
+    });
+    return { vizinhaId, gerenteId };
+  });
+
+  await asUser(t, gerenteId, async (client) => {
+    await client.action(api.users.invite, {
+      nome: "Carla Agente",
+      email: "carla@ong.local",
+      organizacao: "ONG Vizinha",
+      permissions: ["dogs.read"],
+    });
+  });
+
+  // O convite expira e a pessoa nunca chegou a aceitar.
+  await t.run(async (ctx) => {
+    const convite = await ctx.db
+      .query("user_invites")
+      .withIndex("by_organization_and_email", (q) =>
+        q.eq("organization_id", vizinhaId).eq("email", "carla@ong.local"),
+      )
+      .unique();
+    await ctx.db.patch(convite!._id, { expires_at: Date.now() - 1 });
+  });
+
+  await asUser(t, gerenteId, async (client) => {
+    await client.action(api.users.invite, {
+      nome: "Carla Agente",
+      email: "carla@ong.local",
+      organizacao: "ONG Vizinha",
+      permissions: ["dogs.read", "dogs.edit"],
+    });
+  });
+
+  const { vinculos, convites } = await t.run(async (ctx) => ({
+    vinculos: await ctx.db
+      .query("memberships")
+      .withIndex("by_user_and_organization", (q) =>
+        q.eq("user_id", carlaId).eq("organization_id", vizinhaId),
+      )
+      .collect(),
+    convites: await ctx.db
+      .query("user_invites")
+      .withIndex("by_organization_and_email", (q) =>
+        q.eq("organization_id", vizinhaId).eq("email", "carla@ong.local"),
+      )
+      .collect(),
+  }));
+
+  // Um vinculo so, com as permissoes do convite mais novo, e um token novo.
+  expect(vinculos).toHaveLength(1);
+  expect(vinculos[0].permissions).toEqual(["dogs.read", "dogs.edit"]);
+  expect(vinculos[0].aceite).toBe("pendente");
+  expect(convites).toHaveLength(2);
+  expect(convites.some((convite) => convite.expires_at > Date.now())).toBe(true);
+
+  // Quem ja tem vinculo valendo continua em conflito.
+  await asUser(t, adminId, async (client) => {
+    await expect(
+      client.action(api.users.invite, {
+        nome: "Carla Agente",
+        email: "carla@ong.local",
+        organizacao: "ONG OOPA",
+        permissions: ["dogs.read"],
+      }),
+    ).rejects.toThrow(/vínculo/i);
+  });
+});
+
 test("desativar alcanca so o vinculo com a ONG do ator", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);

@@ -266,7 +266,9 @@ export const getInviteActor = internalQuery({
 
 /**
  * Conta ja existente nao bloqueia o convite: e o caminho de uma pessoa entrar
- * numa segunda ONG. So o vinculo repetido com **esta** ONG e conflito.
+ * numa segunda ONG. So o vinculo que **ja vale** com esta ONG e conflito — o
+ * pendente e o convite em aberto que o proprio fluxo criou, e reconvidar e a
+ * unica saida quando o token expira ou o e-mail se perde.
  */
 export const resolveInviteTarget = internalQuery({
   args: { email: v.string(), organizationId: v.id("organizations") },
@@ -285,7 +287,10 @@ export const resolveInviteTarget = internalQuery({
     }
 
     const membership = await getMembership(ctx, user._id, args.organizationId);
-    return { contaExistente: true, jaVinculada: membership !== null };
+    return {
+      contaExistente: true,
+      jaVinculada: membership !== null && isMembershipEffective(membership),
+    };
   },
 });
 
@@ -303,15 +308,11 @@ export const createInvite = internalMutation({
       .withIndex("email", (q) => q.eq("email", args.email))
       .unique();
 
-    if (existing) {
-      const membership = await getMembership(
-        ctx,
-        existing._id,
-        args.organizationId,
-      );
-      if (membership) {
-        throw conflict("Esta conta já tem vínculo com esta ONG.");
-      }
+    const vinculoAtual = existing
+      ? await getMembership(ctx, existing._id, args.organizationId)
+      : null;
+    if (vinculoAtual && isMembershipEffective(vinculoAtual)) {
+      throw conflict("Esta conta já tem vínculo com esta ONG.");
     }
 
     const now = Date.now();
@@ -330,17 +331,32 @@ export const createInvite = internalMutation({
         criado_por: args.actorId,
       }));
 
-    // A permissao e do vinculo com a ONG que convidou, nunca da conta. Quando
-    // a conta ja existe, o vinculo nasce **pendente**: uma ONG nao anexa a
-    // conta de alguem sem que a pessoa concorde. Na conta que nasce aqui, quem
-    // faz esse papel e o proprio `ativo: false` ate o convite ser aceito.
-    await insertMembership(ctx, {
-      user_id: userId,
-      organization_id: args.organizationId,
-      permissions: args.permissions,
-      aceite: existing ? "pendente" : "aceito",
-      criado_por: args.actorId,
-    });
+    if (vinculoAtual) {
+      // Reconvite: o vinculo que ainda nao vale e este mesmo convite em aberto.
+      // Inserir outro deixaria dois vinculos com a mesma ONG — e `getMembership`
+      // le por `.unique()`. Renovar este reemite o convite e devolve o aceite a
+      // pessoa, que e quem decide entrar.
+      await ctx.db.patch(vinculoAtual._id, {
+        permissions: args.permissions,
+        ativo: true,
+        aceite: "pendente",
+        aceito_em: undefined,
+        atualizado_em: now,
+        atualizado_por: args.actorId,
+      });
+    } else {
+      // A permissao e do vinculo com a ONG que convidou, nunca da conta. Quando
+      // a conta ja existe, o vinculo nasce **pendente**: uma ONG nao anexa a
+      // conta de alguem sem que a pessoa concorde. Na conta que nasce aqui, quem
+      // faz esse papel e o proprio `ativo: false` ate o convite ser aceito.
+      await insertMembership(ctx, {
+        user_id: userId,
+        organization_id: args.organizationId,
+        permissions: args.permissions,
+        aceite: existing ? "pendente" : "aceito",
+        criado_por: args.actorId,
+      });
+    }
 
     await ctx.db.insert("user_invites", {
       organization_id: args.organizationId,
