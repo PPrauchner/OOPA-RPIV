@@ -9,7 +9,6 @@ import {
   personSnapshotValidator,
 } from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser, requireOrganizationId } from "./lib/auth";
 import type { MutationCtx } from "./_generated/server";
 import {
   buildPersonSnapshot,
@@ -28,7 +27,7 @@ import { normalizePaginationOpts } from "./lib/pagination";
 import { filterPersonSnapshotForViewer } from "./lib/people";
 import { applyHistoryForOccurrence } from "./lib/personDogHistory";
 import { validateImageStorage } from "./lib/storage";
-import { mutation, query } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const adoptionPayloadOutputValidator = v.object({
   data_adocao: v.number(),
@@ -122,7 +121,7 @@ async function insertOccurrencePhotos(
   }
 }
 
-export const create = mutation({
+export const create = orgMutation({
   args: {
     dogId: v.id("dogs"),
     occurrenceTypeId: v.id("occurrence_types"),
@@ -137,8 +136,7 @@ export const create = mutation({
   },
   returns: v.id("occurrences"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
 
     const dog = await ctx.db.get("dogs", args.dogId);
     if (!dog) {
@@ -253,7 +251,7 @@ export const create = mutation({
   },
 });
 
-export const rectify = mutation({
+export const rectify = orgMutation({
   args: {
     originalId: v.id("occurrences"),
     descricao: v.string(),
@@ -262,8 +260,7 @@ export const rectify = mutation({
   },
   returns: v.id("occurrences"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
 
     if (!canCreateOccurrenceCategory(actor.permissions, "outro")) {
       throw forbidden();
@@ -342,14 +339,13 @@ export const rectify = mutation({
   },
 });
 
-export const get = query({
+export const get = orgQuery({
   args: {
     occurrenceId: v.id("occurrences"),
   },
   returns: v.union(occurrenceDetailValidator, v.null()),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     const loaded = await loadOccurrenceWithType(ctx, args.occurrenceId);
     if (!loaded) {
       return null;
@@ -432,7 +428,7 @@ export const get = query({
   },
 });
 
-export const listByDog = query({
+export const listByDog = orgQuery({
   args: {
     dogId: v.id("dogs"),
     paginationOpts: paginationOptsValidator,
@@ -448,8 +444,7 @@ export const listByDog = query({
     continueCursor: v.string(),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
 
     const dog = await ctx.db.get("dogs", args.dogId);
     if (!dog) {
@@ -526,7 +521,7 @@ export const listByDog = query({
   },
 });
 
-export const listByPerson = query({
+export const listByPerson = orgQuery({
   args: {
     personId: v.id("people"),
     gravidade: v.optional(severityValidator),
@@ -537,8 +532,7 @@ export const listByPerson = query({
   },
   returns: v.array(occurrenceSummaryValidator),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
 
     const person = await ctx.db.get("people", args.personId);
     if (!person) {
@@ -619,7 +613,7 @@ const occurrenceListItemValidator = occurrenceSummaryValidator.extend({
   pessoa_nome: v.optional(v.string()),
 });
 
-export const listAll = query({
+export const listAll = orgQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     categoria: v.optional(occurrenceCategoryValidator),
@@ -634,8 +628,7 @@ export const listAll = query({
     continueCursor: v.string(),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     const paginationOpts = normalizePaginationOpts(args.paginationOpts);
     const { categoria, gravidade, bairro_id: bairroId, from, to } = args;
 
@@ -730,13 +723,12 @@ export const listAll = query({
   },
 });
 
-export const isSensitiveType = query({
+export const isSensitiveType = orgQuery({
   args: {
     occurrenceTypeId: v.id("occurrence_types"),
   },
   returns: v.boolean(),
   handler: async (ctx, args) => {
-    await getCurrentUser(ctx);
     const type = await ctx.db.get("occurrence_types", args.occurrenceTypeId);
     if (!type) {
       return false;

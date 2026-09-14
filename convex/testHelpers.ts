@@ -15,26 +15,48 @@ export type ConvexTestClient = ReturnType<typeof convexTest>;
 export type AuthenticatedTestClient = ReturnType<ConvexTestClient["withIdentity"]>;
 
 export const TEST_ORGANIZATION_SLUG = "oopa";
+export const SECOND_TEST_ORGANIZATION_SLUG = "outra-ong";
+
+/** Cria (ou reaproveita) uma organizacao de teste por slug. */
+export async function ensureOrganization(
+  ctx: MutationCtx,
+  args: { slug: string; nome: string; cidade: string },
+): Promise<Id<"organizations">> {
+  const existing = await findOrganizationBySlug(ctx, args.slug);
+  return existing?._id ?? (await insertOrganization(ctx, args));
+}
 
 /** A ONG padrao dos testes — o vinculo precisa de uma organizacao para existir. */
 export async function ensureTestOrganization(
   ctx: MutationCtx,
 ): Promise<Id<"organizations">> {
-  const existing = await findOrganizationBySlug(ctx, TEST_ORGANIZATION_SLUG);
-  return (
-    existing?._id ??
-    (await insertOrganization(ctx, {
-      nome: "ONG OOPA",
-      cidade: "Bagé",
-      slug: TEST_ORGANIZATION_SLUG,
-    }))
-  );
+  return await ensureOrganization(ctx, {
+    nome: "ONG OOPA",
+    cidade: "Bagé",
+    slug: TEST_ORGANIZATION_SLUG,
+  });
 }
 
 export async function seedOrganization(
   t: ConvexTestClient,
 ): Promise<Id<"organizations">> {
   return await t.run(ensureTestOrganization);
+}
+
+/**
+ * Uma segunda ONG, para os testes de isolamento (dados de uma organizacao
+ * nunca alcancaveis pela outra).
+ */
+export async function seedSecondOrganization(
+  t: ConvexTestClient,
+): Promise<Id<"organizations">> {
+  return await t.run((ctx) =>
+    ensureOrganization(ctx, {
+      nome: "Outra ONG",
+      cidade: "Pelotas",
+      slug: SECOND_TEST_ORGANIZATION_SLUG,
+    }),
+  );
 }
 
 export async function ensureSeeds(t: ConvexTestClient) {
@@ -137,26 +159,55 @@ export async function seedUser(
     veterinario?: boolean;
   },
 ): Promise<Id<"users">> {
-  const now = Date.now();
   return await t.run(async (ctx) => {
     const organizationId = await ensureTestOrganization(ctx);
-    const userId = await ctx.db.insert("users", {
-      nome: args.nome,
-      name: args.nome,
-      email: args.email,
-      organizacao: "ONG OOPA",
-      ativo: true,
-      receber_alertas_resgate: args.receber_alertas_resgate,
-      veterinario: args.veterinario,
-      criado_em: now,
-    });
-
-    await insertMembership(ctx, {
-      user_id: userId,
-      organization_id: organizationId,
-      permissions: args.permissions,
-    });
-
-    return userId;
+    return await insertUserInOrganization(ctx, organizationId, args);
   });
+}
+
+/** Como `seedUser`, mas numa organizacao explicita — para testes de isolamento. */
+export async function seedUserInOrganization(
+  t: ConvexTestClient,
+  organizationId: Id<"organizations">,
+  args: {
+    nome: string;
+    email: string;
+    permissions: Permission[];
+    receber_alertas_resgate?: boolean;
+    veterinario?: boolean;
+  },
+): Promise<Id<"users">> {
+  return await t.run((ctx) => insertUserInOrganization(ctx, organizationId, args));
+}
+
+async function insertUserInOrganization(
+  ctx: MutationCtx,
+  organizationId: Id<"organizations">,
+  args: {
+    nome: string;
+    email: string;
+    permissions: Permission[];
+    receber_alertas_resgate?: boolean;
+    veterinario?: boolean;
+  },
+): Promise<Id<"users">> {
+  const now = Date.now();
+  const userId = await ctx.db.insert("users", {
+    nome: args.nome,
+    name: args.nome,
+    email: args.email,
+    organizacao: "ONG OOPA",
+    ativo: true,
+    receber_alertas_resgate: args.receber_alertas_resgate,
+    veterinario: args.veterinario,
+    criado_em: now,
+  });
+
+  await insertMembership(ctx, {
+    user_id: userId,
+    organization_id: organizationId,
+    permissions: args.permissions,
+  });
+
+  return userId;
 }

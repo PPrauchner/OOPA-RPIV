@@ -4,13 +4,19 @@ import { v } from "convex/values";
 import { recordAudit } from "./audit";
 import { publicReportStatusValidator } from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser, requireOrganizationId } from "./lib/auth";
 import { resolvePublicOrganization } from "./lib/organizations";
 import { requireOccurrenceTypeByName } from "./lib/occurrences";
 import { normalizePaginationOpts } from "./lib/pagination";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { MAX_PUBLIC_REPORT_PHOTOS, validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
-import { mutation, query } from "./_generated/server";
+// Portal público (ADR 0001): `createUploadUrl` e `create` são o formulário de
+// denúncia em `/denuncia`, usado por visitantes não logados — resolvem a ONG
+// por `resolvePublicOrganization`, não por um vínculo autenticado. Ficam de
+// fora de `orgMutation` de propósito (ver o cabeçalho de
+// convex/lib/orgFunctions.ts para as outras exceções declaradas).
+// eslint-disable-next-line no-restricted-imports -- ver comentário acima
+import { mutation } from "./_generated/server";
 
 /** Teto do contador da fila de triagem; acima disso a UI mostra "99+". */
 const PENDING_COUNT_CAP = 99;
@@ -119,7 +125,7 @@ export const create = mutation({
   },
 });
 
-export const list = query({
+export const list = orgQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     status: v.optional(publicReportStatusValidator),
@@ -130,8 +136,7 @@ export const list = query({
     continueCursor: v.string(),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "public_reports.triage")) {
       throw forbidden();
     }
@@ -193,12 +198,11 @@ export const list = query({
  * trabalho parado sem obrigar o usuario a entrar nela. Limitado a
  * `PENDING_COUNT_CAP` porque o numero exato acima disso nao muda a decisao.
  */
-export const pendingCount = query({
+export const pendingCount = orgQuery({
   args: {},
   returns: v.number(),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "public_reports.triage")) {
       throw forbidden();
     }
@@ -221,7 +225,7 @@ export const pendingCount = query({
   },
 });
 
-export const convertToOccurrence = mutation({
+export const convertToOccurrence = orgMutation({
   args: {
     publicReportId: v.id("public_reports"),
     dogId: v.optional(v.id("dogs")),
@@ -229,8 +233,7 @@ export const convertToOccurrence = mutation({
   },
   returns: v.id("occurrences"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "public_reports.triage")) {
       throw forbidden();
     }
@@ -317,14 +320,13 @@ export const convertToOccurrence = mutation({
   },
 });
 
-export const archive = mutation({
+export const archive = orgMutation({
   args: {
     publicReportId: v.id("public_reports"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "public_reports.triage")) {
       throw forbidden();
     }

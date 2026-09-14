@@ -9,7 +9,6 @@ import {
   notificationTypeValidator,
 } from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser, requireOrganizationId } from "./lib/auth";
 import { normalizePaginationOpts } from "./lib/pagination";
 import {
   fanOutNotification,
@@ -17,7 +16,7 @@ import {
   resolveNotificationHref,
 } from "./lib/notifications";
 import { hasPermission } from "./permissions";
-import { mutation, query } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const notificationItemValidator = v.object({
   _id: v.id("notifications"),
@@ -36,7 +35,7 @@ const readFilterValidator = v.optional(
   v.union(v.literal("all"), v.literal("unread"), v.literal("read")),
 );
 
-export const listMine = query({
+export const listMine = orgQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     readFilter: readFilterValidator,
@@ -47,8 +46,7 @@ export const listMine = query({
     continueCursor: v.string(),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     const readFilter = args.readFilter ?? "all";
 
     const baseQuery =
@@ -102,12 +100,11 @@ export const listMine = query({
   },
 });
 
-export const unreadCount = query({
+export const unreadCount = orgQuery({
   args: {},
   returns: v.number(),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     const unread = await ctx.db
       .query("notifications")
       .withIndex("by_organization_and_user_unread", (q) =>
@@ -122,13 +119,13 @@ export const unreadCount = query({
   },
 });
 
-export const markRead = mutation({
+export const markRead = orgMutation({
   args: {
     notificationId: v.id("notifications"),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
     const notification = await ctx.db.get("notifications", args.notificationId);
     if (!notification) {
       throw notFound("Notificacao");
@@ -151,12 +148,11 @@ export const markRead = mutation({
   },
 });
 
-export const markAllRead = mutation({
+export const markAllRead = orgMutation({
   args: {},
   returns: v.number(),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     const unread = await ctx.db
       .query("notifications")
       .withIndex("by_organization_and_user_unread", (q) =>
@@ -179,14 +175,13 @@ export const markAllRead = mutation({
   },
 });
 
-export const reportDogNotFound = mutation({
+export const reportDogNotFound = orgMutation({
   args: {
     microchip: v.string(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
 
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();

@@ -9,7 +9,8 @@ import {
   severityValidator,
 } from "./domainValidators";
 import { forbidden, notFound } from "./errors";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { requirePermission } from "./lib/auth";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { normalizeCpf, normalizeRg } from "./domainValidators";
 import {
@@ -25,7 +26,6 @@ import {
 } from "./lib/people";
 import { hasPermission } from "./permissions";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
 
 const personAlertLevelValidator = v.union(
   v.literal("none"),
@@ -161,12 +161,11 @@ async function getBairroNome(
   return bairro?.nome ?? null;
 }
 
-export const create = mutation({
+export const create = orgMutation({
   args: personInputFields,
   returns: v.id("people"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "people.create");
 
     const data = await persistPerson(ctx, args);
@@ -195,15 +194,14 @@ export const create = mutation({
   },
 });
 
-export const update = mutation({
+export const update = orgMutation({
   args: {
     personId: v.id("people"),
     ...personInputFields,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "people.edit");
 
     const person = await ctx.db.get("people", args.personId);
@@ -245,7 +243,7 @@ const duplicateMatchValidator = v.object({
  * Checagem ao vivo de CPF/RG já cadastrados, usada pelo formulário enquanto o
  * usuário digita. A unicidade definitiva é garantida nas mutations.
  */
-export const checkDuplicate = query({
+export const checkDuplicate = orgQuery({
   args: {
     cpf: v.optional(v.string()),
     rg: v.optional(v.string()),
@@ -256,8 +254,7 @@ export const checkDuplicate = query({
     rg: duplicateMatchValidator,
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (
       !hasPermission(actor.permissions, "people.create") &&
       !hasPermission(actor.permissions, "people.edit")
@@ -298,14 +295,13 @@ export const checkDuplicate = query({
   },
 });
 
-export const get = query({
+export const get = orgQuery({
   args: {
     personId: v.id("people"),
   },
   returns: v.union(personDetailValidator, v.null()),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "people.read")) {
       throw forbidden();
     }
@@ -441,7 +437,7 @@ export const get = query({
   },
 });
 
-export const list = query({
+export const list = orgQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     search: v.optional(v.string()),
@@ -453,8 +449,7 @@ export const list = query({
     continueCursor: v.string(),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "people.read")) {
       throw forbidden();
     }
@@ -533,14 +528,13 @@ const personDogHistoryItemValidator = v.object({
   tipo_fim: v.optional(v.string()),
 });
 
-export const listHistoryByDog = query({
+export const listHistoryByDog = orgQuery({
   args: {
     dogId: v.id("dogs"),
   },
   returns: v.array(personDogHistoryItemValidator),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
     }

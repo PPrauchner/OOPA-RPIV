@@ -2,8 +2,7 @@ import { type Infer, v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { query } from "./_generated/server";
-import { getCurrentUser, requireOrganizationId } from "./lib/auth";
+import { orgQuery } from "./lib/orgFunctions";
 import {
   calendarEntityTypeValidator,
   calendarEventTypeValidator,
@@ -196,7 +195,7 @@ async function collectAppointments(
  * agendados numa forma normalizada, incluindo cada fonte apenas quando o
  * usuário tem a permissão de leitura do módulo correspondente.
  */
-export const list = query({
+export const list = orgQuery({
   args: {
     inicio: v.optional(v.number()),
     fim: v.optional(v.number()),
@@ -205,8 +204,7 @@ export const list = query({
   },
   returns: v.array(calendarEventValidator),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
 
     if (args.inicio !== undefined && args.fim !== undefined && args.inicio > args.fim) {
       throw validationError("O período informado é inválido.");

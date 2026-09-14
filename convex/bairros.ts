@@ -2,15 +2,17 @@ import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
 import { forbidden, notFound, validationError, conflict } from "./errors";
-import {
-  getCurrentUser,
-  requireAnyPermission,
-  requireOrganizationId,
-  requirePermission,
-} from "./lib/auth";
+import { requireAnyPermission, requirePermission } from "./lib/auth";
 import { resolvePublicOrganization } from "./lib/organizations";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { hasPermission } from "./permissions";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+// Portal público (ADR 0001): o formulário de denúncia em `/denuncia` não
+// exige login, então `listPublicOptions` resolve a ONG pela única
+// organização ativa (`resolvePublicOrganization`), não por um vínculo
+// autenticado — fica de fora de `orgQuery` de propósito (ver o cabeçalho de
+// convex/lib/orgFunctions.ts para as outras exceções declaradas).
+// eslint-disable-next-line no-restricted-imports -- ver comentário acima
+import { query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 
 const bairroSummaryValidator = v.object({
@@ -46,19 +48,18 @@ function matchesPrefix(nome: string, prefix: string): boolean {
   return nome.toLowerCase().startsWith(prefix.toLowerCase());
 }
 
-export const list = query({
+export const list = orgQuery({
   args: {
     search: v.optional(v.string()),
     ativo: v.optional(v.boolean()),
   },
   returns: v.array(bairroSummaryValidator),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "bairros.manage")) {
       throw forbidden();
     }
 
-    const organizationId = requireOrganizationId(actor);
     const search = args.search?.trim().toLowerCase();
     const bairros = await listBairros(ctx, organizationId);
 
@@ -83,14 +84,14 @@ export const list = query({
   },
 });
 
-export const search = query({
+export const search = orgQuery({
   args: {
     prefix: v.optional(v.string()),
     limit: v.optional(v.number()),
   },
   returns: v.array(bairroOptionValidator),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const { user: actor, organizationId } = ctx;
     requireAnyPermission(actor, [
       "people.read",
       "people.create",
@@ -98,7 +99,6 @@ export const search = query({
       "bairros.manage",
     ]);
 
-    const organizationId = requireOrganizationId(actor);
     const prefix = args.prefix?.trim() ?? "";
     const limit = Math.min(Math.max(args.limit ?? 20, 1), 50);
     const bairros = await listBairros(ctx, organizationId);
@@ -139,13 +139,13 @@ export const listPublicOptions = query({
   },
 });
 
-export const create = mutation({
+export const create = orgMutation({
   args: {
     nome: v.string(),
   },
   returns: v.id("bairros"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "bairros.manage");
 
     const nome = normalizeNome(args.nome);
@@ -153,7 +153,6 @@ export const create = mutation({
       throw validationError("Nome do bairro obrigatório.");
     }
 
-    const organizationId = requireOrganizationId(actor);
     const existing = await ctx.db
       .query("bairros")
       .withIndex("by_organization_and_nome", (q) =>
@@ -185,15 +184,14 @@ export const create = mutation({
   },
 });
 
-export const setActive = mutation({
+export const setActive = orgMutation({
   args: {
     bairroId: v.id("bairros"),
     ativo: v.boolean(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "bairros.manage");
 
     const bairro = await ctx.db.get("bairros", args.bairroId);

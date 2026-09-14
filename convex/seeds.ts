@@ -2,8 +2,9 @@ import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
-import { internalMutation, mutation, query } from "./_generated/server";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { internalMutation } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import { requirePermission } from "./lib/auth";
 import {
   moduleMapToPermissions,
   modulePermissionMapValidator,
@@ -278,7 +279,7 @@ export const syncBairros = internalMutation({
   },
 });
 
-export const seedAll = mutation({
+export const seedAll = orgMutation({
   args: {},
   returns: v.object({
     occurrenceTypes: v.number(),
@@ -286,8 +287,7 @@ export const seedAll = mutation({
     permissionTemplates: v.number(),
   }),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "templates.manage");
 
     const occurrenceTypes = await seedOccurrenceTypes(ctx, organizationId);
@@ -298,7 +298,7 @@ export const seedAll = mutation({
   },
 });
 
-export const getSeedSummary = query({
+export const getSeedSummary = orgQuery({
   args: {},
   returns: v.object({
     occurrenceTypeCount: v.number(),
@@ -308,7 +308,7 @@ export const getSeedSummary = query({
     uiModuleCount: v.number(),
   }),
   handler: async (ctx) => {
-    const organizationId = requireOrganizationId(await getCurrentUser(ctx));
+    const organizationId = ctx.organizationId;
     const occurrenceTypes = await ctx.db
       .query("occurrence_types")
       .withIndex("by_organization_and_nome", (q) =>
@@ -336,7 +336,7 @@ export const getSeedSummary = query({
   },
 });
 
-export const getPermissionTemplateMaps = query({
+export const getPermissionTemplateMaps = orgQuery({
   args: {},
   returns: v.array(
     v.object({
@@ -345,7 +345,7 @@ export const getPermissionTemplateMaps = query({
     }),
   ),
   handler: async (ctx) => {
-    const organizationId = requireOrganizationId(await getCurrentUser(ctx));
+    const organizationId = ctx.organizationId;
     const templates = await ctx.db
       .query("permission_templates")
       .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))

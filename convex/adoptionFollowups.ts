@@ -6,7 +6,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { fanOutNotification } from "./lib/notifications";
 import { createAdoptionFollowupVisit } from "./lib/adoptions";
 import { addCalendarMonths } from "./lib/adoptionFollowups";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { requirePermission } from "./lib/auth";
 import { listOrganizationUsers } from "./lib/memberships";
 import { recordAudit } from "./audit";
 import {
@@ -15,7 +15,8 @@ import {
 } from "./domainValidators";
 import { notFound, validationError } from "./errors";
 import { hasPermission } from "./permissions";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 const ESCALATION_AFTER_DAYS = 7;
@@ -159,7 +160,7 @@ async function getAutomationActor(
   return colegas[0] ?? null;
 }
 
-export const list = query({
+export const list = orgQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     dogId: v.optional(v.id("dogs")),
@@ -168,10 +169,10 @@ export const list = query({
   },
   returns: listReturnValidator,
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
     requirePermission(actor, "adoptions.read");
 
-    const organizationId = requireOrganizationId(actor);
+    const organizationId = ctx.organizationId;
     const followups = ctx.db.query("adoption_followups");
     const baseQuery = args.dogId
       ? followups.withIndex("by_organization_and_dog_and_due", (q) =>
@@ -221,14 +222,14 @@ export const list = query({
   },
 });
 
-export const get = query({
+export const get = orgQuery({
   args: {
     followupId: v.id("adoption_followups"),
     agora: v.number(),
   },
   returns: v.union(followupItemValidator, v.null()),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
     requirePermission(actor, "adoptions.read");
 
     const followup = await ctx.db.get("adoption_followups", args.followupId);
@@ -250,7 +251,7 @@ export const get = query({
   },
 });
 
-export const registerContact = mutation({
+export const registerContact = orgMutation({
   args: {
     followupId: v.id("adoption_followups"),
     status: contactStatusValidator,
@@ -258,8 +259,7 @@ export const registerContact = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "adoptions.manage");
 
     const followup = await ctx.db.get("adoption_followups", args.followupId);

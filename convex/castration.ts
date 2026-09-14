@@ -9,10 +9,10 @@ import {
   castrationStatusValidator,
 } from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { requirePermission } from "./lib/auth";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { hasPermission } from "./permissions";
-import { mutation, query } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const castrationSummaryValidator = v.object({
   _id: v.id("castration_requests"),
@@ -50,7 +50,7 @@ async function enrichCastration(
   };
 }
 
-export const create = mutation({
+export const create = orgMutation({
   args: {
     pessoa_id: v.id("people"),
     animal_descricao: castrationAnimalDescricaoValidator,
@@ -59,8 +59,7 @@ export const create = mutation({
   },
   returns: v.id("castration_requests"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "castration.create");
 
     const pessoa = await ctx.db.get("people", args.pessoa_id);
@@ -107,15 +106,14 @@ export const create = mutation({
   },
 });
 
-export const updateDataSolicitacao = mutation({
+export const updateDataSolicitacao = orgMutation({
   args: {
     castrationId: v.id("castration_requests"),
     data_solicitacao: v.number(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "castration.manage");
 
     const request = await ctx.db.get("castration_requests", args.castrationId);
@@ -142,7 +140,7 @@ export const updateDataSolicitacao = mutation({
   },
 });
 
-export const updateStatus = mutation({
+export const updateStatus = orgMutation({
   args: {
     castrationId: v.id("castration_requests"),
     status: castrationStatusValidator,
@@ -150,8 +148,7 @@ export const updateStatus = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "castration.manage");
 
     if (args.status === "realizada") {
@@ -189,15 +186,14 @@ export const updateStatus = mutation({
   },
 });
 
-export const markRealizada = mutation({
+export const markRealizada = orgMutation({
   args: {
     castrationId: v.id("castration_requests"),
     dogId: v.optional(v.id("dogs")),
   },
   returns: v.id("dogs"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "castration.manage");
 
     const request = await ctx.db.get("castration_requests", args.castrationId);
@@ -265,7 +261,7 @@ export const markRealizada = mutation({
   },
 });
 
-export const list = query({
+export const list = orgQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     status: v.optional(castrationStatusValidator),
@@ -276,8 +272,7 @@ export const list = query({
     continueCursor: v.string(),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "castration.read")) {
       throw forbidden();
     }
@@ -309,13 +304,13 @@ export const list = query({
   },
 });
 
-export const get = query({
+export const get = orgQuery({
   args: {
     castrationId: v.id("castration_requests"),
   },
   returns: v.union(castrationSummaryValidator, v.null()),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
     if (!hasPermission(actor.permissions, "castration.read")) {
       throw forbidden();
     }

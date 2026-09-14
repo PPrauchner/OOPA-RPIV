@@ -9,14 +9,15 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import {
-  action,
-  internalMutation,
-  internalQuery,
-  mutation,
-  query,
-  type QueryCtx,
-} from "./_generated/server";
+// Autenticação (ADR 0001): `me` não pode lançar quando a conta não tem
+// vínculo ainda (é usada como "estou logado?"), e `getInvitePreview`,
+// `requestPasswordReset`, `getResetPreview` resolvem por token, antes de
+// qualquer vínculo existir. Ficam de fora de `orgQuery`/`orgMutation` de
+// propósito (ver o cabeçalho de convex/lib/orgFunctions.ts para as outras
+// exceções declaradas).
+// eslint-disable-next-line no-restricted-imports -- ver comentário acima
+import { action, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { recordAudit } from "./audit";
 import { isValidEmail } from "./domainValidators";
 import {
@@ -33,7 +34,6 @@ import {
   hasTeamAccess,
   requireAnyPermission,
   requireMembership,
-  requireOrganizationId,
   requirePermission,
 } from "./lib/auth";
 import {
@@ -146,7 +146,7 @@ export const me = query({
   },
 });
 
-export const list = query({
+export const list = orgQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     search: v.optional(v.string()),
@@ -159,9 +159,8 @@ export const list = query({
     continueCursor: v.string(),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const { user: actor, membership } = ctx;
     requireAnyPermission(actor, ["users.invite", "users.manage_permissions"]);
-    const membership = requireMembership(actor);
 
     const search = args.search?.trim().toLowerCase();
 
@@ -216,13 +215,12 @@ export const list = query({
   },
 });
 
-export const listOrganizations = query({
+export const listOrganizations = orgQuery({
   args: {},
   returns: v.array(v.string()),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
+    const { user: actor, membership } = ctx;
     requireAnyPermission(actor, ["users.invite", "users.manage_permissions"]);
-    const membership = requireMembership(actor);
 
     // O filtro da lista de equipe: as afiliacoes que aparecem nela, e so as
     // dela. Varrer `users` devolveria o texto livre de todas as ONGs da base.
@@ -233,13 +231,12 @@ export const listOrganizations = query({
   },
 });
 
-export const get = query({
+export const get = orgQuery({
   args: { userId: v.id("users") },
   returns: userSummaryValidator,
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const { user: actor, membership } = ctx;
     requireAnyPermission(actor, ["users.invite", "users.manage_permissions"]);
-    const membership = requireMembership(actor);
 
     const user = await ctx.db.get("users", args.userId);
     if (!user) {
@@ -438,17 +435,15 @@ export const invite = action({
   },
 });
 
-export const updatePermissions = mutation({
+export const updatePermissions = orgMutation({
   args: {
     userId: v.id("users"),
     permissions: v.array(permissionValidator),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId, membership: actorMembership } = ctx;
     requirePermission(actor, "users.manage_permissions");
-    const actorMembership = requireMembership(actor);
 
     const user = await ctx.db.get("users", args.userId);
     if (!user) {
@@ -499,15 +494,14 @@ export const updatePermissions = mutation({
   },
 });
 
-export const setVeterinario = mutation({
+export const setVeterinario = orgMutation({
   args: {
     userId: v.id("users"),
     veterinario: v.boolean(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "users.manage_permissions");
 
     const user = await ctx.db.get("users", args.userId);
@@ -540,13 +534,13 @@ export const setVeterinario = mutation({
   },
 });
 
-export const updateMyPreferences = mutation({
+export const updateMyPreferences = orgMutation({
   args: {
     receber_alertas_resgate: v.boolean(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
 
     await ctx.db.patch(actor._id, {
       receber_alertas_resgate: args.receber_alertas_resgate,
@@ -558,14 +552,12 @@ export const updateMyPreferences = mutation({
   },
 });
 
-export const deactivate = mutation({
+export const deactivate = orgMutation({
   args: { userId: v.id("users") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId, membership: actorMembership } = ctx;
     requirePermission(actor, "users.deactivate");
-    const actorMembership = requireMembership(actor);
 
     if (args.userId === actor._id) {
       throw forbidden("Você não pode desativar a propria conta.");

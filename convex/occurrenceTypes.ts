@@ -3,13 +3,13 @@ import { v } from "convex/values";
 import { recordAudit } from "./audit";
 import { occurrenceCategoryValidator, severityValidator } from "./domainValidators";
 import { conflict, forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { requirePermission } from "./lib/auth";
 import {
   canCreateOccurrenceCategory,
   categoryPermissionLabel,
 } from "./lib/occurrences";
 import { hasPermission } from "./permissions";
-import { mutation, query } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const occurrenceTypeSummaryValidator = v.object({
   _id: v.id("occurrence_types"),
@@ -35,15 +35,14 @@ function normalizeNome(nome: string): string {
   return nome.trim().replace(/\s+/g, " ");
 }
 
-export const list = query({
+export const list = orgQuery({
   args: {
     search: v.optional(v.string()),
     ativo: v.optional(v.boolean()),
   },
   returns: v.array(occurrenceTypeSummaryValidator),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "occurrence_types.manage")) {
       throw forbidden();
     }
@@ -81,12 +80,11 @@ export const list = query({
   },
 });
 
-export const availableForCreate = query({
+export const availableForCreate = orgQuery({
   args: {},
   returns: v.array(occurrenceTypeOptionValidator),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     const types = await ctx.db
       .query("occurrence_types")
       .withIndex("by_organization_and_nome", (q) =>
@@ -112,7 +110,7 @@ export const availableForCreate = query({
   },
 });
 
-export const create = mutation({
+export const create = orgMutation({
   args: {
     nome: v.string(),
     categoria: occurrenceCategoryValidator,
@@ -121,8 +119,7 @@ export const create = mutation({
   },
   returns: v.id("occurrence_types"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "occurrence_types.manage");
 
     const nome = normalizeNome(args.nome);
@@ -167,7 +164,7 @@ export const create = mutation({
   },
 });
 
-export const update = mutation({
+export const update = orgMutation({
   args: {
     occurrenceTypeId: v.id("occurrence_types"),
     nome: v.string(),
@@ -177,8 +174,7 @@ export const update = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "occurrence_types.manage");
 
     const type = await ctx.db.get("occurrence_types", args.occurrenceTypeId);
@@ -230,15 +226,14 @@ export const update = mutation({
   },
 });
 
-export const setActive = mutation({
+export const setActive = orgMutation({
   args: {
     occurrenceTypeId: v.id("occurrence_types"),
     ativo: v.boolean(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "occurrence_types.manage");
 
     const type = await ctx.db.get("occurrence_types", args.occurrenceTypeId);
