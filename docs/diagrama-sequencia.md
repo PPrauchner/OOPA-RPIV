@@ -6,7 +6,7 @@ Registro de uma ocorrência (categoria, gravidade, descrição, fotos) associada
 
 **Ator Principal** Voluntário de Campo, Veterinário ou Coordenador da ONG — qualquer um pode executar
 
-<img width="1967" height="1328" alt="UC01 (3)" src="https://github.com/user-attachments/assets/ad83378c-54e0-4331-a1f4-6642d509b5e8" />
+<img width="1978" height="1327" alt="UC01 (4)" src="https://github.com/user-attachments/assets/d8a8c414-0c61-4040-be39-e628014fccb7" />
 
 ------------------------------------------------------
 #### UC02 — Gerenciar denúncia pública
