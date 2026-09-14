@@ -1,10 +1,10 @@
 import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { recordAudit } from "./audit";
 import { conflict, notFound, validationError } from "./errors";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { requirePermission } from "./lib/auth";
 import {
   modulePermissionMapValidator,
   permissionValidator,
@@ -52,7 +52,7 @@ function toTemplate(template: {
   };
 }
 
-export const listForInvite = query({
+export const listForInvite = orgQuery({
   args: {},
   returns: v.array(
     v.object({
@@ -63,8 +63,7 @@ export const listForInvite = query({
     }),
   ),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "users.invite");
 
     const templates = await ctx.db
@@ -83,15 +82,14 @@ export const listForInvite = query({
   },
 });
 
-export const list = query({
+export const list = orgQuery({
   args: {
     search: v.optional(v.string()),
     ativo: v.optional(v.boolean()),
   },
   returns: v.array(templateValidator),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "templates.manage");
 
     const search = args.search?.trim().toLowerCase();
@@ -118,11 +116,11 @@ export const list = query({
   },
 });
 
-export const get = query({
+export const get = orgQuery({
   args: { templateId: v.id("permission_templates") },
   returns: templateValidator,
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
     requirePermission(actor, "templates.manage");
 
     const template = await ctx.db.get("permission_templates", args.templateId);
@@ -134,7 +132,7 @@ export const get = query({
   },
 });
 
-export const create = mutation({
+export const create = orgMutation({
   args: {
     nome: v.string(),
     descricao: v.string(),
@@ -142,8 +140,7 @@ export const create = mutation({
   },
   returns: v.id("permission_templates"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "templates.manage");
 
     const nome = args.nome.trim();
@@ -186,7 +183,7 @@ export const create = mutation({
   },
 });
 
-export const update = mutation({
+export const update = orgMutation({
   args: {
     templateId: v.id("permission_templates"),
     nome: v.string(),
@@ -195,8 +192,7 @@ export const update = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "templates.manage");
 
     const template = await ctx.db.get("permission_templates", args.templateId);
@@ -228,12 +224,11 @@ export const update = mutation({
   },
 });
 
-export const duplicate = mutation({
+export const duplicate = orgMutation({
   args: { templateId: v.id("permission_templates") },
   returns: v.id("permission_templates"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "templates.manage");
 
     const template = await ctx.db.get("permission_templates", args.templateId);
@@ -266,15 +261,14 @@ export const duplicate = mutation({
   },
 });
 
-export const setActive = mutation({
+export const setActive = orgMutation({
   args: {
     templateId: v.id("permission_templates"),
     ativo: v.boolean(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "templates.manage");
 
     const template = await ctx.db.get("permission_templates", args.templateId);

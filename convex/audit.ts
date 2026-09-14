@@ -3,9 +3,10 @@ import { v, type Infer } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { internalMutation, query } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
+import { orgQuery } from "./lib/orgFunctions";
 import { entityTypeValidator } from "./domainValidators";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { requirePermission } from "./lib/auth";
 import { normalizePaginationOpts } from "./lib/pagination";
 
 type AuditEntityType = Infer<typeof entityTypeValidator>;
@@ -138,7 +139,7 @@ async function filterAuditPage(
   );
 }
 
-export const list = query({
+export const list = orgQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     actorUserId: v.optional(v.id("users")),
@@ -153,13 +154,13 @@ export const list = query({
     continueCursor: v.string(),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
     requirePermission(actor, "system.audit_log");
 
     const result = await ctx.db
       .query("audit_logs")
       .withIndex("by_organization_and_created_at", (q) =>
-        q.eq("organization_id", requireOrganizationId(actor)),
+        q.eq("organization_id", ctx.organizationId),
       )
       .order("desc")
       .paginate(normalizePaginationOpts(args.paginationOpts));
@@ -174,17 +175,17 @@ export const list = query({
   },
 });
 
-export const listActors = query({
+export const listActors = orgQuery({
   args: {},
   returns: v.array(auditActorValidator),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
     requirePermission(actor, "system.audit_log");
 
     const entries = await ctx.db
       .query("audit_logs")
       .withIndex("by_organization_and_created_at", (q) =>
-        q.eq("organization_id", requireOrganizationId(actor)),
+        q.eq("organization_id", ctx.organizationId),
       )
       .order("desc")
       .take(300);
@@ -237,7 +238,7 @@ function buildAuditCsv(
   ].join("\n");
 }
 
-export const exportCsv = query({
+export const exportCsv = orgQuery({
   args: {
     actorUserId: v.optional(v.id("users")),
     entityType: v.optional(entityTypeValidator),
@@ -248,14 +249,14 @@ export const exportCsv = query({
   },
   returns: v.string(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
     requirePermission(actor, "system.audit_log");
 
     const maxRows = Math.min(args.limit ?? 1000, 5000);
     const entries = await ctx.db
       .query("audit_logs")
       .withIndex("by_organization_and_created_at", (q) =>
-        q.eq("organization_id", requireOrganizationId(actor)),
+        q.eq("organization_id", ctx.organizationId),
       )
       .order("desc")
       .take(maxRows);

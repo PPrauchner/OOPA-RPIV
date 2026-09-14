@@ -73,4 +73,31 @@ export default defineConfig([
       },
     },
   },
+  {
+    // Isolamento entre ONGs (ADR 0001): arquivos de dominio em convex/ nao
+    // importam query/mutation puros do Convex -- usam orgQuery/orgMutation
+    // (convex/lib/orgFunctions.ts), que resolvem a organizacao do vinculo e
+    // aplicam o isolamento em toda leitura/escrita. `convex/lib/orgFunctions.ts`
+    // e a unica excecao de configuracao: e onde query/mutation sao
+    // legitimamente embrulhados. Toda outra excecao (autenticacao, portal
+    // publico) e um eslint-disable-next-line visivel no proprio arquivo, nao
+    // uma entrada aqui.
+    files: ["convex/**/*.ts"],
+    ignores: ["convex/lib/orgFunctions.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["./_generated/server", "../_generated/server", "**/_generated/server"],
+              importNames: ["query", "mutation"],
+              message:
+                "Arquivos de dominio nao importam query/mutation puros -- use orgQuery/orgMutation de convex/lib/orgFunctions.ts, que resolvem a ONG ativa e aplicam o isolamento. Excecao real (autenticacao, portal publico, console da plataforma)? declare com eslint-disable-next-line nesta linha, explicando o motivo -- ver o cabecalho de convex/lib/orgFunctions.ts.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);

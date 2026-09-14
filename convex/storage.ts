@@ -1,16 +1,16 @@
 import { v } from "convex/values";
 
-import { mutation } from "./_generated/server";
-import { getCurrentUser, requireAnyPermission } from "./lib/auth";
+import { orgMutation } from "./lib/orgFunctions";
+import { requireAnyPermission } from "./lib/auth";
 
 /**
  * URL assinada para upload de fotos via Convex File Storage.
  */
-export const createSignedUploadUrl = mutation({
+export const createSignedUploadUrl = orgMutation({
   args: {},
   returns: v.string(),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
     requireAnyPermission(actor, [
       "dogs.create",
       "dogs.edit",

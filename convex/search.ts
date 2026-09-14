@@ -2,9 +2,8 @@ import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { query } from "./_generated/server";
+import { orgQuery } from "./lib/orgFunctions";
 import { canReadOccurrenceCategory } from "./lib/occurrences";
-import { getCurrentUser, requireOrganizationId } from "./lib/auth";
 import { hasPermission } from "./permissions";
 
 /** Termo mínimo para disparar a busca; abaixo disso o resultado é vazio. */
@@ -250,15 +249,14 @@ async function searchCastrations(
  * usuário tem a permissão de leitura correspondente, e apenas grupos com
  * resultado são devolvidos.
  */
-export const global = query({
+export const global = orgQuery({
   args: {
     termo: v.string(),
     limitePorTipo: v.optional(v.number()),
   },
   returns: v.array(searchGroupValidator),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
 
     const term = args.termo.trim().toLowerCase();
     if (term.length < MIN_TERM_LENGTH) {

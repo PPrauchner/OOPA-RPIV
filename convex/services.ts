@@ -3,9 +3,9 @@ import { v } from "convex/values";
 import { recordAudit } from "./audit";
 import { serviceCategoryValidator } from "./domainValidators";
 import { conflict, forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { requirePermission } from "./lib/auth";
 import { hasPermission } from "./permissions";
-import { mutation, query } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const serviceValidator = v.object({
   _id: v.id("services"),
@@ -28,15 +28,14 @@ function assertValidValor(valor: number): void {
   }
 }
 
-export const list = query({
+export const list = orgQuery({
   args: {
     search: v.optional(v.string()),
     ativo: v.optional(v.boolean()),
   },
   returns: v.array(serviceValidator),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "services.manage")) {
       throw forbidden();
     }
@@ -72,12 +71,11 @@ export const list = query({
 });
 
 /** Catálogo ativo consumido pelo lançamento de atendimentos. */
-export const listActiveForAppointments = query({
+export const listActiveForAppointments = orgQuery({
   args: {},
   returns: v.array(serviceValidator),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.create");
 
     const services = await ctx.db
@@ -100,7 +98,7 @@ export const listActiveForAppointments = query({
   },
 });
 
-export const create = mutation({
+export const create = orgMutation({
   args: {
     nome: v.string(),
     descricao: v.optional(v.string()),
@@ -109,8 +107,7 @@ export const create = mutation({
   },
   returns: v.id("services"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "services.manage");
 
     const nome = normalizeNome(args.nome);
@@ -154,7 +151,7 @@ export const create = mutation({
   },
 });
 
-export const update = mutation({
+export const update = orgMutation({
   args: {
     serviceId: v.id("services"),
     nome: v.string(),
@@ -164,8 +161,7 @@ export const update = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "services.manage");
 
     const service = await ctx.db.get("services", args.serviceId);
@@ -214,15 +210,14 @@ export const update = mutation({
   },
 });
 
-export const setActive = mutation({
+export const setActive = orgMutation({
   args: {
     serviceId: v.id("services"),
     ativo: v.boolean(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "services.manage");
 
     const service = await ctx.db.get("services", args.serviceId);

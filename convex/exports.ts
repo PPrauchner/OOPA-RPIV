@@ -1,19 +1,18 @@
 import { v } from "convex/values";
 
-import { query } from "./_generated/server";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { orgQuery } from "./lib/orgFunctions";
+import { requirePermission } from "./lib/auth";
 import { buildCsv } from "./lib/csv";
 
 const MAX_EXPORT_ROWS = 5000;
 
-export const exportDogsCsv = query({
+export const exportDogsCsv = orgQuery({
   args: {
     limit: v.optional(v.number()),
   },
   returns: v.string(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "system.audit_log");
 
     const maxRows = Math.min(args.limit ?? 2000, MAX_EXPORT_ROWS);
@@ -59,14 +58,13 @@ export const exportDogsCsv = query({
   },
 });
 
-export const exportPeopleCsv = query({
+export const exportPeopleCsv = orgQuery({
   args: {
     limit: v.optional(v.number()),
   },
   returns: v.string(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "system.audit_log");
 
     const maxRows = Math.min(args.limit ?? 2000, MAX_EXPORT_ROWS);
@@ -106,14 +104,13 @@ export const exportPeopleCsv = query({
   },
 });
 
-export const exportOccurrencesCsv = query({
+export const exportOccurrencesCsv = orgQuery({
   args: {
     limit: v.optional(v.number()),
   },
   returns: v.string(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "system.audit_log");
 
     const maxRows = Math.min(args.limit ?? 2000, MAX_EXPORT_ROWS);
@@ -157,13 +154,13 @@ export const exportOccurrencesCsv = query({
   },
 });
 
-export const exportPersonDogHistoryCsv = query({
+export const exportPersonDogHistoryCsv = orgQuery({
   args: {
     limit: v.optional(v.number()),
   },
   returns: v.string(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
     requirePermission(actor, "system.audit_log");
 
     const maxRows = Math.min(args.limit ?? 2000, MAX_EXPORT_ROWS);

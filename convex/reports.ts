@@ -2,9 +2,9 @@ import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { query } from "./_generated/server";
+import { orgQuery, type OrgQueryCtx } from "./lib/orgFunctions";
 import { buildCsv } from "./lib/csv";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { requirePermission } from "./lib/auth";
 import {
   APPOINTMENT_TYPE_LABELS,
   CASTRATION_STATUS_LABELS,
@@ -749,7 +749,7 @@ const filterArgs = {
 };
 
 async function runReport(
-  ctx: QueryCtx,
+  ctx: OrgQueryCtx,
   args: {
     relatorio: ReportId;
     inicio?: number;
@@ -759,7 +759,7 @@ async function runReport(
     bairroId?: Id<"bairros">;
   },
 ): Promise<ReportResult> {
-  const actor = await getCurrentUser(ctx);
+  const actor = ctx.user;
   requirePermission(actor, "reports.read");
 
   if (args.inicio !== undefined && args.fim !== undefined && args.inicio > args.fim) {
@@ -767,7 +767,7 @@ async function runReport(
   }
 
   const filters: ReportFilters = {
-    organizationId: requireOrganizationId(actor),
+    organizationId: ctx.organizationId,
     inicio: args.inicio,
     fim: args.fim,
     dogId: args.dogId,
@@ -778,13 +778,13 @@ async function runReport(
   return await REPORT_BUILDERS[args.relatorio](ctx, filters);
 }
 
-export const run = query({
+export const run = orgQuery({
   args: filterArgs,
   returns: reportResultValidator,
   handler: async (ctx, args) => await runReport(ctx, args),
 });
 
-export const exportCsv = query({
+export const exportCsv = orgQuery({
   args: filterArgs,
   returns: v.string(),
   handler: async (ctx, args) => {
@@ -802,7 +802,7 @@ export const exportCsv = query({
  * Vive aqui (e não em `dogs`/`people`) para que `reports.read` baste — quem só
  * lê relatórios não precisa de `dogs.read`/`people.read` para filtrar.
  */
-export const searchEntities = query({
+export const searchEntities = orgQuery({
   args: {
     tipo: v.union(v.literal("dogs"), v.literal("people")),
     termo: v.optional(v.string()),
@@ -810,8 +810,7 @@ export const searchEntities = query({
   },
   returns: v.array(v.object({ id: v.string(), label: v.string() })),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "reports.read");
 
     const termo = args.termo?.trim().toLowerCase() ?? "";

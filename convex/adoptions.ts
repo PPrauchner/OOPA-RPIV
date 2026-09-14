@@ -11,15 +11,10 @@ import {
   type AdoptionPayloadInput,
 } from "./lib/adoptions";
 import { createInitialAdoptionFollowup } from "./lib/adoptionFollowups";
-import {
-  getCurrentUser,
-  requireAnyPermission,
-  requireOrganizationId,
-  requirePermission,
-} from "./lib/auth";
+import { requireAnyPermission, requirePermission } from "./lib/auth";
 import { validatePdfStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
-import { mutation, query } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const personAlertOccurrenceValidator = v.object({
   _id: v.id("occurrences"),
@@ -57,11 +52,11 @@ const ongStaffValidator = v.object({
   email: v.union(v.string(), v.null()),
 });
 
-export const listOngStaff = query({
+export const listOngStaff = orgQuery({
   args: {},
   returns: v.array(ongStaffValidator),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
     requireAnyPermission(actor, ["occurrences.create_adocao", "adoptions.create"]);
 
     const users = await ctx.db
@@ -79,15 +74,14 @@ export const listOngStaff = query({
   },
 });
 
-export const evaluatePerson = query({
+export const evaluatePerson = orgQuery({
   args: {
     dogId: v.id("dogs"),
     personId: v.id("people"),
   },
   returns: evaluatePersonValidator,
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
     }
@@ -125,7 +119,7 @@ export const evaluatePerson = query({
   },
 });
 
-export const create = mutation({
+export const create = orgMutation({
   args: {
     dogId: v.id("dogs"),
     personId: v.id("people"),
@@ -142,8 +136,7 @@ export const create = mutation({
   },
   returns: v.id("occurrences"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requireAnyPermission(actor, ["occurrences.create_adocao", "adoptions.create"]);
 
     const dog = await ctx.db.get("dogs", args.dogId);
@@ -239,7 +232,7 @@ export const create = mutation({
   },
 });
 
-export const returnToOng = mutation({
+export const returnToOng = orgMutation({
   args: {
     dogId: v.id("dogs"),
     descricao: v.string(),
@@ -248,8 +241,7 @@ export const returnToOng = mutation({
   },
   returns: v.id("occurrences"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "occurrences.create_adocao");
 
     const dog = await ctx.db.get("dogs", args.dogId);
@@ -289,7 +281,7 @@ export const returnToOng = mutation({
   },
 });
 
-export const transferTutor = mutation({
+export const transferTutor = orgMutation({
   args: {
     dogId: v.id("dogs"),
     newPersonId: v.id("people"),
@@ -299,8 +291,7 @@ export const transferTutor = mutation({
   },
   returns: v.id("occurrences"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "occurrences.create_adocao");
 
     const dog = await ctx.db.get("dogs", args.dogId);

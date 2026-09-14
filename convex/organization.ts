@@ -3,9 +3,9 @@ import { v } from "convex/values";
 import { recordAudit } from "./audit";
 import { isValidCnpj, normalizeCnpj } from "./domainValidators";
 import { validationError } from "./errors";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { requirePermission } from "./lib/auth";
 import { validateImageStorage } from "./lib/storage";
-import { mutation, query } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const organizationValidator = v.object({
   _id: v.id("organization_settings"),
@@ -31,12 +31,11 @@ const organizationValidator = v.object({
  * serão consumidos por outras telas no futuro (ex.: comprovante de venda,
  * Fase 21) sem exigir `organization.manage`.
  */
-export const get = query({
+export const get = orgQuery({
   args: {},
   returns: v.union(organizationValidator, v.null()),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { organizationId } = ctx;
 
     const settings = await ctx.db
       .query("organization_settings")
@@ -72,7 +71,7 @@ export const get = query({
   },
 });
 
-export const update = mutation({
+export const update = orgMutation({
   args: {
     razao_social: v.string(),
     nome_fantasia: v.optional(v.string()),
@@ -89,8 +88,7 @@ export const update = mutation({
   },
   returns: v.id("organization_settings"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "organization.manage");
 
     const razaoSocial = args.razao_social.trim();

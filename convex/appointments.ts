@@ -3,7 +3,8 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { action, internalQuery, mutation, query } from "./_generated/server";
+import { action, internalQuery } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { recordAudit } from "./audit";
 import {
   appointmentStatusValidator,
@@ -13,12 +14,7 @@ import {
   supplyCategoryValidator,
 } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
-import {
-  getCurrentUser,
-  requireAnyPermission,
-  requireOrganizationId,
-  requirePermission,
-} from "./lib/auth";
+import { getCurrentUser, requireAnyPermission, requirePermission } from "./lib/auth";
 import { listOrganizationUsers } from "./lib/memberships";
 import { validateNotaFiscalStorage } from "./lib/storage";
 import { fanOutNotification } from "./lib/notifications";
@@ -336,7 +332,7 @@ async function buildMedicalRecord(
   };
 }
 
-export const list = query({
+export const list = orgQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     status: v.optional(appointmentStatusValidator),
@@ -351,8 +347,7 @@ export const list = query({
     continueCursor: v.string(),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.read");
 
     if (args.inicio !== undefined && args.fim !== undefined && args.inicio > args.fim) {
@@ -436,12 +431,11 @@ export const list = query({
   },
 });
 
-export const get = query({
+export const get = orgQuery({
   args: { appointmentId: v.id("service_appointments") },
   returns: appointmentDetailValidator,
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.read");
     const appointment = await getAppointmentOrThrow(ctx, args.appointmentId);
     const summary = await buildAppointmentListItem(ctx, appointment);
@@ -492,12 +486,11 @@ export const get = query({
   },
 });
 
-export const listVeterinarians = query({
+export const listVeterinarians = orgQuery({
   args: {},
   returns: v.array(veterinarianSummaryValidator),
   handler: async (ctx) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requireAnyPermission(actor, ["appointments.read", "appointments.create"]);
 
     const users = await listOrganizationUsers(ctx, organizationId);
@@ -509,7 +502,7 @@ export const listVeterinarians = query({
   },
 });
 
-export const listMedicalRecordsByDog = query({
+export const listMedicalRecordsByDog = orgQuery({
   args: {
     dogId: v.id("dogs"),
     paginationOpts: paginationOptsValidator,
@@ -520,8 +513,7 @@ export const listMedicalRecordsByDog = query({
     continueCursor: v.string(),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.read");
     const result = await ctx.db
       .query("medical_records")
@@ -542,7 +534,7 @@ export const listMedicalRecordsByDog = query({
   },
 });
 
-export const create = mutation({
+export const create = orgMutation({
   args: {
     dogId: v.id("dogs"),
     solicitanteId: v.optional(v.id("people")),
@@ -560,8 +552,7 @@ export const create = mutation({
   },
   returns: v.id("service_appointments"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.create");
 
     const dog = await ctx.db.get("dogs", args.dogId);
@@ -679,15 +670,14 @@ export const create = mutation({
   },
 });
 
-export const complete = mutation({
+export const complete = orgMutation({
   args: {
     appointmentId: v.id("service_appointments"),
     medicalRecord: v.optional(medicalRecordInputValidator),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.manage");
     const appointment = await getAppointmentOrThrow(ctx, args.appointmentId);
     if (appointment.status === "cancelado") {
@@ -788,12 +778,11 @@ export const complete = mutation({
   },
 });
 
-export const cancel = mutation({
+export const cancel = orgMutation({
   args: { appointmentId: v.id("service_appointments") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.manage");
     const appointment = await getAppointmentOrThrow(ctx, args.appointmentId);
     if (appointment.status === "realizado") {

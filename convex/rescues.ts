@@ -5,11 +5,11 @@ import type { QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
 import { rescueStatusValidator, severityValidator } from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { requirePermission } from "./lib/auth";
 import { fanOutNotification } from "./lib/notifications";
 import { validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
-import { mutation, query } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const SEVERITY_RANK: Record<string, number> = {
   alta: 3,
@@ -64,7 +64,7 @@ async function enrichRescue(ctx: Pick<QueryCtx, "db">, rescue: Doc<"rescue_reque
   };
 }
 
-export const create = mutation({
+export const create = orgMutation({
   args: {
     solicitante_id: v.optional(v.id("people")),
     tipo: v.string(),
@@ -77,8 +77,7 @@ export const create = mutation({
   },
   returns: v.id("rescue_requests"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "rescues.create");
 
     const tipo = args.tipo.trim();
@@ -160,15 +159,14 @@ export const create = mutation({
   },
 });
 
-export const updateStatus = mutation({
+export const updateStatus = orgMutation({
   args: {
     rescueId: v.id("rescue_requests"),
     status: rescueStatusValidator,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "rescues.manage");
 
     const rescue = await ctx.db.get("rescue_requests", args.rescueId);
@@ -199,15 +197,14 @@ export const updateStatus = mutation({
   },
 });
 
-export const setOngDescription = mutation({
+export const setOngDescription = orgMutation({
   args: {
     rescueId: v.id("rescue_requests"),
     descricao_ong: v.string(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "rescues.manage");
 
     const rescue = await ctx.db.get("rescue_requests", args.rescueId);
@@ -238,14 +235,13 @@ export const setOngDescription = mutation({
   },
 });
 
-export const list = query({
+export const list = orgQuery({
   args: {
     status: v.optional(rescueStatusValidator),
   },
   returns: v.array(rescueSummaryValidator),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "rescues.read")) {
       throw forbidden();
     }
@@ -284,13 +280,13 @@ export const list = query({
   },
 });
 
-export const get = query({
+export const get = orgQuery({
   args: {
     rescueId: v.id("rescue_requests"),
   },
   returns: v.union(rescueDetailValidator, v.null()),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
+    const actor = ctx.user;
     if (!hasPermission(actor.permissions, "rescues.read")) {
       throw forbidden();
     }

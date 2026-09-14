@@ -15,11 +15,11 @@ import {
   dogHasRecentGraveOccurrence,
   filterDogForViewer,
 } from "./lib/dogs";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { requirePermission } from "./lib/auth";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
-import { mutation, query } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const dogSummaryValidator = v.object({
   _id: v.id("dogs"),
@@ -77,12 +77,11 @@ const dogInputFields = {
   observacoes: v.optional(v.string()),
 };
 
-export const create = mutation({
+export const create = orgMutation({
   args: dogInputFields,
   returns: v.id("dogs"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "dogs.create");
 
     const microchip = args.microchip ? assertValidMicrochip(args.microchip) : undefined;
@@ -146,7 +145,7 @@ export const create = mutation({
   },
 });
 
-export const update = mutation({
+export const update = orgMutation({
   args: {
     dogId: v.id("dogs"),
     nome: v.string(),
@@ -166,8 +165,7 @@ export const update = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "dogs.edit");
 
     const dog = await ctx.db.get("dogs", args.dogId);
@@ -218,15 +216,14 @@ export const update = mutation({
   },
 });
 
-export const changeStatus = mutation({
+export const changeStatus = orgMutation({
   args: {
     dogId: v.id("dogs"),
     status: dogStatusValidator,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "dogs.change_status");
 
     const dog = await ctx.db.get("dogs", args.dogId);
@@ -259,15 +256,14 @@ export const changeStatus = mutation({
   },
 });
 
-export const get = query({
+export const get = orgQuery({
   args: {
     dogId: v.id("dogs"),
     now: v.number(),
   },
   returns: v.union(dogDetailValidator, v.null()),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
     }
@@ -295,7 +291,7 @@ export const get = query({
   },
 });
 
-export const list = query({
+export const list = orgQuery({
   args: {
     paginationOpts: paginationOptsValidator,
     status: v.optional(dogStatusValidator),
@@ -310,8 +306,7 @@ export const list = query({
     continueCursor: v.string(),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
     }
@@ -381,7 +376,7 @@ export const list = query({
   },
 });
 
-export const microchipExists = query({
+export const microchipExists = orgQuery({
   args: {
     microchip: v.string(),
   },
@@ -390,8 +385,7 @@ export const microchipExists = query({
     nome: v.union(v.string(), v.null()),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (
       !hasPermission(actor.permissions, "dogs.create") &&
       !hasPermission(actor.permissions, "dogs.read")
@@ -415,15 +409,14 @@ export const microchipExists = query({
   },
 });
 
-export const findByMicrochip = query({
+export const findByMicrochip = orgQuery({
   args: {
     microchip: v.string(),
     now: v.number(),
   },
   returns: v.union(dogDetailValidator, v.null()),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
     }

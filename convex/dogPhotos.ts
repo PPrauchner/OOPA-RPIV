@@ -2,10 +2,10 @@ import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
 import { forbidden, notFound } from "./errors";
-import { getCurrentUser, requireOrganizationId, requirePermission } from "./lib/auth";
+import { requirePermission } from "./lib/auth";
 import { MAX_GALLERY_PHOTOS, validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
-import { mutation, query } from "./_generated/server";
+import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const galleryPhotoValidator = v.object({
   _id: v.id("dog_photos"),
@@ -16,7 +16,7 @@ const galleryPhotoValidator = v.object({
   criado_em: v.number(),
 });
 
-export const listByDog = query({
+export const listByDog = orgQuery({
   args: { dogId: v.id("dogs") },
   returns: v.object({
     photos: v.array(galleryPhotoValidator),
@@ -24,8 +24,7 @@ export const listByDog = query({
     maxPhotos: v.number(),
   }),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "dogs.read")) {
       throw forbidden();
     }
@@ -62,7 +61,7 @@ export const listByDog = query({
   },
 });
 
-export const add = mutation({
+export const add = orgMutation({
   args: {
     dogId: v.id("dogs"),
     storageId: v.id("_storage"),
@@ -70,8 +69,7 @@ export const add = mutation({
   },
   returns: v.id("dog_photos"),
   handler: async (ctx, args) => {
-    const actor = await getCurrentUser(ctx);
-    const organizationId = requireOrganizationId(actor);
+    const { user: actor, organizationId } = ctx;
     requirePermission(actor, "dogs.edit");
 
     const dog = await ctx.db.get("dogs", args.dogId);
