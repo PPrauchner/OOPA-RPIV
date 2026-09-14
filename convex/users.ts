@@ -10,9 +10,11 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 // Autenticação (ADR 0001): `me` não pode lançar quando a conta não tem
-// vínculo ainda (é usada como "estou logado?"), e `getInvitePreview`,
+// vínculo ainda (é usada como "estou logado?"), `getInvitePreview`,
 // `requestPasswordReset`, `getResetPreview` resolvem por token, antes de
-// qualquer vínculo existir. Ficam de fora de `orgQuery`/`orgMutation` de
+// qualquer vínculo existir, e `activeOrganization`, `myOrganizations` e
+// `setActiveOrganization` respondem *qual* é a ONG — são anteriores a uma ONG
+// resolvida. Ficam de fora de `orgQuery`/`orgMutation` de
 // propósito (ver o cabeçalho de convex/lib/orgFunctions.ts para as outras
 // exceções declaradas).
 // eslint-disable-next-line no-restricted-imports -- ver comentário acima
@@ -41,6 +43,7 @@ import {
   insertMembership,
   isMembershipEffective,
   listActiveMemberships,
+  listEligibleMemberships,
   listOrganizationUsers,
   resolveDefaultMembership,
   resolveMembershipPermissions,
@@ -194,6 +197,80 @@ export const activeOrganization = query({
     } catch {
       return null;
     }
+  },
+});
+
+const membershipOrganizationValidator = v.object({
+  _id: v.id("organizations"),
+  nome: v.string(),
+  slug: v.string(),
+});
+
+/**
+ * As ONGs em que a conta pode operar — o que o seletor da #24 lista.
+ *
+ * O filtro e o mesmo da resolucao da ONG ativa (`listEligibleMemberships`, em
+ * `lib/memberships.ts`): vinculo efetivo e organizacao operante. Vinculo
+ * pendente, vinculo de onde a pessoa saiu e ONG suspensa nao aparecem — o
+ * seletor nao oferece porta em que a sessao nao entra.
+ *
+ * Devolve a lista inteira, inclusive quando ela tem um item so. Quem decide
+ * **nao mostrar seletor nenhum** para quem tem um vinculo unico e a interface:
+ * o backend responde o que e verdade, e esconder um conceito que nao diz
+ * respeito aquela pessoa e decisao de tela.
+ */
+export const myOrganizations = query({
+  args: {},
+  returns: v.array(membershipOrganizationValidator),
+  handler: async (ctx) => {
+    try {
+      const user = await getCurrentUser(ctx);
+      const candidatas = await listEligibleMemberships(ctx, user._id);
+
+      return candidatas
+        .map(({ organization }) => ({
+          _id: organization._id,
+          nome: organization.nome,
+          slug: organization.slug,
+        }))
+        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    } catch {
+      return [];
+    }
+  },
+});
+
+/**
+ * Troca a ONG ativa da sessao, sem novo login: atender duas organizacoes nao
+ * pode custar duas autenticacoes.
+ *
+ * A escolha e gravada em `users.active_organization_id`, e nao no cliente,
+ * porque todo o isolamento deriva do que o servidor resolve
+ * (`requireOrganizationId`). Uma preferencia guardada so no navegador nao
+ * mudaria contexto nenhum, e seria contornavel.
+ *
+ * O alvo precisa estar entre as candidatas — vinculo efetivo e ONG operante.
+ * Fora disso a recusa e sempre a mesma: ONG que existe e nao e minha responde
+ * igual a ONG que nao existe. Distinguir as duas entregaria a existencia de um
+ * tenant alheio, que e a forma "nao revela" do contrato de isolamento
+ * (ADR 0001).
+ */
+export const setActiveOrganization = mutation({
+  args: { organizationId: v.id("organizations") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await getCurrentUser(ctx);
+    const candidatas = await listEligibleMemberships(ctx, user._id);
+
+    const escolhida = candidatas.some(
+      ({ organization }) => organization._id === args.organizationId,
+    );
+    if (!escolhida) {
+      throw forbidden();
+    }
+
+    await ctx.db.patch(user._id, { active_organization_id: args.organizationId });
+    return null;
   },
 });
 
