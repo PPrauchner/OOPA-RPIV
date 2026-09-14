@@ -4,18 +4,23 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { forbidden, unauthenticated, userInactive } from "../errors";
 import { hasAnyPermission, hasPermission, type Permission } from "../permissions";
-import { isMembershipEffective, resolveDefaultMembership } from "./memberships";
+import { isMembershipEffective, resolveActiveMembership } from "./memberships";
 
 type AuthCtx = QueryCtx | MutationCtx;
 
 /**
- * A conta autenticada com o vinculo em que ela esta operando. Permissao e do
- * vinculo, nao da conta: sem vinculo efetivo a conta existe, entra, e nao pode
- * nada dentro de ONG nenhuma.
+ * A conta autenticada com a **ONG ativa** da sessao e o vinculo que a tornou
+ * ativa. Permissao e do vinculo, nao da conta: sem vinculo efetivo a conta
+ * existe, entra, e nao pode nada dentro de ONG nenhuma.
+ *
+ * `organization` e `membership` andam juntos — ou os dois existem, ou nenhum.
+ * Quem resolve os dois e `resolveActiveMembership`, que ja filtra vinculo
+ * pendente, vinculo desativado e ONG suspensa.
  */
 export type AuthenticatedUser = Doc<"users"> & {
   permissions: Permission[];
   membership: Doc<"memberships"> | null;
+  organization: Doc<"organizations"> | null;
 };
 
 export async function getCurrentUser(ctx: AuthCtx): Promise<AuthenticatedUser> {
@@ -33,12 +38,13 @@ export async function getCurrentUser(ctx: AuthCtx): Promise<AuthenticatedUser> {
     throw userInactive();
   }
 
-  const membership = await resolveDefaultMembership(ctx, user._id);
+  const ativa = await resolveActiveMembership(ctx, user._id);
 
   return {
     ...user,
-    membership,
-    permissions: membership ? [...membership.permissions] : [],
+    membership: ativa?.membership ?? null,
+    organization: ativa?.organization ?? null,
+    permissions: ativa ? [...ativa.membership.permissions] : [],
   };
 }
 
@@ -73,6 +79,17 @@ export function requireMembership(user: AuthenticatedUser): Doc<"memberships"> {
     throw forbidden();
   }
   return user.membership;
+}
+
+/**
+ * A ONG ativa da sessao. Sem ela nao ha sessao de trabalho — e o caso de quem
+ * nao tem vinculo efetivo nenhum, e o de quem so tem vinculo com ONG suspensa.
+ */
+export function requireOrganization(user: AuthenticatedUser): Doc<"organizations"> {
+  if (!user.organization) {
+    throw forbidden();
+  }
+  return user.organization;
 }
 
 /**

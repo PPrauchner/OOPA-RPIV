@@ -19,7 +19,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { recordAudit } from "./audit";
-import { isValidEmail } from "./domainValidators";
+import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import {
   conflict,
   forbidden,
@@ -140,6 +140,57 @@ export const me = query({
     try {
       const user = await getCurrentUser(ctx);
       return await toUserSummary(ctx, user, user.membership?.organization_id ?? null);
+    } catch {
+      return null;
+    }
+  },
+});
+
+const activeOrganizationValidator = v.object({
+  _id: v.id("organizations"),
+  nome: v.string(),
+  slug: v.string(),
+  situacao: organizationStatusValidator,
+});
+
+/**
+ * A ONG ativa da sessao — o que o frontend precisa saber para se situar
+ * (issue #17).
+ *
+ * A resolucao mora em `lib/memberships.ts` (`resolveActiveMembership`) e chega
+ * aqui pronta pela autenticacao: vinculo pendente, vinculo desativado e ONG
+ * suspensa ja foram filtrados. Esta query so publica o resultado.
+ *
+ * `null` significa **sem ONG ativa** — a conta existe e entra, e nenhuma acao
+ * de dominio funciona. E o caso de quem nao tem vinculo efetivo nenhum e o de
+ * quem so tem vinculo com ONG suspensa. Nao e erro: e o estado que a tela
+ * precisa distinguir de "ainda carregando", e por isso a query responde em vez
+ * de recusar.
+ *
+ * Fica em `users.ts`, entre os fluxos anteriores a uma ONG resolvida, e nao
+ * num `orgQuery`: ela responde **qual** e a ONG ativa, entao usar o builder
+ * aqui seria circular.
+ *
+ * A tela do seletor e a troca de organizacao sem logout sao da #24. Aqui nao
+ * ha escolha: ha a ONG em que a sessao ja esta.
+ */
+export const activeOrganization = query({
+  args: {},
+  returns: v.union(activeOrganizationValidator, v.null()),
+  handler: async (ctx) => {
+    try {
+      const user = await getCurrentUser(ctx);
+      const organization = user.organization;
+      if (!organization) {
+        return null;
+      }
+
+      return {
+        _id: organization._id,
+        nome: organization.nome,
+        slug: organization.slug,
+        situacao: organization.situacao,
+      };
     } catch {
       return null;
     }

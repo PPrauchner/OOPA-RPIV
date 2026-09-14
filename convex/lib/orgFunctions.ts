@@ -5,9 +5,11 @@
  * `query`/`mutation` puros fora das exceções abaixo.
  *
  * O que cada um resolve, antes do handler rodar:
- * 1. autentica a conta (`getCurrentUser`) e exige um vinculo efetivo
- *    (`requireMembership`) — sem vinculo, nao ha ONG e a requisicao e negada;
- * 2. carrega o documento de `organizations` do vinculo;
+ * 1. autentica a conta (`getCurrentUser`), que ja resolve a **ONG ativa** da
+ *    sessao (issue #17) — vinculo pendente, vinculo desativado e ONG suspensa
+ *    nunca chegam aqui;
+ * 2. exige que exista uma (`requireMembership`/`requireOrganization`) — sem
+ *    ONG ativa nao ha sessao de trabalho, e a requisicao e negada;
  * 3. embrulha `ctx.db` com `wrapOrgDatabaseReader`/`Writer`
  *    (`convex/lib/rowLevelSecurity.ts`): dali em diante, todo `db.get`,
  *    `db.query`, `db.insert`, `db.patch`, `db.replace` e `db.delete` do
@@ -26,7 +28,9 @@
  *
  * - **Autenticação** (`convex/users.ts`): fluxos por token ou anteriores a
  *   qualquer vínculo resolvido — `getInvitePreview`, `requestPasswordReset`,
- *   `getResetPreview` (a conta ainda não entrou) e `listOrganizations` (lista
+ *   `getResetPreview` (a conta ainda não entrou), `activeOrganization` (responde
+ *   **qual** ONG está ativa, então é anterior a qualquer ONG resolvida — o
+ *   builder aqui seria circular) e `listOrganizations` (lista
  *   as ONGs do vínculo antes de uma ser escolhida — não há uma só ONG para
  *   resolver ainda).
  * - **Portal público** (`convex/publicReports.ts`, `convex/bairros.ts`): o
@@ -41,26 +45,26 @@
 import { customCtx, customMutation, customQuery } from "convex-helpers/server/customFunctions";
 import type { CustomCtx } from "convex-helpers/server/customFunctions";
 
-import { getCurrentUser, requireMembership } from "./auth";
+import { getCurrentUser, requireMembership, requireOrganization } from "./auth";
 import { wrapOrgDatabaseReader, wrapOrgDatabaseWriter } from "./rowLevelSecurity";
-import { forbidden } from "../errors";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 async function resolveOrgContext(ctx: QueryCtx | MutationCtx) {
   const user = await getCurrentUser(ctx);
+
+  // A ONG ativa ja veio resolvida da autenticacao (`resolveActiveMembership`,
+  // issue #17): vinculo pendente, vinculo desativado e ONG suspensa nunca
+  // chegam aqui. Este ponto so exige que exista uma.
   const membership = requireMembership(user);
-  const organizationId = membership.organization_id;
+  const organization = requireOrganization(user);
 
-  // A ONG do vinculo sempre existe — memberships nunca aponta pra uma
-  // organizacao apagada. Se isso falhar, é dado inconsistente, nao um
-  // usuario tentando algo indevido.
-  const organization = await ctx.db.get("organizations", organizationId);
-  if (!organization) {
-    throw forbidden();
-  }
-
-  return { user, membership, organization, organizationId };
+  return {
+    user,
+    membership,
+    organization,
+    organizationId: membership.organization_id,
+  };
 }
 
 export const orgQuery = customQuery(
