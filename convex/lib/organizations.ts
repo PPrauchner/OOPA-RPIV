@@ -64,6 +64,20 @@ export async function resolvePublicOrganization(
   return ativas[0];
 }
 
+/**
+ * Uma ONG suspensa continua existindo, com os dados preservados, mas não abre
+ * sessão de trabalho: ninguém opera dentro dela enquanto durar a suspensão.
+ * É por isso que a situação entra na resolução da ONG ativa
+ * (`resolveActiveMembership`, em `lib/memberships.ts`) e não numa checagem de
+ * permissão — permissão responde o que a pessoa pode fazer, e aqui o que está
+ * fechado é a organização inteira.
+ */
+export function isOrganizationOperational(
+  organization: Doc<"organizations">,
+): boolean {
+  return organization.situacao === "ativa";
+}
+
 export async function insertOrganization(
   ctx: MutationCtx,
   input: NewOrganization,

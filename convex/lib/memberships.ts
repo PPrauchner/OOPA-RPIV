@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Permission } from "../permissions";
+import { isOrganizationOperational } from "./organizations";
 
 type MembershipCtx = QueryCtx | MutationCtx;
 
@@ -135,22 +136,69 @@ export async function resolveMembershipPermissions(
   return [...membership.permissions];
 }
 
+/** A ONG ativa da sessao, junto com o vinculo que a tornou ativa. */
+export type ActiveMembership = {
+  membership: Doc<"memberships">;
+  organization: Doc<"organizations">;
+};
+
 /**
- * A ONG ativa da sessao, enquanto o seletor de organizacao nao existe: o
- * vinculo efetivo mais antigo da conta. Quem tem um vinculo so — o caso de
- * hoje — entra direto nele.
+ * A ONG ativa da sessao, resolvida na autenticacao a partir dos vinculos da
+ * conta. Sao tres filtros, nesta ordem:
+ *
+ * 1. o vinculo precisa ser **efetivo** — ativo e aceito (`isMembershipEffective`).
+ *    Vinculo pendente e uma ONG que convidou a pessoa e ainda nao teve
+ *    resposta; vinculo desativado e uma de onde ela saiu. Nenhum dos dois e
+ *    lugar para operar;
+ * 2. a **ONG** precisa estar operante (`isOrganizationOperational`). ONG
+ *    suspensa nao abre sessao de trabalho;
+ * 3. sobrando mais de uma candidata, vale a do vinculo mais antigo.
+ *
+ * Quem tem um vinculo efetivo so — o caso de hoje — entra direto nele, sem
+ * etapa adicional. Quem nao tem nenhum fica **sem ONG ativa**: a conta existe
+ * e entra, e nenhuma acao de dominio funciona, porque `requireMembership`
+ * recusa. Nao ha estado intermediario inventado aqui.
+ *
+ * Uma ONG suspensa e simplesmente **filtrada** da resolucao, em vez de travar
+ * a sessao inteira: quem tem vinculo com ela e com outra, ativa, entra na
+ * ativa. A tela do seletor e a troca sem logout sao da #24; esta fatia entrega
+ * so a resolucao e o que a sessao expoe (ver `convex/session.ts`).
+ */
+export async function resolveActiveMembership(
+  ctx: MembershipCtx,
+  userId: Id<"users">,
+): Promise<ActiveMembership | null> {
+  const memberships = await listActiveMemberships(ctx, userId);
+
+  const candidatas: ActiveMembership[] = [];
+  for (const membership of memberships) {
+    const organization = await ctx.db.get("organizations", membership.organization_id);
+    if (organization && isOrganizationOperational(organization)) {
+      candidatas.push({ membership, organization });
+    }
+  }
+
+  if (candidatas.length === 0) {
+    return null;
+  }
+
+  return candidatas.reduce((maisAntiga, candidata) =>
+    candidata.membership.criado_em < maisAntiga.membership.criado_em
+      ? candidata
+      : maisAntiga,
+  );
+}
+
+/**
+ * So o vinculo da ONG ativa. Existe para quem nao precisa do documento da
+ * organizacao junto — a resolucao e a mesma, em um lugar so.
  */
 export async function resolveDefaultMembership(
   ctx: MembershipCtx,
   userId: Id<"users">,
 ): Promise<Doc<"memberships"> | null> {
-  const memberships = await listActiveMemberships(ctx, userId);
-  if (memberships.length === 0) {
-    return null;
-  }
-  return memberships.reduce((oldest, membership) =>
-    membership.criado_em < oldest.criado_em ? membership : oldest,
-  );
+  const ativa = await resolveActiveMembership(ctx, userId);
+  return ativa?.membership ?? null;
 }
 
 /**
