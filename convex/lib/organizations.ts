@@ -108,10 +108,6 @@ export async function patchOrganization(
   patch: OrganizationPatch,
   atualizadoPor?: Id<"users">,
 ): Promise<void> {
-  if ("slug" in patch) {
-    throw validationError("O slug da ONG não pode ser alterado.");
-  }
-
   await ctx.db.patch(organizationId, {
     ...patch,
     atualizado_em: Date.now(),
