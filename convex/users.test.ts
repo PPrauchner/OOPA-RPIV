@@ -545,12 +545,87 @@ test("desativar exige que a conta tenha vinculo com a ONG do ator", async () => 
     ).rejects.toThrow(/não encontrad/i);
   });
 
-  // A conta segue ativa na ONG dela: desativar e global e nao pode vir de fora.
+  // A conta segue ativa na ONG dela: a acao nao pode vir de fora.
   const forasteiro = await t.run(
     async (ctx) => await ctx.db.get("users", forasteiroId),
   );
   expect(forasteiro?.ativo).toBe(true);
   expect(forasteiro?.veterinario).toBeUndefined();
+});
+
+test("desativar alcanca so o vinculo com a ONG do ator", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const carlaId = await seedUser(t, {
+    nome: "Carla Agente",
+    email: "carla@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  const vizinhaId = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    await insertMembership(ctx, {
+      user_id: carlaId,
+      organization_id: vizinhaId,
+      permissions: ["dogs.read", "dogs.edit"],
+    });
+    return vizinhaId;
+  });
+
+  const ficha = await asUser(t, adminId, async (client) => {
+    await client.mutation(api.users.deactivate, { userId: carlaId });
+    return await client.query(api.users.get, { userId: carlaId });
+  });
+
+  const { conta, vinculoVizinha } = await t.run(async (ctx) => ({
+    conta: await ctx.db.get("users", carlaId),
+    vinculoVizinha: await ctx.db
+      .query("memberships")
+      .withIndex("by_user_and_organization", (q) =>
+        q.eq("user_id", carlaId).eq("organization_id", vizinhaId),
+      )
+      .unique(),
+  }));
+
+  // A ONG que desativou ve a conta inativa; a ONG Vizinha nao perde nada.
+  expect(ficha.ativo).toBe(false);
+  expect(conta?.ativo).toBe(true);
+  expect(vinculoVizinha?.ativo).toBe(true);
+  expect(
+    await t.run(
+      async (ctx) => await resolveMembershipPermissions(ctx, carlaId, vizinhaId),
+    ),
+  ).toEqual(["dogs.read", "dogs.edit"]);
+});
+
+test("desativar o ultimo vinculo desativa tambem a conta", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const brunoId = await seedUser(t, {
+    nome: "Bruno",
+    email: "bruno@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  await asUser(t, adminId, async (client) => {
+    await client.mutation(api.users.deactivate, { userId: brunoId });
+  });
+
+  const { conta, vinculos } = await t.run(async (ctx) => ({
+    conta: await ctx.db.get("users", brunoId),
+    vinculos: await ctx.db
+      .query("memberships")
+      .withIndex("by_user", (q) => q.eq("user_id", brunoId))
+      .collect(),
+  }));
+
+  // Conta que nao pertence a ONG nenhuma nao autentica.
+  expect(conta?.ativo).toBe(false);
+  expect(vinculos.map((vinculo) => vinculo.ativo)).toEqual([false]);
 });
 
 test("listOrganizations so devolve as afiliacoes da propria ONG", async () => {

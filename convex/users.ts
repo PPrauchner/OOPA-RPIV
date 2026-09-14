@@ -40,6 +40,7 @@ import {
   getMembership,
   insertMembership,
   isMembershipEffective,
+  listActiveMemberships,
   listOrganizationUsers,
   resolveDefaultMembership,
   resolveMembershipPermissions,
@@ -80,9 +81,11 @@ async function toUserSummary(
   user: Doc<"users">,
   organizationId: Id<"organizations"> | null,
 ) {
-  const permissions = organizationId
-    ? await resolveMembershipPermissions(ctx, user._id, organizationId)
-    : [];
+  const membership = organizationId
+    ? await getMembership(ctx, user._id, organizationId)
+    : null;
+  const vinculo = membership && isMembershipEffective(membership) ? membership : null;
+  const permissions = vinculo ? [...vinculo.permissions] : [];
 
   return {
     _id: user._id,
@@ -90,7 +93,9 @@ async function toUserSummary(
     email: user.email ?? "",
     telefone: user.telefone,
     organizacao: user.organizacao,
-    ativo: user.ativo,
+    // Dentro de uma ONG, "ativo" e o vinculo: a conta e global e segue ativa na
+    // outra organizacao depois de desativada aqui.
+    ativo: user.ativo && vinculo !== null,
     permissions,
     moduleMap: permissionsToModuleMap(permissions),
     ultimo_acesso_em: user.ultimo_acesso_em,
@@ -176,30 +181,32 @@ export const list = query({
       )
     ).filter((user): user is Doc<"users"> => user !== null);
 
-    const visible = members.filter((user) => {
-      if (args.ativo !== undefined && user.ativo !== args.ativo) {
-        return false;
-      }
-      if (
-        args.organizacao &&
-        user.organizacao.toLowerCase() !== args.organizacao.toLowerCase()
-      ) {
-        return false;
-      }
-      if (!search) {
-        return true;
-      }
-      return (
-        user.nome.toLowerCase().includes(search) ||
-        (user.email ?? "").toLowerCase().includes(search)
-      );
-    });
+    // O filtro corre sobre a ficha, e nao sobre a conta: e a ficha que sabe se o
+    // vinculo com **esta** ONG vale.
+    const fichas = await Promise.all(
+      members.map((user) => toUserSummary(ctx, user, membership.organization_id)),
+    );
 
-    const page = (
-      await Promise.all(
-        visible.map((user) => toUserSummary(ctx, user, membership.organization_id)),
-      )
-    ).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    const page = fichas
+      .filter((user) => {
+        if (args.ativo !== undefined && user.ativo !== args.ativo) {
+          return false;
+        }
+        if (
+          args.organizacao &&
+          user.organizacao.toLowerCase() !== args.organizacao.toLowerCase()
+        ) {
+          return false;
+        }
+        if (!search) {
+          return true;
+        }
+        return (
+          user.nome.toLowerCase().includes(search) ||
+          user.email.toLowerCase().includes(search)
+        );
+      })
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
     return {
       page,
@@ -575,11 +582,27 @@ export const deactivate = mutation({
       }
     }
 
-    await ctx.db.patch(args.userId, {
+    const now = Date.now();
+
+    // Quem sai e o **vinculo**: a conta e global, e a ONG que desativa nao pode
+    // derrubar o acesso da pessoa nas outras organizacoes dela.
+    await ctx.db.patch(membership._id, {
       ativo: false,
-      atualizado_em: Date.now(),
+      atualizado_em: now,
       atualizado_por: actor._id,
     });
+
+    // Sem nenhum vinculo sobrando, a conta autenticaria sem pertencer a ONG
+    // nenhuma — um estado que o dominio nao tem. Ai a desativacao alcanca a
+    // conta, que e exatamente o que ela ja fazia quando so havia uma ONG.
+    const vinculosRestantes = await listActiveMemberships(ctx, args.userId);
+    if (vinculosRestantes.length === 0) {
+      await ctx.db.patch(args.userId, {
+        ativo: false,
+        atualizado_em: now,
+        atualizado_por: actor._id,
+      });
+    }
 
     await recordAudit(ctx, {
       organizationId,
