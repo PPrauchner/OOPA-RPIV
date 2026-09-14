@@ -140,12 +140,7 @@ export async function seedBairro(
 ): Promise<Id<"bairros">> {
   return await t.run(async (ctx) => {
     const organizationId = await ensureTestOrganization(ctx);
-    return await ctx.db.insert("bairros", {
-      organization_id: organizationId,
-      nome,
-      ativo: true,
-      criado_em: Date.now(),
-    });
+    return await insertBairroInOrganization(ctx, organizationId, nome);
   });
 }
 
@@ -180,6 +175,19 @@ export async function seedUserInOrganization(
   return await t.run((ctx) => insertUserInOrganization(ctx, organizationId, args));
 }
 
+async function insertBairroInOrganization(
+  ctx: MutationCtx,
+  organizationId: Id<"organizations">,
+  nome: string,
+): Promise<Id<"bairros">> {
+  return await ctx.db.insert("bairros", {
+    organization_id: organizationId,
+    nome,
+    ativo: true,
+    criado_em: Date.now(),
+  });
+}
+
 async function insertUserInOrganization(
   ctx: MutationCtx,
   organizationId: Id<"organizations">,
@@ -210,4 +218,94 @@ async function insertUserInOrganization(
   });
 
   return userId;
+}
+
+/* -------------------------------------------------------------------------
+ * O harness de isolamento (issue #18)
+ * ---------------------------------------------------------------------- */
+
+/**
+ * Uma ONG de teste já povoada: a organização, um administrador, um voluntário
+ * e um bairro. `extra` é o que a lane povoou por conta própria — o harness
+ * não adivinha o domínio de ninguém.
+ */
+export type OrganizacaoPovoada<TExtra> = {
+  organizationId: Id<"organizations">;
+  adminId: Id<"users">;
+  voluntarioId: Id<"users">;
+  bairroId: Id<"bairros">;
+  extra: TExtra;
+};
+
+export type DuasOrganizacoes<TExtra> = {
+  a: OrganizacaoPovoada<TExtra>;
+  b: OrganizacaoPovoada<TExtra>;
+};
+
+/**
+ * Duas ONGs povoadas — o harness que todas as lanes consomem. Sem ele nenhuma
+ * lane consegue afirmar o que precisa afirmar: isolamento só se prova contra
+ * uma segunda organização que existe e tem dado dentro.
+ *
+ * `povoar` roda **idêntico nas duas**, com a organização e o admin de cada
+ * uma. É por ali que cada lane insere o dado do seu domínio, em vez de este
+ * arquivo crescer um campo por tabela do sistema.
+ *
+ * As permissões vêm do vínculo, nunca da linha do usuário — o seam antigo
+ * gravava a organização como texto livre e as permissões na conta, e isso
+ * contradiz o modelo desde a #14.
+ */
+export async function seedDuasOrganizacoes<TExtra = undefined>(
+  t: ConvexTestClient,
+  povoar?: (
+    ctx: MutationCtx,
+    organizationId: Id<"organizations">,
+    adminId: Id<"users">,
+  ) => Promise<TExtra>,
+): Promise<DuasOrganizacoes<TExtra>> {
+  const adminPermissions = moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap);
+  const voluntarioPermissions = moduleMapToPermissions(
+    (SEED_PERMISSION_TEMPLATES[1] ?? SEED_PERMISSION_TEMPLATES[0]).moduleMap,
+  );
+
+  return await t.run(async (ctx) => {
+    async function montar(
+      sufixo: string,
+      organizationId: Id<"organizations">,
+    ): Promise<OrganizacaoPovoada<TExtra>> {
+      const adminId = await insertUserInOrganization(ctx, organizationId, {
+        nome: `Admin ONG ${sufixo.toUpperCase()}`,
+        email: `admin-${sufixo}@ong.local`,
+        permissions: adminPermissions,
+      });
+      const voluntarioId = await insertUserInOrganization(ctx, organizationId, {
+        nome: `Voluntario ONG ${sufixo.toUpperCase()}`,
+        email: `voluntario-${sufixo}@ong.local`,
+        permissions: voluntarioPermissions,
+      });
+      const bairroId = await insertBairroInOrganization(
+        ctx,
+        organizationId,
+        `Centro ${sufixo.toUpperCase()}`,
+      );
+
+      const extra = povoar
+        ? await povoar(ctx, organizationId, adminId)
+        : (undefined as TExtra);
+
+      return { organizationId, adminId, voluntarioId, bairroId, extra };
+    }
+
+    const orgAId = await ensureTestOrganization(ctx);
+    const orgBId = await ensureOrganization(ctx, {
+      nome: "Outra ONG",
+      cidade: "Pelotas",
+      slug: SECOND_TEST_ORGANIZATION_SLUG,
+    });
+
+    return {
+      a: await montar("a", orgAId),
+      b: await montar("b", orgBId),
+    };
+  });
 }

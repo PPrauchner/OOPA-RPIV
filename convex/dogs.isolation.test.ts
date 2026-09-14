@@ -1,158 +1,127 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { expect, test } from "vitest";
+import { test } from "vitest";
 
 import { api } from "./_generated/api";
-import { FIXTURE_USERS } from "./testFixtures";
-import {
-  asUser,
-  ensureTestOrganization,
-  seedSecondOrganization,
-  seedUserInOrganization,
-  storeTestImage,
-} from "./testHelpers";
+import type { Id } from "./_generated/dataModel";
+import { afirmarContratoDeIsolamento, type Sonda } from "./isolationContract";
+import { seedDuasOrganizacoes } from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
 
-const baseDogInput = {
-  nome: "Rex",
-  especie: "cao" as const,
-  sexo: "macho" as const,
-  porte: "medio" as const,
-  castrado: true,
-  vacinas_em_dia: true,
+/**
+ * `dogs` é o primeiro domínio a consumir o contrato de isolamento (#18). Este
+ * arquivo não escreve asserção nenhuma à mão: declara a **tabela de funções**
+ * do domínio e entrega ao helper, que afirma as quatro formas. As lanes 3–6
+ * fazem o mesmo com os domínios delas.
+ */
+
+type AlvoDeCao = {
+  dogId: Id<"dogs">;
+  microchip: string;
 };
 
-/**
- * Prova o critério central da issue #16: uma ONG nunca alcança um documento
- * de outra por `_id`, e a recusa é indistinguível de "não existe" — o mesmo
- * `notFound` de um id genuinamente inexistente. `dogs` é o representante
- * escolhido; a cobertura de isolamento por domínio completa é trabalho das
- * lanes 3-6, não desta issue de fundação.
- */
-async function setUpTwoOrganizations(t: ReturnType<typeof convexTest>) {
-  const orgAId = await t.run(ensureTestOrganization);
-  const orgBId = await seedSecondOrganization(t);
+const MICROCHIP_ONG_A = "111111111111111";
+const MICROCHIP_ONG_B = "222222222222222";
+const MICROCHIP_INEXISTENTE = "999999999999999";
 
-  const adminAId = await seedUserInOrganization(t, orgAId, {
-    nome: "Admin ONG A",
-    email: "admin-a@ong.local",
-    permissions: FIXTURE_USERS.admin.permissions,
-  });
-  const adminBId = await seedUserInOrganization(t, orgBId, {
-    nome: "Admin ONG B",
-    email: "admin-b@ong.local",
-    permissions: FIXTURE_USERS.admin.permissions,
-  });
-
-  return { orgAId, orgBId, adminAId, adminBId };
+function caoBase(organizationId: Id<"organizations">, microchip: string) {
+  return {
+    organization_id: organizationId,
+    nome: "Rex",
+    microchip,
+    sexo: "macho" as const,
+    porte: "medio" as const,
+    castrado: true,
+    vacinas_em_dia: true,
+    status_atual: "na_ong" as const,
+    criado_em: Date.now(),
+  };
 }
 
-test("dogs.get de outra ONG volta null, nunca o documento", async () => {
+test("dogs respeita o contrato de isolamento entre ONGs", async () => {
   const t = convexTest(schema, modules);
-  const { adminAId, adminBId } = await setUpTwoOrganizations(t);
-  const storageId = await storeTestImage(t);
   const now = Date.now();
 
-  const dogId = await asUser(t, adminAId, (client) =>
-    client.mutation(api.dogs.create, {
-      ...baseDogInput,
-      foto_perfil_storage_id: storageId,
-    }),
+  // O harness povoa as duas ONGs igual — é o ponto dele. O cão da ONG B ganha
+  // depois um microchip próprio: a unicidade é por organização, e a sonda de
+  // busca precisa de um número que só exista do outro lado da fronteira.
+  const { a, b } = await seedDuasOrganizacoes(t, (ctx, organizationId) =>
+    ctx.db.insert("dogs", caoBase(organizationId, MICROCHIP_ONG_A)),
   );
 
-  const fromOwnOrg = await asUser(t, adminAId, (client) =>
-    client.query(api.dogs.get, { dogId, now }),
-  );
-  expect(fromOwnOrg?._id).toBe(dogId);
-
-  const fromOtherOrg = await asUser(t, adminBId, (client) =>
-    client.query(api.dogs.get, { dogId, now }),
-  );
-  expect(fromOtherOrg).toBeNull();
-
-  const foundByMicrochip = await asUser(t, adminBId, (client) =>
-    client.query(api.dogs.findByMicrochip, { microchip: "999999999999999", now }),
-  );
-  expect(foundByMicrochip).toBeNull();
-});
-
-test("dogs.update/changeStatus de outra ONG recusam com o mesmo notFound de um id inexistente", async () => {
-  const t = convexTest(schema, modules);
-  const { adminAId, adminBId } = await setUpTwoOrganizations(t);
-  const storageId = await storeTestImage(t);
-
-  const dogId = await asUser(t, adminAId, (client) =>
-    client.mutation(api.dogs.create, {
-      ...baseDogInput,
-      foto_perfil_storage_id: storageId,
-    }),
-  );
+  await t.run(async (ctx) => {
+    await ctx.db.patch(b.extra, { microchip: MICROCHIP_ONG_B });
+  });
 
   // Um id validamente formatado que nunca existiu em nenhuma ONG: cria e
   // apaga, para ter o mesmo formato de `Id<"dogs">` sem o documento existir.
-  const nonexistentDogId = await t.run(async (ctx) => {
-    const tempId = await ctx.db.insert("dogs", {
-      organization_id: (await ctx.db.query("organizations").first())!._id,
-      nome: "Temp",
-      sexo: "macho",
-      porte: "medio",
-      castrado: true,
-      vacinas_em_dia: true,
-      status_atual: "na_ong",
-      criado_em: Date.now(),
-    });
+  const dogInexistente = await t.run(async (ctx) => {
+    const tempId = await ctx.db.insert(
+      "dogs",
+      caoBase(a.organizationId, MICROCHIP_INEXISTENTE),
+    );
     await ctx.db.delete(tempId);
     return tempId;
   });
 
-  const updateOtherOrg = asUser(t, adminBId, (client) =>
-    client.mutation(api.dogs.update, {
-      dogId,
-      ...baseDogInput,
-    }),
-  );
-  const updateNonexistent = asUser(t, adminBId, (client) =>
-    client.mutation(api.dogs.update, {
-      dogId: nonexistentDogId,
-      ...baseDogInput,
-    }),
-  );
+  const sondas: Sonda<AlvoDeCao>[] = [
+    {
+      nome: "dogs.list",
+      forma: "nao-lista",
+      chamar: (client) =>
+        client.query(api.dogs.list, {
+          paginationOpts: { numItems: 50, cursor: null },
+          now,
+        }),
+      idsDoResultado: (resultado) =>
+        (resultado as { page: { _id: string }[] }).page.map((dog) => dog._id),
+    },
+    {
+      nome: "dogs.get",
+      forma: "nao-abre",
+      chamar: (client, alvo) => client.query(api.dogs.get, { dogId: alvo.dogId, now }),
+    },
+    {
+      nome: "dogs.findByMicrochip",
+      forma: "nao-abre",
+      chamar: (client, alvo) =>
+        client.query(api.dogs.findByMicrochip, { microchip: alvo.microchip, now }),
+    },
+    {
+      nome: "dogs.update",
+      forma: "nao-altera",
+      chamar: (client, alvo) =>
+        client.mutation(api.dogs.update, {
+          dogId: alvo.dogId,
+          nome: "Renomeado pela outra ONG",
+          especie: "cao",
+          sexo: "macho",
+          porte: "medio",
+          castrado: true,
+          vacinas_em_dia: true,
+        }),
+    },
+    {
+      nome: "dogs.changeStatus",
+      forma: "nao-altera",
+      chamar: (client, alvo) =>
+        client.mutation(api.dogs.changeStatus, { dogId: alvo.dogId, status: "adotado" }),
+    },
+  ];
 
-  await expect(updateOtherOrg).rejects.toThrow(/animal não encontrado/i);
-  await expect(updateNonexistent).rejects.toThrow(/animal não encontrado/i);
-
-  await expect(
-    asUser(t, adminBId, (client) =>
-      client.mutation(api.dogs.changeStatus, { dogId, status: "adotado" }),
-    ),
-  ).rejects.toThrow(/animal não encontrado/i);
-
-  // O documento da ONG A não foi tocado pela tentativa da ONG B.
-  const now = Date.now();
-  const stillInOrgA = await asUser(t, adminAId, (client) =>
-    client.query(api.dogs.get, { dogId, now }),
-  );
-  expect(stillInOrgA?.status_atual).toBe("na_ong");
-});
-
-test("dogs.list da ONG B nunca inclui o cão da ONG A", async () => {
-  const t = convexTest(schema, modules);
-  const { adminAId, adminBId } = await setUpTwoOrganizations(t);
-  const storageId = await storeTestImage(t);
-
-  await asUser(t, adminAId, (client) =>
-    client.mutation(api.dogs.create, {
-      ...baseDogInput,
-      foto_perfil_storage_id: storageId,
-    }),
-  );
-
-  const now = Date.now();
-  const listFromOrgB = await asUser(t, adminBId, (client) =>
-    client.query(api.dogs.list, { paginationOpts: { numItems: 50, cursor: null }, now }),
-  );
-
-  expect(listFromOrgB.page).toHaveLength(0);
+  await afirmarContratoDeIsolamento<AlvoDeCao>(t, {
+    dominio: "dogs",
+    ator: a.adminId,
+    alvoDaOutraOng: { dogId: b.extra, microchip: MICROCHIP_ONG_B },
+    alvoInexistente: { dogId: dogInexistente, microchip: MICROCHIP_INEXISTENTE },
+    idDoAlvo: (alvo) => alvo.dogId,
+    sondas,
+    estadoDoAlvo: () =>
+      t.run(async (ctx) => {
+        const dog = await ctx.db.get("dogs", b.extra);
+        return dog ? { nome: dog.nome, status_atual: dog.status_atual } : null;
+      }),
+  });
 });
