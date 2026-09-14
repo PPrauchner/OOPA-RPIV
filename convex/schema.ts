@@ -168,6 +168,10 @@ export default defineSchema({
     observacoes: v.optional(v.string()),
     ...timestampFields,
   })
+    // Listagem sem filtro: so a ONG no prefixo, para a ordem dentro do tenant
+    // continuar sendo a de criacao. Um indice composto ordenaria pela segunda
+    // coluna, jogando quem nao tem o campo para o fim.
+    .index("by_organization", ["organization_id"])
     .index("by_organization_and_microchip", ["organization_id", "microchip"])
     .index("by_organization_and_status", ["organization_id", "status_atual"])
     .index("by_organization_and_pessoa", ["organization_id", "pessoa_atual_id"]),
@@ -201,6 +205,7 @@ export default defineSchema({
     observacoes: v.optional(v.string()),
     ...timestampFields,
   })
+    .index("by_organization", ["organization_id"])
     .index("by_organization_and_cpf", ["organization_id", "cpf"])
     .index("by_organization_and_rg", ["organization_id", "rg"])
     .index("by_organization_and_bairro", ["organization_id", "bairro_id"]),

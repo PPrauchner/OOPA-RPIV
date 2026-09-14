@@ -252,3 +252,35 @@ test("list permite busca por CPF apenas com permissao sensivel", async () => {
   );
   expect(readerList.page).toHaveLength(0);
 });
+
+test("list sem filtro sai do mais recente e inclui quem nao tem CPF", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+
+  await asUser(t, adminId, async (client) => {
+    // "Zulmira" tem o CPF mais alto e entra primeiro; "Ana" nao tem CPF. Num
+    // indice com `cpf` na segunda coluna, a ordem sairia por CPF e quem nao
+    // tem o campo iria para o fim.
+    await client.mutation(api.people.create, {
+      nome_completo: "Zulmira",
+      cpf: "52998224725",
+    });
+    await client.mutation(api.people.create, {
+      nome_completo: "Bento",
+      cpf: "39053344705",
+    });
+    await client.mutation(api.people.create, { nome_completo: "Ana" });
+  });
+
+  const lista = await asUser(t, adminId, async (client) =>
+    client.query(api.people.list, {
+      paginationOpts: { numItems: 10, cursor: null },
+    }),
+  );
+
+  expect(lista.page.map((person) => person.nome_completo)).toEqual([
+    "Ana",
+    "Bento",
+    "Zulmira",
+  ]);
+});

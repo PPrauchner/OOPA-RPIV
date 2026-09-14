@@ -325,7 +325,7 @@ export const list = query({
           )
       : ctx.db
           .query("dogs")
-          .withIndex("by_organization_and_status", (q) =>
+          .withIndex("by_organization", (q) =>
             q.eq("organization_id", organizationId),
           );
 

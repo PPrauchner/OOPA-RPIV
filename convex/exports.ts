@@ -19,7 +19,7 @@ export const exportDogsCsv = query({
     const maxRows = Math.min(args.limit ?? 2000, MAX_EXPORT_ROWS);
     const dogs = await ctx.db
       .query("dogs")
-      .withIndex("by_organization_and_status", (q) =>
+      .withIndex("by_organization", (q) =>
         q.eq("organization_id", organizationId),
       )
       .order("desc")
@@ -72,7 +72,7 @@ export const exportPeopleCsv = query({
     const maxRows = Math.min(args.limit ?? 2000, MAX_EXPORT_ROWS);
     const people = await ctx.db
       .query("people")
-      .withIndex("by_organization_and_cpf", (q) =>
+      .withIndex("by_organization", (q) =>
         q.eq("organization_id", organizationId),
       )
       .order("desc")

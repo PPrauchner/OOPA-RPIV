@@ -218,3 +218,44 @@ test("limite de fotos adicionais por cao", async () => {
     }),
   ).rejects.toThrow(/limite/i);
 });
+
+test("list sem filtro sai do mais recente, e nao agrupado por status", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const storageId = await storeTestImage(t);
+
+  const primeiroId = await asUser(t, adminId, async (client) =>
+    client.mutation(api.dogs.create, {
+      ...baseDogInput,
+      nome: "Primeiro",
+      microchip: "111222333444555",
+      foto_perfil_storage_id: storageId,
+    }),
+  );
+  const ultimoId = await asUser(t, adminId, async (client) =>
+    client.mutation(api.dogs.create, {
+      ...baseDogInput,
+      nome: "Último",
+      microchip: "555444333222111",
+      foto_perfil_storage_id: storageId,
+    }),
+  );
+
+  // Muda o status do mais recente: num indice com `status_atual` na segunda
+  // coluna, a lista sairia agrupada por status em vez de pela data.
+  await asUser(t, adminId, async (client) => {
+    await client.mutation(api.dogs.changeStatus, {
+      dogId: ultimoId,
+      status: "adotado",
+    });
+  });
+
+  const result = await asUser(t, adminId, async (client) =>
+    client.query(api.dogs.list, {
+      paginationOpts: { numItems: 10, cursor: null },
+      now: Date.now(),
+    }),
+  );
+
+  expect(result.page.map((dog) => dog._id)).toEqual([ultimoId, primeiroId]);
+});

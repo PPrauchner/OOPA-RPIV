@@ -58,7 +58,7 @@ async function searchDogs(
   const digits = term.replace(/\D/g, "");
   const dogs = await ctx.db
     .query("dogs")
-    .withIndex("by_organization_and_status", (q) =>
+    .withIndex("by_organization", (q) =>
       q.eq("organization_id", organizationId),
     )
     .order("desc")
@@ -94,7 +94,7 @@ async function searchPeople(
   const digits = canSeeSensitive ? term.replace(/\D/g, "") : "";
   const people = await ctx.db
     .query("people")
-    .withIndex("by_organization_and_cpf", (q) =>
+    .withIndex("by_organization", (q) =>
       q.eq("organization_id", organizationId),
     )
     .order("desc")

@@ -821,7 +821,7 @@ export const searchEntities = query({
         ? (
             await ctx.db
               .query("dogs")
-              .withIndex("by_organization_and_status", (q) =>
+              .withIndex("by_organization", (q) =>
                 q.eq("organization_id", organizationId),
               )
               .order("desc")
@@ -833,7 +833,7 @@ export const searchEntities = query({
         : (
             await ctx.db
               .query("people")
-              .withIndex("by_organization_and_cpf", (q) =>
+              .withIndex("by_organization", (q) =>
                 q.eq("organization_id", organizationId),
               )
               .order("desc")
