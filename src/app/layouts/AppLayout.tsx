@@ -13,6 +13,7 @@ import {
   type NavSection,
 } from "@/app/layouts/navigation";
 import { GlobalSearch } from "@/components/GlobalSearch";
+import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -206,6 +207,10 @@ export function AppLayout() {
   const { signOut } = useAuthActions();
   const unreadCount =
     useQuery(api.notifications.unreadCount, isAuthenticated ? {} : "skip") ?? 0;
+  const activeOrganization = useQuery(
+    api.users.activeOrganization,
+    isAuthenticated ? {} : "skip",
+  );
   const { pathname } = useLocation();
   const access = { can, canAny };
   const sections = visibleNavSections(access);
@@ -227,6 +232,7 @@ export function AppLayout() {
             <NavLink className="inline-block rounded-lg" to="/">
               <BrandMark subtitle="Gestão da ONG" />
             </NavLink>
+            <OrganizationSwitcher />
             <GlobalSearch variant="sidebar" />
           </div>
 
@@ -292,13 +298,22 @@ export function AppLayout() {
                 </Button>
               </div>
             </div>
-            <div className="px-4 pb-3">
+            <div className="flex flex-col gap-2 px-4 pb-3">
+              <OrganizationSwitcher />
               <GlobalSearch />
             </div>
           </header>
 
           <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 pb-28 sm:px-6 lg:px-10 lg:py-10 lg:pb-10">
-            <Outlet />
+            {/*
+              A `key` remonta a aplicacao quando a ONG ativa muda. As queries do
+              Convex ja reagem sozinhas — o documento de `users` esta no read set
+              delas —, mas estado local de componente nao: pagina acumulada de
+              listagem, rascunho de formulario, filtro escolhido. Dado da ONG
+              anterior que sobrevive a troca e vazamento transitorio, ainda que
+              para alguem autorizado nas duas.
+            */}
+            <Outlet key={activeOrganization?._id ?? "sem-ong"} />
           </main>
         </div>
 

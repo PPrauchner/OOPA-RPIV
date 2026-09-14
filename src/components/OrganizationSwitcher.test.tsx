@@ -1,0 +1,73 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { getFunctionName } from "convex/server";
+
+import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";
+import { renderWithProviders } from "@/test/render";
+
+type QueryReference = Parameters<typeof getFunctionName>[0];
+
+const mockUseQuery = vi.fn<(reference: QueryReference) => unknown>();
+const mockSetActiveOrganization = vi.fn();
+
+vi.mock("convex/react", () => ({
+  useQuery: (reference: QueryReference) => mockUseQuery(reference),
+  useMutation: () => mockSetActiveOrganization,
+}));
+
+const PRIMEIRA = { _id: "org_1", nome: "ONG Primeira", slug: "primeira" };
+const SEGUNDA = { _id: "org_2", nome: "ONG Segunda", slug: "segunda" };
+
+function renderSwitcher(
+  organizations: typeof PRIMEIRA[] | undefined,
+  ativa: typeof PRIMEIRA | null = PRIMEIRA,
+) {
+  mockUseQuery.mockImplementation((reference) =>
+    getFunctionName(reference).includes("myOrganizations") ? organizations : ativa,
+  );
+
+  return renderWithProviders(<OrganizationSwitcher />);
+}
+
+beforeEach(() => {
+  mockUseQuery.mockReset();
+  mockSetActiveOrganization.mockReset();
+});
+
+describe("OrganizationSwitcher", () => {
+  it("não mostra seletor nenhum para quem tem um vínculo só", () => {
+    renderSwitcher([PRIMEIRA]);
+
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("não mostra nada enquanto a lista não chegou", () => {
+    renderSwitcher(undefined);
+
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("lista os vínculos a partir de dois, com a ONG ativa selecionada", () => {
+    renderSwitcher([PRIMEIRA, SEGUNDA], SEGUNDA);
+
+    const seletor = screen.getByRole("combobox", { name: /organização ativa/i });
+    expect(
+      within(seletor)
+        .getAllByRole("option")
+        .map((opcao) => opcao.textContent),
+    ).toEqual(["ONG Primeira", "ONG Segunda"]);
+    expect(seletor).toHaveValue("org_2");
+  });
+
+  it("trocar de ONG chama a mutation com a organização escolhida", async () => {
+    renderSwitcher([PRIMEIRA, SEGUNDA]);
+
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /organização ativa/i }),
+      "org_2",
+    );
+
+    expect(mockSetActiveOrganization).toHaveBeenCalledWith({ organizationId: "org_2" });
+  });
+});
