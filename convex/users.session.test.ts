@@ -160,3 +160,114 @@ test("conta sem vínculo nenhum entra e não tem ONG ativa", async () => {
 
   expect(await ongAtiva(t, userId)).toBeNull();
 });
+
+test("a ONG escolhida vence o vínculo mais antigo", async () => {
+  const t = convexTest(schema, modules);
+
+  const userId = await t.run(async (ctx) => {
+    const primeiraId = await criarOng(ctx, "primeira", "ONG Primeira");
+    const segundaId = await criarOng(ctx, "segunda", "ONG Segunda");
+    const userId = await criarConta(ctx, "escolheu@ong.local");
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: primeiraId,
+      permissions: PERMISSOES_ADMIN,
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: segundaId,
+      permissions: PERMISSOES_ADMIN,
+    });
+
+    await ctx.db.patch(userId, { active_organization_id: segundaId });
+    return userId;
+  });
+
+  const ativa = await ongAtiva(t, userId);
+
+  expect(ativa?.slug).toBe("segunda");
+});
+
+test("escolha cujo vínculo deixou de ser efetivo cai no vínculo mais antigo", async () => {
+  const t = convexTest(schema, modules);
+
+  const userId = await t.run(async (ctx) => {
+    const primeiraId = await criarOng(ctx, "primeira", "ONG Primeira");
+    const saiuId = await criarOng(ctx, "saiu", "ONG de onde saiu");
+    const userId = await criarConta(ctx, "desligada@ong.local");
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: primeiraId,
+      permissions: PERMISSOES_ADMIN,
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: saiuId,
+      permissions: PERMISSOES_ADMIN,
+      ativo: false,
+    });
+
+    await ctx.db.patch(userId, { active_organization_id: saiuId });
+    return userId;
+  });
+
+  const ativa = await ongAtiva(t, userId);
+
+  expect(ativa?.slug).toBe("primeira");
+});
+
+test("escolha em ONG suspensa cai no vínculo mais antigo operante", async () => {
+  const t = convexTest(schema, modules);
+
+  const userId = await t.run(async (ctx) => {
+    const operanteId = await criarOng(ctx, "operante", "ONG Operante");
+    const suspensaId = await criarOng(ctx, "suspensa", "ONG Suspensa");
+    const userId = await criarConta(ctx, "suspendeu@ong.local");
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: operanteId,
+      permissions: PERMISSOES_ADMIN,
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: suspensaId,
+      permissions: PERMISSOES_ADMIN,
+    });
+
+    await patchOrganization(ctx, suspensaId, { situacao: "suspensa" });
+    await ctx.db.patch(userId, { active_organization_id: suspensaId });
+    return userId;
+  });
+
+  const ativa = await ongAtiva(t, userId);
+
+  expect(ativa?.slug).toBe("operante");
+});
+
+test("escolha apontando para ONG sem vínculo cai no vínculo mais antigo", async () => {
+  const t = convexTest(schema, modules);
+
+  const userId = await t.run(async (ctx) => {
+    const propriaId = await criarOng(ctx, "propria", "ONG Própria");
+    const alheiaId = await criarOng(ctx, "alheia", "ONG Alheia");
+    const userId = await criarConta(ctx, "sem-vinculo-la@ong.local");
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: propriaId,
+      permissions: PERMISSOES_ADMIN,
+    });
+
+    // Nunca houve vínculo com a ONG alheia — o campo apontar para ela não pode
+    // abrir sessão nela.
+    await ctx.db.patch(userId, { active_organization_id: alheiaId });
+    return userId;
+  });
+
+  const ativa = await ongAtiva(t, userId);
+
+  expect(ativa?.slug).toBe("propria");
+});

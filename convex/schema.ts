@@ -108,6 +108,10 @@ export default defineSchema({
     ultimo_acesso_em: v.optional(v.number()),
     veterinario: v.optional(v.boolean()),
     receber_alertas_resgate: v.optional(v.boolean()),
+    // A ONG que a pessoa escolheu no seletor. E preferencia, nao permissao: a
+    // resolucao so a honra se o vinculo ainda for efetivo e a ONG estiver
+    // operante (ver `lib/memberships.ts`). Ausente enquanto ninguem escolheu.
+    active_organization_id: v.optional(v.id("organizations")),
     ...timestampFields,
   })
     .index("email", ["email"])
