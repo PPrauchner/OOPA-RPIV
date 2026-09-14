@@ -246,6 +246,13 @@ export const get = query({
       throw notFound("Usuário");
     }
 
+    // A ONG so le a ficha de quem e dela: sem o vinculo, a conta e de outro
+    // tenant e nem o nome dela sai daqui.
+    const alvo = await getMembership(ctx, args.userId, membership.organization_id);
+    if (!alvo) {
+      throw notFound("Usuário");
+    }
+
     return await toUserSummary(ctx, user, membership.organization_id);
   },
 });

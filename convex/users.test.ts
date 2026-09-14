@@ -723,6 +723,47 @@ test("desativar o ultimo vinculo desativa tambem a conta", async () => {
   expect(vinculos.map((vinculo) => vinculo.ativo)).toEqual([false]);
 });
 
+test("get so devolve a ficha de quem tem vinculo com a ONG do ator", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const brunoId = await seedUser(t, {
+    nome: "Bruno",
+    email: "bruno@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  const forasteiroId = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    const userId = await ctx.db.insert("users", {
+      nome: "Forasteiro",
+      name: "Forasteiro",
+      email: "forasteiro@vizinha.local",
+      organizacao: "ONG Vizinha",
+      ativo: true,
+      criado_em: Date.now(),
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: vizinhaId,
+      permissions: ["dogs.read"],
+    });
+    return userId;
+  });
+
+  await asUser(t, adminId, async (client) => {
+    const ficha = await client.query(api.users.get, { userId: brunoId });
+    expect(ficha.nome).toBe("Bruno");
+
+    await expect(
+      client.query(api.users.get, { userId: forasteiroId }),
+    ).rejects.toThrow(/não encontrad/i);
+  });
+});
+
 test("listOrganizations so devolve as afiliacoes da propria ONG", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);
