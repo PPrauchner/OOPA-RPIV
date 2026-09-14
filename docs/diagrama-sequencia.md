@@ -6,7 +6,7 @@ Registro de uma ocorrência (categoria, gravidade, descrição, fotos) associada
 
 **Ator Principal** Voluntário de Campo, Veterinário ou Coordenador da ONG — qualquer um pode executar
 
-![Registrar Ocorrência Animal](../assets/diagrama-de-sequencia-uc01-registrar-ocorrencia-animal.png)
+<img width="1967" height="1328" alt="UC01 (3)" src="https://github.com/user-attachments/assets/ad83378c-54e0-4331-a1f4-6642d509b5e8" />
 
 ------------------------------------------------------
 #### UC02 — Gerenciar denúncia pública
