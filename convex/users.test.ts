@@ -376,3 +376,86 @@ test("organizacao do convite continua texto livre e nao vira ONG", async () => {
   expect(organizacoes).toHaveLength(1);
   expect(membership?.organization_id).toBe(organizacoes[0]._id);
 });
+
+test("desativar exige que a conta tenha vinculo com a ONG do ator", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+
+  const forasteiroId = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    const userId = await ctx.db.insert("users", {
+      nome: "Forasteiro",
+      name: "Forasteiro",
+      email: "forasteiro@vizinha.local",
+      organizacao: "ONG Vizinha",
+      ativo: true,
+      criado_em: Date.now(),
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: vizinhaId,
+      permissions: ["dogs.read"],
+    });
+    return userId;
+  });
+
+  await asUser(t, adminId, async (client) => {
+    await expect(
+      client.mutation(api.users.deactivate, { userId: forasteiroId }),
+    ).rejects.toThrow(/não encontrad/i);
+    await expect(
+      client.mutation(api.users.setVeterinario, {
+        userId: forasteiroId,
+        veterinario: true,
+      }),
+    ).rejects.toThrow(/não encontrad/i);
+  });
+
+  // A conta segue ativa na ONG dela: desativar e global e nao pode vir de fora.
+  const forasteiro = await t.run(
+    async (ctx) => await ctx.db.get("users", forasteiroId),
+  );
+  expect(forasteiro?.ativo).toBe(true);
+  expect(forasteiro?.veterinario).toBeUndefined();
+});
+
+test("listOrganizations so devolve as afiliacoes da propria ONG", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  await seedUser(t, {
+    nome: "Bruno",
+    email: "bruno@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    const userId = await ctx.db.insert("users", {
+      nome: "Forasteiro",
+      name: "Forasteiro",
+      email: "forasteiro@vizinha.local",
+      organizacao: "Prefeitura de Pelotas",
+      ativo: true,
+      criado_em: Date.now(),
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: vizinhaId,
+      permissions: ["dogs.read"],
+    });
+  });
+
+  const afiliacoes = await asUser(t, adminId, async (client) =>
+    client.query(api.users.listOrganizations, {}),
+  );
+
+  expect(afiliacoes).toEqual(["ONG OOPA"]);
+});

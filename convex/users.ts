@@ -39,6 +39,8 @@ import {
 import {
   getMembership,
   insertMembership,
+  isMembershipEffective,
+  listOrganizationUsers,
   resolveDefaultMembership,
   resolveMembershipPermissions,
   setMembershipPermissions,
@@ -213,9 +215,12 @@ export const listOrganizations = query({
   handler: async (ctx) => {
     const actor = await getCurrentUser(ctx);
     requireAnyPermission(actor, ["users.invite", "users.manage_permissions"]);
+    const membership = requireMembership(actor);
 
-    const users = await ctx.db.query("users").take(500);
-    return [...new Set(users.map((user) => user.organizacao))].sort((a, b) =>
+    // O filtro da lista de equipe: as afiliacoes que aparecem nela, e so as
+    // dela. Varrer `users` devolveria o texto livre de todas as ONGs da base.
+    const members = await listOrganizationUsers(ctx, membership.organization_id);
+    return [...new Set(members.map((user) => user.organizacao))].sort((a, b) =>
       a.localeCompare(b, "pt-BR"),
     );
   },
@@ -447,6 +452,12 @@ export const setVeterinario = mutation({
       throw notFound("Usuário");
     }
 
+    // A ONG so mexe em quem e dela: sem o vinculo, a conta e de outro tenant.
+    const membership = await getMembership(ctx, args.userId, organizationId);
+    if (!membership) {
+      throw notFound("Usuário");
+    }
+
     await ctx.db.patch(args.userId, {
       veterinario: args.veterinario,
       atualizado_em: Date.now(),
@@ -499,6 +510,17 @@ export const deactivate = mutation({
 
     const user = await ctx.db.get("users", args.userId);
     if (!user) {
+      throw notFound("Usuário");
+    }
+
+    // Sem o vinculo efetivo, a guarda do ultimo gerente passaria trivialmente e
+    // a desativacao atingiria a conta em **todas** as ONGs dela.
+    const membership = await getMembership(
+      ctx,
+      args.userId,
+      actorMembership.organization_id,
+    );
+    if (!membership || !isMembershipEffective(membership)) {
       throw notFound("Usuário");
     }
 
