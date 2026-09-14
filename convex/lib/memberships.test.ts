@@ -8,6 +8,7 @@ import schema from "../schema";
 import {
   insertMembership,
   listActiveMemberships,
+  listOrganizationMembers,
   resolveMembershipPermissions,
 } from "./memberships";
 import { insertOrganization } from "./organizations";
@@ -103,4 +104,49 @@ test("vinculo pendente ou inativo nao concede permissao", async () => {
   expect(permissions.pendente).toEqual([]);
   expect(permissions.inativa).toEqual([]);
   expect(permissions.vinculosAtivos).toBe(0);
+});
+
+test("listOrganizationMembers traz as permissoes do vinculo e respeita o teto", async () => {
+  const t = convexTest(schema, modules);
+
+  const organizationId = await t.run(async (ctx) => {
+    const organizationId = await insertOrganization(ctx, {
+      nome: "ONG OOPA",
+      cidade: "Bage",
+      slug: "oopa",
+    });
+
+    for (let indice = 0; indice < 5; indice += 1) {
+      const userId = await seedAccount(ctx, `conta${indice}@ong.local`);
+      await insertMembership(ctx, {
+        user_id: userId,
+        organization_id: organizationId,
+        permissions: ["dogs.read"],
+      });
+    }
+
+    // Vinculo pendente nao entra: a pessoa ainda nao aceitou.
+    const pendenteId = await seedAccount(ctx, "pendente@ong.local");
+    await insertMembership(ctx, {
+      user_id: pendenteId,
+      organization_id: organizationId,
+      permissions: ["dogs.edit"],
+      aceite: "pendente",
+    });
+
+    return organizationId;
+  });
+
+  const todos = await t.run(
+    async (ctx) => await listOrganizationMembers(ctx, organizationId),
+  );
+  expect(todos).toHaveLength(5);
+  expect(todos.every((member) => member.permissions.includes("dogs.read"))).toBe(
+    true,
+  );
+
+  const limitados = await t.run(
+    async (ctx) => await listOrganizationMembers(ctx, organizationId, 2),
+  );
+  expect(limitados).toHaveLength(2);
 });

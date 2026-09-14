@@ -76,10 +76,21 @@ export async function listActiveMemberships(
  * pertence a esta organizacao e o vinculo efetivo, nao o texto livre de
  * `users.organizacao`.
  */
-export async function listOrganizationUsers(
+export type OrganizationMember = {
+  user: Doc<"users">;
+  permissions: Permission[];
+};
+
+/**
+ * As contas ativas de uma ONG **com as permissoes do vinculo**. Quem precisa
+ * das duas coisas le daqui: o vinculo ja foi carregado, e consulta-lo de novo
+ * por conta seria uma ida ao banco por usuario.
+ */
+export async function listOrganizationMembers(
   ctx: MembershipCtx,
   organizationId: Id<"organizations">,
-): Promise<Doc<"users">[]> {
+  limit?: number,
+): Promise<OrganizationMember[]> {
   const memberships = await ctx.db
     .query("memberships")
     .withIndex("by_organization_and_active", (q) =>
@@ -87,18 +98,29 @@ export async function listOrganizationUsers(
     )
     .collect();
 
-  const users: Doc<"users">[] = [];
+  const members: OrganizationMember[] = [];
   for (const membership of memberships) {
     if (!isMembershipEffective(membership)) {
       continue;
     }
     const user = await ctx.db.get("users", membership.user_id);
     if (user?.ativo) {
-      users.push(user);
+      members.push({ user, permissions: [...membership.permissions] });
+    }
+    if (limit !== undefined && members.length >= limit) {
+      break;
     }
   }
 
-  return users;
+  return members;
+}
+
+export async function listOrganizationUsers(
+  ctx: MembershipCtx,
+  organizationId: Id<"organizations">,
+): Promise<Doc<"users">[]> {
+  const members = await listOrganizationMembers(ctx, organizationId);
+  return members.map((member) => member.user);
 }
 
 export async function resolveMembershipPermissions(

@@ -2,7 +2,10 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { normalizeMicrochip } from "../domainValidators";
 import type { Permission } from "../permissions";
-import { listOrganizationUsers, resolveMembershipPermissions } from "./memberships";
+import { listOrganizationMembers } from "./memberships";
+
+/** Teto do disparo dentro de uma mutation: o fan-out nao pode ser ilimitado. */
+const MAX_FAN_OUT_USERS = 200;
 
 type NotificationType = Doc<"notifications">["tipo"];
 type EntityType = NonNullable<Doc<"notifications">["entidade_tipo"]>;
@@ -48,17 +51,16 @@ export async function fanOutNotification(
     entidade_id?: string;
   },
 ): Promise<number> {
-  const users = await listOrganizationUsers(ctx, args.organizationId);
+  const members = await listOrganizationMembers(
+    ctx,
+    args.organizationId,
+    MAX_FAN_OUT_USERS,
+  );
 
   const now = Date.now();
   let count = 0;
 
-  for (const user of users) {
-    const permissions = await resolveMembershipPermissions(
-      ctx,
-      user._id,
-      args.organizationId,
-    );
+  for (const { user, permissions } of members) {
     if (!args.shouldNotify({ ...user, permissions })) {
       continue;
     }
