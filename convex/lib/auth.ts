@@ -38,7 +38,7 @@ export async function getCurrentUser(ctx: AuthCtx): Promise<AuthenticatedUser> {
     throw userInactive();
   }
 
-  const ativa = await resolveActiveMembership(ctx, user._id);
+  const ativa = await resolveActiveMembership(ctx, user);
 
   return {
     ...user,

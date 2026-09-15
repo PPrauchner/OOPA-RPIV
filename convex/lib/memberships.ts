@@ -170,20 +170,23 @@ export type ActiveMembership = {
  * Uma ONG suspensa e simplesmente **filtrada** da resolucao, em vez de travar
  * a sessao inteira: quem tem vinculo com ela e com outra, ativa, entra na
  * ativa — inclusive quando era ela a escolhida.
+ *
+ * Recebe o **documento** da conta, e nao o `Id`: quem chama na autenticacao
+ * (`getCurrentUser`) ja o carregou, e relê-lo aqui custaria uma ida ao banco
+ * em toda requisicao autenticada.
  */
 export async function resolveActiveMembership(
   ctx: MembershipCtx,
-  userId: Id<"users">,
+  user: Doc<"users">,
 ): Promise<ActiveMembership | null> {
-  const candidatas = await listEligibleMemberships(ctx, userId);
+  const candidatas = await listEligibleMemberships(ctx, user._id);
 
   if (candidatas.length === 0) {
     return null;
   }
 
-  const user = await ctx.db.get("users", userId);
   const escolhida = candidatas.find(
-    (candidata) => candidata.organization._id === user?.active_organization_id,
+    (candidata) => candidata.organization._id === user.active_organization_id,
   );
   if (escolhida) {
     return escolhida;
@@ -229,7 +232,12 @@ export async function resolveDefaultMembership(
   ctx: MembershipCtx,
   userId: Id<"users">,
 ): Promise<Doc<"memberships"> | null> {
-  const ativa = await resolveActiveMembership(ctx, userId);
+  const user = await ctx.db.get("users", userId);
+  if (!user) {
+    return null;
+  }
+
+  const ativa = await resolveActiveMembership(ctx, user);
   return ativa?.membership ?? null;
 }
 
