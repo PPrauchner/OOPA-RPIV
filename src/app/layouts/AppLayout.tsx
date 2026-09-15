@@ -13,6 +13,7 @@ import {
   type NavSection,
 } from "@/app/layouts/navigation";
 import { GlobalSearch } from "@/components/GlobalSearch";
+import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { Button } from "@/components/ui/button";
@@ -212,6 +213,7 @@ export function AppLayout() {
     isAuthenticated ? {} : "skip",
   );
   const { pathname } = useLocation();
+  const organizationKey = activeOrganization?._id ?? "sem-ong";
   const access = { can, canAny };
   const sections = visibleNavSections(access);
   const activeSectionId = sectionIdForPath(pathname);
@@ -312,8 +314,18 @@ export function AppLayout() {
               listagem, rascunho de formulario, filtro escolhido. Dado da ONG
               anterior que sobrevive a troca e vazamento transitorio, ainda que
               para alguem autorizado nas duas.
+
+              Por isso o `Outlet` espera a query resolver: `undefined` e
+              "carregando", `null` e "sem ONG". Renderizar com uma key
+              provisoria remontaria a arvore inteira um round-trip depois, em
+              todo carregamento do app — efeitos rodando duas vezes e listagem
+              paginada reiniciando, sem troca nenhuma ter acontecido.
             */}
-            <Outlet key={activeOrganization?._id ?? "sem-ong"} />
+            {activeOrganization === undefined ? (
+              <LoadingSkeleton rows={4} />
+            ) : (
+              <Outlet key={organizationKey} />
+            )}
           </main>
         </div>
 

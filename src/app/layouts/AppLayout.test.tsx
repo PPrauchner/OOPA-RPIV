@@ -14,7 +14,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 const PRIMEIRA = { _id: "org_1", nome: "ONG Primeira", slug: "primeira" };
 const SEGUNDA = { _id: "org_2", nome: "ONG Segunda", slug: "segunda" };
-let ongAtiva: typeof PRIMEIRA | null = PRIMEIRA;
+let ongAtiva: typeof PRIMEIRA | null | undefined = PRIMEIRA;
 
 vi.mock("convex/react", () => ({
   useQuery: (reference: Parameters<typeof getFunctionName>[0]) =>
@@ -250,5 +250,31 @@ describe("AppLayout e a ONG ativa", () => {
     );
 
     expect(screen.getByRole("textbox", { name: "Rascunho" })).toHaveValue("");
+  });
+
+  it("segura a página enquanto a ONG ativa não resolveu, em vez de montá-la duas vezes", () => {
+    ongAtiva = undefined;
+    mockUsePermissions.mockReturnValue({
+      user: { nome: "Ana" },
+      isAuthenticated: true,
+      can: () => true,
+      canAny: () => true,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route element={<AppLayout />} path="/">
+            <Route element={<PaginaComEstado />} index />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // "Carregando" e "sem ONG" sao estados diferentes: renderizar a pagina com
+    // uma key provisoria a remontaria um round-trip depois, em todo
+    // carregamento do app.
+    expect(screen.queryByRole("textbox", { name: "Rascunho" })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeInTheDocument();
   });
 });
