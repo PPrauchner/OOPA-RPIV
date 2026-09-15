@@ -507,6 +507,55 @@ test("aceitar convite de conta existente efetiva o vinculo sem criar senha", asy
   ).toEqual(["dogs.edit"]);
 });
 
+test("o log de convite aceito cai na ONG do convite, nao na ONG ativa da conta", async () => {
+  const t = convexTest(schema, modules);
+  const carlaId = await seedUser(t, {
+    nome: "Carla Agente",
+    email: "carla@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  const token = "token-ong-do-convite";
+  const vizinhaId = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    await insertMembership(ctx, {
+      user_id: carlaId,
+      organization_id: vizinhaId,
+      permissions: ["dogs.edit"],
+      aceite: "pendente",
+    });
+    await ctx.db.insert("user_invites", {
+      organization_id: vizinhaId,
+      user_id: carlaId,
+      email: "carla@ong.local",
+      conta_existente: true,
+      token_hash: await hashToken(token),
+      expires_at: Date.now() + INVITE_TTL_MS,
+      criado_em: Date.now(),
+      criado_por: carlaId,
+    });
+    // A ONG escolhida no seletor e a outra: e ela que a resolucao da sessao
+    // devolveria, e nao e onde o convite foi aceito.
+    await ctx.db.patch(carlaId, {
+      active_organization_id: await ensureTestOrganization(ctx),
+    });
+    return vizinhaId;
+  });
+
+  await t.action(api.users.acceptInvite, { token });
+
+  const log = await t.run(async (ctx) => {
+    const logs = await ctx.db.query("audit_logs").collect();
+    return logs.find((registro) => registro.action === "users.accept_invite") ?? null;
+  });
+
+  expect(log?.organization_id).toBe(vizinhaId);
+});
+
 test("desativar exige que a conta tenha vinculo com a ONG do ator", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);

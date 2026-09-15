@@ -938,6 +938,7 @@ export const acceptInvite = action({
 
     await ctx.runMutation(internal.users.auditInviteAccepted, {
       userId: invite.userId,
+      organizationId: invite.organizationId,
       email: invite.email,
     });
 
@@ -948,18 +949,16 @@ export const acceptInvite = action({
 export const auditInviteAccepted = internalMutation({
   args: {
     userId: v.id("users"),
+    organizationId: v.id("organizations"),
     email: v.string(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    // O log de auditoria e da ONG. Conta sem vinculo efetivo nao tem onde
-    // registrar — e o evento e da conta, nao de uma organizacao.
-    const membership = await resolveDefaultMembership(ctx, args.userId);
-    if (!membership) {
-      return null;
-    }
+    // A ONG do log e a **do convite**, nao a ONG ativa da conta: quem aceita um
+    // convite da ONG B pode ter a ONG A escolhida no seletor, e o registro
+    // cairia onde o evento nao aconteceu.
     await recordAudit(ctx, {
-      organizationId: membership.organization_id,
+      organizationId: args.organizationId,
       actorUserId: args.userId,
       action: "users.accept_invite",
       entityType: "user",
