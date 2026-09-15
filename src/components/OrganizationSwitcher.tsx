@@ -1,8 +1,10 @@
 import { useMutation, useQuery } from "convex/react";
+import { useState } from "react";
 
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { Select } from "@/components/ui/select";
+import { getErrorMessage } from "@/lib/auth-errors";
 
 /**
  * O seletor da ONG ativa. **Some para quem tem um vínculo só** — o sistema não
@@ -18,26 +20,44 @@ export function OrganizationSwitcher() {
   const organizations = useQuery(api.users.myOrganizations, {});
   const active = useQuery(api.users.activeOrganization, {});
   const setActiveOrganization = useMutation(api.users.setActiveOrganization);
+  const [error, setError] = useState<string | null>(null);
+
+  // A troca pode ser recusada entre o render e o clique — vínculo revogado, ONG
+  // suspensa. Sem tratar, o `value` controlado volta sozinho para a ONG
+  // anterior e a pessoa não fica sabendo por quê.
+  const trocarOrganizacao = async (organizationId: Id<"organizations">) => {
+    setError(null);
+    try {
+      await setActiveOrganization({ organizationId });
+    } catch (trocaError) {
+      setError(getErrorMessage(trocaError, "Não foi possível trocar de organização."));
+    }
+  };
 
   if (!organizations || organizations.length < 2) {
     return null;
   }
 
   return (
-    <Select
-      aria-label="Organização ativa"
-      onChange={(event) =>
-        void setActiveOrganization({
-          organizationId: event.target.value as Id<"organizations">,
-        })
-      }
-      value={active?._id ?? ""}
-    >
-      {organizations.map((organization) => (
-        <option key={organization._id} value={organization._id}>
-          {organization.nome}
-        </option>
-      ))}
-    </Select>
+    <div className="flex flex-col gap-1">
+      <Select
+        aria-label="Organização ativa"
+        onChange={(event) =>
+          void trocarOrganizacao(event.target.value as Id<"organizations">)
+        }
+        value={active?._id ?? ""}
+      >
+        {organizations.map((organization) => (
+          <option key={organization._id} value={organization._id}>
+            {organization.nome}
+          </option>
+        ))}
+      </Select>
+      {error ? (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }

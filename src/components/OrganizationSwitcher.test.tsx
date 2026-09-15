@@ -33,6 +33,7 @@ function renderSwitcher(
 beforeEach(() => {
   mockUseQuery.mockReset();
   mockSetActiveOrganization.mockReset();
+  mockSetActiveOrganization.mockResolvedValue(null);
 });
 
 describe("OrganizationSwitcher", () => {
@@ -69,5 +70,19 @@ describe("OrganizationSwitcher", () => {
     );
 
     expect(mockSetActiveOrganization).toHaveBeenCalledWith({ organizationId: "org_2" });
+  });
+
+  it("mostra o erro quando a troca é recusada", async () => {
+    mockSetActiveOrganization.mockRejectedValue(new Error("Organização não encontrada."));
+    renderSwitcher([PRIMEIRA, SEGUNDA]);
+
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /organização ativa/i }),
+      "org_2",
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Organização não encontrada.",
+    );
   });
 });
