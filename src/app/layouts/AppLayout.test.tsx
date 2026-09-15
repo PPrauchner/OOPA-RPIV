@@ -33,8 +33,23 @@ vi.mock("@/components/ProtectedRoute", () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+/**
+ * A busca tambem guarda estado local — o termo digitado e o painel aberto. O
+ * dublê mantem um campo controlado para a sonda: se o texto sobrevive a troca
+ * de ONG, o resultado da ONG anterior tambem sobreviveria.
+ */
 vi.mock("@/components/GlobalSearch", () => ({
-  GlobalSearch: () => <div data-testid="global-search" />,
+  GlobalSearch: () => {
+    const [termo, setTermo] = useState("");
+
+    return (
+      <input
+        aria-label="Busca global"
+        onChange={(event) => setTermo(event.target.value)}
+        value={termo}
+      />
+    );
+  },
 }));
 
 function renderLayout(permissions: string[], pathname = "/") {
@@ -250,6 +265,25 @@ describe("AppLayout e a ONG ativa", () => {
     );
 
     expect(screen.getByRole("textbox", { name: "Rascunho" })).toHaveValue("");
+  });
+
+  it("descarta tambem o estado da busca global ao trocar de organização", async () => {
+    const { rerender } = renderLayout(ALL);
+
+    const busca = screen.getAllByRole("textbox", { name: "Busca global" })[0];
+    await userEvent.type(busca, "rex");
+    expect(busca).toHaveValue("rex");
+
+    ongAtiva = SEGUNDA;
+    rerender(
+      <MemoryRouter initialEntries={["/"]}>
+        <AppLayout />
+      </MemoryRouter>,
+    );
+
+    for (const busca of screen.getAllByRole("textbox", { name: "Busca global" })) {
+      expect(busca).toHaveValue("");
+    }
   });
 
   it("segura a página enquanto a ONG ativa não resolveu, em vez de montá-la duas vezes", () => {

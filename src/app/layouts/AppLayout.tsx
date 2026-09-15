@@ -235,7 +235,7 @@ export function AppLayout() {
               <BrandMark subtitle="Gestão da ONG" />
             </NavLink>
             <OrganizationSwitcher />
-            <GlobalSearch variant="sidebar" />
+            <GlobalSearch key={organizationKey} variant="sidebar" />
           </div>
 
           <nav
@@ -302,7 +302,7 @@ export function AppLayout() {
             </div>
             <div className="flex flex-col gap-2 px-4 pb-3">
               <OrganizationSwitcher />
-              <GlobalSearch />
+              <GlobalSearch key={organizationKey} />
             </div>
           </header>
 
