@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -17,6 +18,7 @@ import { getErrorMessage } from "@/lib/auth-errors";
  * `AppLayout`, remontando a aplicação pela ONG ativa.
  */
 export function OrganizationSwitcher() {
+  const navigate = useNavigate();
   const organizations = useQuery(api.users.myOrganizations, {});
   const active = useQuery(api.users.activeOrganization, {});
   const setActiveOrganization = useMutation(api.users.setActiveOrganization);
@@ -29,6 +31,10 @@ export function OrganizationSwitcher() {
     setError(null);
     try {
       await setActiveOrganization({ organizationId });
+      // A rota atual aponta para registro da ONG anterior, e o isolamento
+      // devolve `null` para id alheio: ficar nela faria a página renascer
+      // direto em "não encontrado".
+      void navigate("/");
     } catch (trocaError) {
       setError(getErrorMessage(trocaError, "Não foi possível trocar de organização."));
     }

@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { getFunctionName } from "convex/server";
+import { useLocation } from "react-router-dom";
 
 import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";
 import { renderWithProviders } from "@/test/render";
@@ -19,6 +20,13 @@ vi.mock("convex/react", () => ({
 const PRIMEIRA = { _id: "org_1", nome: "ONG Primeira", slug: "primeira" };
 const SEGUNDA = { _id: "org_2", nome: "ONG Segunda", slug: "segunda" };
 
+/** Sonda da rota: a troca de ONG tem de sair da URL da ONG anterior. */
+function RotaAtual() {
+  const { pathname } = useLocation();
+
+  return <p>rota: {pathname}</p>;
+}
+
 function renderSwitcher(
   organizations: typeof PRIMEIRA[] | undefined,
   ativa: typeof PRIMEIRA | null = PRIMEIRA,
@@ -27,7 +35,13 @@ function renderSwitcher(
     getFunctionName(reference).includes("myOrganizations") ? organizations : ativa,
   );
 
-  return renderWithProviders(<OrganizationSwitcher />);
+  return renderWithProviders(
+    <>
+      <OrganizationSwitcher />
+      <RotaAtual />
+    </>,
+    { route: "/dogs/dog_da_ong_anterior" },
+  );
 }
 
 beforeEach(() => {
@@ -72,7 +86,20 @@ describe("OrganizationSwitcher", () => {
     expect(mockSetActiveOrganization).toHaveBeenCalledWith({ organizationId: "org_2" });
   });
 
-  it("mostra o erro quando a troca é recusada", async () => {
+  it("volta para o início ao trocar, em vez de ficar na rota da ONG anterior", async () => {
+    renderSwitcher([PRIMEIRA, SEGUNDA]);
+
+    expect(screen.getByText("rota: /dogs/dog_da_ong_anterior")).toBeInTheDocument();
+
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /organização ativa/i }),
+      "org_2",
+    );
+
+    expect(screen.getByText("rota: /")).toBeInTheDocument();
+  });
+
+  it("mostra o erro quando a troca é recusada, e não sai da rota", async () => {
     mockSetActiveOrganization.mockRejectedValue(new Error("Organização não encontrada."));
     renderSwitcher([PRIMEIRA, SEGUNDA]);
 
@@ -84,5 +111,6 @@ describe("OrganizationSwitcher", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Organização não encontrada.",
     );
+    expect(screen.getByText("rota: /dogs/dog_da_ong_anterior")).toBeInTheDocument();
   });
 });
