@@ -48,9 +48,17 @@ export function OrganizationSwitcher() {
     <div className="flex flex-col gap-1">
       <Select
         aria-label="Organização ativa"
-        onChange={(event) =>
-          void trocarOrganizacao(event.target.value as Id<"organizations">)
-        }
+        onChange={(event) => {
+          // O valor do `select` é string. Em vez de afirmar que ele é um
+          // `Id<"organizations">`, procuramos a ONG na lista que montou as
+          // opções: o id sai tipado de lá, e valor fora da lista não vira troca.
+          const escolhida = organizations.find(
+            (organization) => organization._id === event.target.value,
+          );
+          if (escolhida) {
+            void trocarOrganizacao(escolhida._id);
+          }
+        }}
         value={active?._id ?? ""}
       >
         {organizations.map((organization) => (
