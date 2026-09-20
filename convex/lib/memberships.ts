@@ -152,7 +152,15 @@ export type ActiveMembership = {
  *    lugar para operar;
  * 2. a **ONG** precisa estar operante (`isOrganizationOperational`). ONG
  *    suspensa nao abre sessao de trabalho;
- * 3. sobrando mais de uma candidata, vale a do vinculo mais antigo.
+ * 3. sobrando mais de uma candidata, vence a que a pessoa **escolheu** no
+ *    seletor (`users.active_organization_id`, issue #24); sem escolha — ou com
+ *    uma escolha que nao passa nos dois filtros acima — vale a do vinculo mais
+ *    antigo.
+ *
+ * A escolha e preferencia, nao permissao: ela so reordena candidatas que ja
+ * passaram pelos filtros. Um campo apontando para ONG de onde a pessoa saiu,
+ * para ONG suspensa ou para ONG onde ela nunca teve vinculo simplesmente nao
+ * encontra candidata, e a resolucao segue como se nao houvesse escolha.
  *
  * Quem tem um vinculo efetivo so — o caso de hoje — entra direto nele, sem
  * etapa adicional. Quem nao tem nenhum fica **sem ONG ativa**: a conta existe
@@ -161,25 +169,27 @@ export type ActiveMembership = {
  *
  * Uma ONG suspensa e simplesmente **filtrada** da resolucao, em vez de travar
  * a sessao inteira: quem tem vinculo com ela e com outra, ativa, entra na
- * ativa. A tela do seletor e a troca sem logout sao da #24; esta fatia entrega
- * so a resolucao e o que a sessao expoe (ver `convex/session.ts`).
+ * ativa — inclusive quando era ela a escolhida.
+ *
+ * Recebe o **documento** da conta, e nao o `Id`: quem chama na autenticacao
+ * (`getCurrentUser`) ja o carregou, e relê-lo aqui custaria uma ida ao banco
+ * em toda requisicao autenticada.
  */
 export async function resolveActiveMembership(
   ctx: MembershipCtx,
-  userId: Id<"users">,
+  user: Doc<"users">,
 ): Promise<ActiveMembership | null> {
-  const memberships = await listActiveMemberships(ctx, userId);
-
-  const candidatas: ActiveMembership[] = [];
-  for (const membership of memberships) {
-    const organization = await ctx.db.get("organizations", membership.organization_id);
-    if (organization && isOrganizationOperational(organization)) {
-      candidatas.push({ membership, organization });
-    }
-  }
+  const candidatas = await listEligibleMemberships(ctx, user._id);
 
   if (candidatas.length === 0) {
     return null;
+  }
+
+  const escolhida = candidatas.find(
+    (candidata) => candidata.organization._id === user.active_organization_id,
+  );
+  if (escolhida) {
+    return escolhida;
   }
 
   return candidatas.reduce((maisAntiga, candidata) =>
@@ -190,6 +200,31 @@ export async function resolveActiveMembership(
 }
 
 /**
+ * As ONGs em que a conta **pode** operar: vinculo efetivo e organizacao
+ * operante. E a candidatura, nao a escolha — quem escolhe entre elas e
+ * `resolveActiveMembership`, e e esta mesma lista que o seletor da #24 mostra
+ * e a que a troca valida. Os tres lugares partilham o filtro de proposito:
+ * dois filtros que divergem sao um seletor que oferece uma ONG onde a sessao
+ * nao entra.
+ */
+export async function listEligibleMemberships(
+  ctx: MembershipCtx,
+  userId: Id<"users">,
+): Promise<ActiveMembership[]> {
+  const memberships = await listActiveMemberships(ctx, userId);
+
+  const candidatas: ActiveMembership[] = [];
+  for (const membership of memberships) {
+    const organization = await ctx.db.get("organizations", membership.organization_id);
+    if (organization && isOrganizationOperational(organization)) {
+      candidatas.push({ membership, organization });
+    }
+  }
+
+  return candidatas;
+}
+
+/**
  * So o vinculo da ONG ativa. Existe para quem nao precisa do documento da
  * organizacao junto — a resolucao e a mesma, em um lugar so.
  */
@@ -197,7 +232,12 @@ export async function resolveDefaultMembership(
   ctx: MembershipCtx,
   userId: Id<"users">,
 ): Promise<Doc<"memberships"> | null> {
-  const ativa = await resolveActiveMembership(ctx, userId);
+  const user = await ctx.db.get("users", userId);
+  if (!user) {
+    return null;
+  }
+
+  const ativa = await resolveActiveMembership(ctx, user);
   return ativa?.membership ?? null;
 }
 

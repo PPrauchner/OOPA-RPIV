@@ -1,6 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { useState } from "react";
+import { getFunctionName } from "convex/server";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { AppLayout } from "@/app/layouts/AppLayout";
 
@@ -10,8 +12,17 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: (): ReturnType<typeof mockUsePermissions> => mockUsePermissions(),
 }));
 
+const PRIMEIRA = { _id: "org_1", nome: "ONG Primeira", slug: "primeira" };
+const SEGUNDA = { _id: "org_2", nome: "ONG Segunda", slug: "segunda" };
+let ongAtiva: typeof PRIMEIRA | null | undefined = PRIMEIRA;
+
 vi.mock("convex/react", () => ({
-  useQuery: () => 0,
+  useQuery: (reference: Parameters<typeof getFunctionName>[0]) =>
+    getFunctionName(reference).includes("activeOrganization") ? ongAtiva : 0,
+}));
+
+vi.mock("@/components/OrganizationSwitcher", () => ({
+  OrganizationSwitcher: () => <div data-testid="organization-switcher" />,
 }));
 
 vi.mock("@convex-dev/auth/react", () => ({
@@ -22,8 +33,23 @@ vi.mock("@/components/ProtectedRoute", () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+/**
+ * A busca tambem guarda estado local — o termo digitado e o painel aberto. O
+ * dublê mantem um campo controlado para a sonda: se o texto sobrevive a troca
+ * de ONG, o resultado da ONG anterior tambem sobreviveria.
+ */
 vi.mock("@/components/GlobalSearch", () => ({
-  GlobalSearch: () => <div data-testid="global-search" />,
+  GlobalSearch: () => {
+    const [termo, setTermo] = useState("");
+
+    return (
+      <input
+        aria-label="Busca global"
+        onChange={(event) => setTermo(event.target.value)}
+        value={termo}
+      />
+    );
+  },
 }));
 
 function renderLayout(permissions: string[], pathname = "/") {
@@ -62,6 +88,7 @@ const ALL = [
 
 beforeEach(() => {
   mockUsePermissions.mockReset();
+  ongAtiva = PRIMEIRA;
 });
 
 describe("AppLayout", () => {
@@ -176,5 +203,112 @@ describe("AppLayout", () => {
       "Identificar",
       "Animais",
     ]);
+  });
+});
+
+/**
+ * Uma página que guarda estado local — o que sobreviveria a uma troca de ONG se
+ * a aplicação não fosse remontada. Serve de sonda: se o texto digitado ainda
+ * está em tela depois da troca, dado da ONG anterior também estaria.
+ */
+function PaginaComEstado() {
+  const [rascunho, setRascunho] = useState("");
+
+  return (
+    <input
+      aria-label="Rascunho"
+      onChange={(event) => setRascunho(event.target.value)}
+      value={rascunho}
+    />
+  );
+}
+
+describe("AppLayout e a ONG ativa", () => {
+  it("mostra o seletor de organização na sidebar e no cabeçalho móvel", () => {
+    renderLayout(ALL);
+
+    // Um por barra: a sidebar some no mobile, e o cabeçalho móvel some no
+    // desktop — quem tem mais de um vínculo precisa alcançar a troca nos dois.
+    expect(screen.getAllByTestId("organization-switcher")).toHaveLength(2);
+  });
+
+  it("descarta o estado da ONG anterior ao trocar de organização", async () => {
+    mockUsePermissions.mockReturnValue({
+      user: { nome: "Ana" },
+      isAuthenticated: true,
+      can: () => true,
+      canAny: () => true,
+    });
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route element={<AppLayout />} path="/">
+            <Route element={<PaginaComEstado />} index />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Rascunho" }), "ONG Primeira");
+    expect(screen.getByRole("textbox", { name: "Rascunho" })).toHaveValue("ONG Primeira");
+
+    ongAtiva = SEGUNDA;
+    rerender(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route element={<AppLayout />} path="/">
+            <Route element={<PaginaComEstado />} index />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("textbox", { name: "Rascunho" })).toHaveValue("");
+  });
+
+  it("descarta tambem o estado da busca global ao trocar de organização", async () => {
+    const { rerender } = renderLayout(ALL);
+
+    const busca = screen.getAllByRole("textbox", { name: "Busca global" })[0];
+    await userEvent.type(busca, "rex");
+    expect(busca).toHaveValue("rex");
+
+    ongAtiva = SEGUNDA;
+    rerender(
+      <MemoryRouter initialEntries={["/"]}>
+        <AppLayout />
+      </MemoryRouter>,
+    );
+
+    for (const busca of screen.getAllByRole("textbox", { name: "Busca global" })) {
+      expect(busca).toHaveValue("");
+    }
+  });
+
+  it("segura a página enquanto a ONG ativa não resolveu, em vez de montá-la duas vezes", () => {
+    ongAtiva = undefined;
+    mockUsePermissions.mockReturnValue({
+      user: { nome: "Ana" },
+      isAuthenticated: true,
+      can: () => true,
+      canAny: () => true,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route element={<AppLayout />} path="/">
+            <Route element={<PaginaComEstado />} index />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // "Carregando" e "sem ONG" sao estados diferentes: renderizar a pagina com
+    // uma key provisoria a remontaria um round-trip depois, em todo
+    // carregamento do app.
+    expect(screen.queryByRole("textbox", { name: "Rascunho" })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeInTheDocument();
   });
 });
