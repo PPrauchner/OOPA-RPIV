@@ -19,7 +19,7 @@ const NEXT_STEPS = [
 ];
 
 export function PublicReportConfirmationPage() {
-  const { id } = useParams();
+  const { slug, id } = useParams<{ slug: string; id: string }>();
 
   return (
     <Card className="mx-auto w-full max-w-lg">
@@ -65,7 +65,7 @@ export function PublicReportConfirmationPage() {
         </div>
 
         <Button asChild className="min-h-11" variant="outline">
-          <Link to="/denuncia">Enviar outra denúncia</Link>
+          <Link to={slug ? `/o/${slug}/denuncia` : "/login"}>Enviar outra denúncia</Link>
         </Button>
       </CardContent>
     </Card>
