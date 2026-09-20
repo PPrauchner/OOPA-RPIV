@@ -34,9 +34,9 @@
  *   três são anteriores a uma ONG resolvida: usar o builder nelas seria
  *   circular.
  * - **Portal público** (`convex/publicReports.ts`, `convex/bairros.ts`): o
- *   formulário de denúncia em `/denuncia` não exige login — `createUploadUrl`,
- *   `create` e `listPublicOptions` resolvem a ONG pela única organização
- *   ativa (`resolvePublicOrganization`, ver `convex/lib/organizations.ts`),
+ *   formulário de denúncia em `/o/{slug}/denuncia` não exige login — `createUploadUrl`,
+ *   `create` e `listPublicOptions` resolvem a ONG pelo slug da rota
+ *   (`resolvePublicOrganization`, ver `convex/lib/organizations.ts`),
  *   não por um vínculo autenticado.
  * - **Console da plataforma**: ainda não existe como código — é a issue #26
  *   (cadastro de ONG pelo time da plataforma, sem vínculo de domínio). Quando
