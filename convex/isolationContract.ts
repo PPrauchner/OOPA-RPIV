@@ -13,18 +13,28 @@
  * 2. **não abre** — acesso por id é recusado, sem devolver versão parcial;
  * 3. **não altera** — escrita é recusada e não deixa efeito colateral;
  * 4. **não revela** — a resposta é indistinguível da resposta para dado que
- *    não existe. Não basta recusar: código de erro, mensagem e contagem não
- *    podem diferir entre "não existe" e "existe em outra ONG".
+ *    não existe. Não basta recusar: código de erro, mensagem, contagem,
+ *    faceta e sugestão não podem diferir entre "não existe" e "existe em
+ *    outra ONG". Por isso as respostas são comparadas **inteiras**, e não
+ *    só pelo par código/mensagem.
  *
  * A quarta forma se aplica a **dado de domínio**. A existência de uma ONG na
  * plataforma é pública (o slug do portal é o link que ela mesma distribui),
  * então este helper nunca a impõe à raiz do tenant — é por isso que a #46
  * pode distinguir "slug inexistente" de "ONG suspensa" sem violar o contrato.
  *
+ * **Controle positivo.** Toda sonda é exercitada primeiro sobre um alvo da
+ * própria ONG e tem que *funcionar* ali. Sem isso o contrato mede o alvo
+ * alheio só contra o inexistente, e uma sonda mal configurada — argumento com
+ * typo, permissão que o ator não tem, alvo de formato errado — falha
+ * identicamente nas duas chamadas e reporta verde sem ter exercitado
+ * isolamento nenhum. Sendo este o mecanismo que as outras lanes consomem às
+ * cegas, uma passagem vácua é o erro mais caro possível aqui.
+ *
  * Teste por fronteira pública: as sondas chamam a função pública do Convex
  * como identidade autenticada. Não inspecionam o banco, não chamam handler
  * interno e não testam as regras de acesso como módulo isolado. A única
- * exceção é `estadoDoAlvo`, que existe só para provar ausência de efeito
+ * exceção é `targetState`, que existe só para provar ausência de efeito
  * colateral — é observação, não a asserção em si.
  *
  * Nota: este módulo não importa `vitest`. Uma falha é um `Error` com a
@@ -34,221 +44,339 @@
 import type { Id } from "./_generated/dataModel";
 import { asUser, type AuthenticatedTestClient, type ConvexTestClient } from "./testHelpers";
 
-/** A forma do contrato que a sonda exercita. */
-export type FormaDoContrato = "nao-lista" | "nao-abre" | "nao-altera";
+/**
+ * A forma do contrato que a sonda exercita.
+ *
+ * `does-not-reveal` é para operação que a ONG A tem direito de fazer e que
+ * mesmo assim pode denunciar dado alheio — o caso canônico é a checagem de
+ * unicidade, onde o erro "já existe" sobre um CPF ou microchip de outra ONG
+ * entrega o registro sem devolvê-lo. Ali não há recusa a afirmar: só a
+ * indistinguibilidade.
+ */
+export type ContractForm =
+  | "does-not-list"
+  | "does-not-open"
+  | "does-not-alter"
+  | "does-not-reveal";
 
 /**
  * Uma função pública do domínio, mais o que o contrato precisa saber para
- * julgá-la. `alvo` é o identificador do recurso — normalmente um `Id<...>`,
+ * julgá-la. O alvo é o identificador do recurso — normalmente um `Id<...>`,
  * mas pode ser um objeto quando a chamada precisa de mais de um campo.
  */
-export type Sonda<TAlvo> = {
+export type Probe<TTarget> = {
   /** Como a sonda aparece na mensagem de falha. Ex.: "dogs.get". */
-  nome: string;
-  forma: FormaDoContrato;
-  chamar: (client: AuthenticatedTestClient, alvo: TAlvo) => Promise<unknown>;
+  name: string;
+  form: ContractForm;
+  call: (client: AuthenticatedTestClient, target: TTarget) => Promise<unknown>;
   /**
-   * Só para `nao-lista`: os ids que a listagem devolveu. O contrato não
+   * Só para `does-not-list`: os ids que a listagem devolveu. O contrato não
    * adivinha o formato da página — cada domínio diz onde os ids estão.
    */
-  idsDoResultado?: (resultado: unknown) => string[];
+  resultIds?: (result: unknown) => string[];
   /**
-   * Só para `nao-lista`: a contagem que a função devolve à parte da lista
+   * Só para `does-not-list`: a contagem que a função devolve à parte da lista
    * (um total, uma faceta, um badge). Contagem que não fecha com a lista é
    * vazamento sem entrega de registro — é a quarta forma aplicada à listagem.
    */
-  contagem?: (resultado: unknown) => number;
+  count?: (result: unknown) => number;
+  /**
+   * O que comparar, quando a resposta legitimamente varia entre duas chamadas
+   * iguais — o id que uma criação devolve, um instante, uma URL assinada. Sem
+   * ele a quarta forma compara a resposta inteira, que é o padrão desejado:
+   * sugestão, faceta e badge entram na comparação por fazerem parte dela.
+   */
+  normalize?: (result: unknown) => unknown;
 };
 
-export type ContratoDeIsolamento<TAlvo> = {
+export type IsolationContract<TTarget> = {
   /** O domínio sob teste, para a mensagem de falha. Ex.: "dogs". */
-  dominio: string;
+  domain: string;
   /** A identidade da ONG A — quem tenta alcançar o recurso da ONG B. */
-  ator: Id<"users">;
+  actor: Id<"users">;
+  /**
+   * Um recurso da própria ONG A, do mesmo formato. É o controle positivo:
+   * cada sonda tem que funcionar sobre ele, senão o que ela mede sobre a ONG
+   * B não vale nada.
+   */
+  ownTarget: TTarget;
   /** O recurso que existe, mas pertence à ONG B. */
-  alvoDaOutraOng: TAlvo;
+  otherOrgTarget: TTarget;
   /**
    * Um alvo do mesmo formato que nunca existiu em ONG nenhuma. É o espelho
    * contra o qual a quarta forma é medida: a resposta para o recurso alheio
    * tem que ser igual à resposta para este.
    */
-  alvoInexistente: TAlvo;
+  missingTarget: TTarget;
   /** Como extrair o id do alvo, para conferir a listagem. */
-  idDoAlvo: (alvo: TAlvo) => string;
-  sondas: Sonda<TAlvo>[];
+  targetId: (target: TTarget) => string;
+  probes: Probe<TTarget>[];
   /**
    * O estado observável do recurso da ONG B. Chamado antes e depois das
-   * sondas de escrita para provar que a recusa não deixou efeito colateral.
+   * sondas para provar que a recusa não deixou efeito colateral. Obrigatório
+   * quando a tabela tem sonda de escrita.
    */
-  estadoDoAlvo?: () => Promise<unknown>;
+  targetState?: () => Promise<unknown>;
 };
 
-type Resposta =
-  | { tipo: "valor"; valor: unknown }
-  | { tipo: "erro"; code: unknown; message: unknown };
+type ProbeResponse =
+  | { kind: "value"; value: unknown }
+  | { kind: "error"; data: unknown; message: string };
 
-async function responder(executar: () => Promise<unknown>): Promise<Resposta> {
+async function respond(run: () => Promise<unknown>): Promise<ProbeResponse> {
   try {
-    return { tipo: "valor", valor: await executar() };
-  } catch (erro) {
-    const data = (erro as { data?: { code?: unknown; message?: unknown } }).data;
+    return { kind: "value", value: await run() };
+  } catch (error) {
     return {
-      tipo: "erro",
-      code: data?.code,
-      message: data?.message ?? (erro as Error).message,
+      kind: "error",
+      data: (error as { data?: unknown }).data,
+      message: (error as Error).message,
     };
   }
 }
 
-function descrever(resposta: Resposta): string {
-  return resposta.tipo === "valor"
-    ? `valor ${JSON.stringify(resposta.valor)}`
-    : `erro ${String(resposta.code)} "${String(resposta.message)}"`;
+function describe(response: ProbeResponse): string {
+  return response.kind === "value"
+    ? `valor ${JSON.stringify(response.value)}`
+    : `erro ${JSON.stringify(response.data ?? response.message)}`;
+}
+
+/**
+ * O que entra na comparação da quarta forma. O id do alvo é mascarado porque
+ * ele é o que o chamador já sabe: uma mensagem de erro que repete o id pedido
+ * difere entre as duas chamadas sem revelar nada.
+ */
+function comparable<TTarget>(
+  contract: IsolationContract<TTarget>,
+  probe: Probe<TTarget>,
+  response: ProbeResponse,
+  target: TTarget,
+): string {
+  const payload =
+    response.kind === "value"
+      ? { kind: "value", value: probe.normalize?.(response.value) ?? response.value }
+      : { kind: "error", data: response.data, message: response.message };
+
+  return JSON.stringify(payload).split(contract.targetId(target)).join("<alvo>");
 }
 
 /** Vazio é `null`, `undefined` ou lista sem itens — nunca um documento parcial. */
-function ehVazio(valor: unknown): boolean {
-  if (valor === null || valor === undefined) {
+function isEmpty(value: unknown): boolean {
+  if (value === null || value === undefined) {
     return true;
   }
-  return Array.isArray(valor) && valor.length === 0;
+  return Array.isArray(value) && value.length === 0;
 }
 
-function falhar(dominio: string, sonda: string, forma: string, detalhe: string): never {
-  throw new Error(
-    `[contrato de isolamento] ${dominio} · ${sonda} · ${forma}\n${detalhe}`,
-  );
+function fail(domain: string, probe: string, form: string, detail: string): never {
+  throw new Error(`[contrato de isolamento] ${domain} · ${probe} · ${form}\n${detail}`);
 }
 
-async function afirmarNaoLista<TAlvo>(
+/**
+ * O controle positivo: a mesma sonda, sobre um recurso da própria ONG, tem
+ * que funcionar. Sonda que falha aqui não estava medindo isolamento.
+ */
+async function assertProbeWorksOnOwnTarget<TTarget>(
   t: ConvexTestClient,
-  contrato: ContratoDeIsolamento<TAlvo>,
-  sonda: Sonda<TAlvo>,
+  contract: IsolationContract<TTarget>,
+  probe: Probe<TTarget>,
 ): Promise<void> {
-  if (!sonda.idsDoResultado) {
-    falhar(
-      contrato.dominio,
-      sonda.nome,
-      "não lista",
-      "a sonda de listagem precisa de `idsDoResultado` — o contrato não adivinha o formato da página.",
+  const response = await respond(() =>
+    asUser(t, contract.actor, (client) => probe.call(client, contract.ownTarget)),
+  );
+
+  if (response.kind === "error") {
+    fail(
+      contract.domain,
+      probe.name,
+      "controle positivo",
+      `a sonda falhou sobre o recurso da própria ONG: ${describe(response)}\n` +
+        "enquanto ela não funciona aqui, o que ela mede sobre a ONG B não prova isolamento nenhum.",
     );
   }
 
-  const resultado = await asUser(t, contrato.ator, (client) =>
-    sonda.chamar(client, contrato.alvoDaOutraOng),
+  if (probe.form === "does-not-list") {
+    const ids = probe.resultIds!(response.value);
+    const ownId = contract.targetId(contract.ownTarget);
+    if (!ids.includes(ownId)) {
+      fail(
+        contract.domain,
+        probe.name,
+        "controle positivo",
+        `a listagem da ONG A não trouxe ${ownId}, que é dela — uma listagem vazia satisfaz "não lista" sem provar nada.`,
+      );
+    }
+    return;
+  }
+
+  if (probe.form === "does-not-open" && isEmpty(response.value)) {
+    fail(
+      contract.domain,
+      probe.name,
+      "controle positivo",
+      "a sonda devolveu vazio sobre o recurso da própria ONG — ela responderia vazio para qualquer coisa.",
+    );
+  }
+}
+
+async function assertDoesNotList<TTarget>(
+  t: ConvexTestClient,
+  contract: IsolationContract<TTarget>,
+  probe: Probe<TTarget>,
+): Promise<void> {
+  const result = await asUser(t, contract.actor, (client) =>
+    probe.call(client, contract.otherOrgTarget),
   );
 
-  const ids = sonda.idsDoResultado(resultado);
-  const idAlheio = contrato.idDoAlvo(contrato.alvoDaOutraOng);
+  const ids = probe.resultIds!(result);
+  const foreignId = contract.targetId(contract.otherOrgTarget);
 
-  if (ids.includes(idAlheio)) {
-    falhar(
-      contrato.dominio,
-      sonda.nome,
+  if (ids.includes(foreignId)) {
+    fail(
+      contract.domain,
+      probe.name,
       "não lista",
-      `a listagem da ONG A trouxe ${idAlheio}, que pertence à ONG B.`,
+      `a listagem da ONG A trouxe ${foreignId}, que pertence à ONG B.`,
     );
   }
 
   // Quarta forma na listagem: a contagem não pode denunciar o que a lista
   // não entrega.
-  if (sonda.contagem) {
-    const contagem = sonda.contagem(resultado);
-    if (contagem !== ids.length) {
-      falhar(
-        contrato.dominio,
-        sonda.nome,
+  if (probe.count) {
+    const count = probe.count(result);
+    if (count !== ids.length) {
+      fail(
+        contract.domain,
+        probe.name,
         "não revela",
-        `a contagem (${contagem}) não fecha com a lista (${ids.length}) — sobra de outra ONG aparece no total.`,
+        `a contagem (${count}) não fecha com a lista (${ids.length}) — sobra de outra ONG aparece no total.`,
       );
     }
   }
 }
 
-async function afirmarIndistinguivel<TAlvo>(
+async function assertIndistinguishable<TTarget>(
   t: ConvexTestClient,
-  contrato: ContratoDeIsolamento<TAlvo>,
-  sonda: Sonda<TAlvo>,
-  formaLegivel: string,
+  contract: IsolationContract<TTarget>,
+  probe: Probe<TTarget>,
+  readableForm: string,
 ): Promise<void> {
-  const sobreAlheio = await responder(() =>
-    asUser(t, contrato.ator, (client) => sonda.chamar(client, contrato.alvoDaOutraOng)),
+  const onForeign = await respond(() =>
+    asUser(t, contract.actor, (client) => probe.call(client, contract.otherOrgTarget)),
   );
-  const sobreInexistente = await responder(() =>
-    asUser(t, contrato.ator, (client) => sonda.chamar(client, contrato.alvoInexistente)),
+  const onMissing = await respond(() =>
+    asUser(t, contract.actor, (client) => probe.call(client, contract.missingTarget)),
   );
 
-  // Não abre / não altera: o recurso alheio nunca volta, nem parcialmente.
-  if (sobreAlheio.tipo === "valor" && !ehVazio(sobreAlheio.valor)) {
-    falhar(
-      contrato.dominio,
-      sonda.nome,
-      formaLegivel,
-      `a chamada devolveu conteúdo do recurso da ONG B: ${descrever(sobreAlheio)}`,
-    );
-  }
-
-  // Não revela: a recusa é igual à resposta para dado que não existe.
-  if (sobreAlheio.tipo !== sobreInexistente.tipo) {
-    falhar(
-      contrato.dominio,
-      sonda.nome,
-      "não revela",
-      `recurso de outra ONG respondeu ${descrever(sobreAlheio)} e id inexistente respondeu ${descrever(sobreInexistente)} — a diferença já denuncia que o registro existe.`,
-    );
-  }
-
-  if (sobreAlheio.tipo === "erro" && sobreInexistente.tipo === "erro") {
-    if (
-      sobreAlheio.code !== sobreInexistente.code ||
-      sobreAlheio.message !== sobreInexistente.message
-    ) {
-      falhar(
-        contrato.dominio,
-        sonda.nome,
-        "não revela",
-        `as recusas diferem:\n  outra ONG   → ${descrever(sobreAlheio)}\n  inexistente → ${descrever(sobreInexistente)}`,
+  // `does-not-reveal` é a única forma sem recusa a afirmar: a operação é
+  // permitida. Em troca, ela precisa do próprio controle — se a chamada sobre
+  // o alvo inexistente já falha, as duas respostas coincidem por acidente e a
+  // comparação não exercita nada.
+  if (probe.form === "does-not-reveal") {
+    if (onMissing.kind === "error") {
+      fail(
+        contract.domain,
+        probe.name,
+        "controle positivo",
+        `a sonda falhou sobre um alvo que nunca existiu: ${describe(onMissing)}\n` +
+          "numa sonda `does-not-reveal` a operação é permitida — falhando aqui, as duas respostas coincidem por acidente.",
       );
     }
+  } else if (onForeign.kind === "value" && !isEmpty(onForeign.value)) {
+    // Não abre / não altera: o recurso alheio nunca volta, nem parcialmente.
+    fail(
+      contract.domain,
+      probe.name,
+      readableForm,
+      `a chamada devolveu conteúdo do recurso da ONG B: ${describe(onForeign)}`,
+    );
+  }
+
+  // Não revela: a resposta é igual à resposta para dado que não existe —
+  // inteira, não só no par código/mensagem. Sugestão, faceta e badge entram
+  // aqui por fazerem parte da resposta.
+  const foreign = comparable(contract, probe, onForeign, contract.otherOrgTarget);
+  const missing = comparable(contract, probe, onMissing, contract.missingTarget);
+
+  if (foreign !== missing) {
+    fail(
+      contract.domain,
+      probe.name,
+      "não revela",
+      `as respostas diferem:\n  outra ONG   → ${describe(onForeign)}\n  inexistente → ${describe(onMissing)}\n` +
+        "qualquer diferença observável já denuncia que o registro existe.",
+    );
   }
 }
 
 /**
- * Roda o contrato inteiro. Cada sonda é julgada pela forma que declara, e
- * toda sonda de leitura ou escrita passa também pela quarta forma.
+ * Roda o contrato inteiro. Cada sonda é exercitada primeiro sobre o recurso da
+ * própria ONG (controle positivo), julgada pela forma que declara, e passa
+ * também pela quarta forma.
  */
-export async function afirmarContratoDeIsolamento<TAlvo>(
+export async function assertIsolationContract<TTarget>(
   t: ConvexTestClient,
-  contrato: ContratoDeIsolamento<TAlvo>,
+  contract: IsolationContract<TTarget>,
 ): Promise<void> {
-  if (contrato.sondas.length === 0) {
-    falhar(contrato.dominio, "—", "tabela de funções", "o contrato foi chamado sem sondas.");
+  if (contract.probes.length === 0) {
+    fail(contract.domain, "—", "tabela de funções", "o contrato foi chamado sem sondas.");
   }
 
-  const antes = contrato.estadoDoAlvo ? await contrato.estadoDoAlvo() : undefined;
+  for (const probe of contract.probes) {
+    if (probe.form === "does-not-list" && !probe.resultIds) {
+      fail(
+        contract.domain,
+        probe.name,
+        "não lista",
+        "a sonda de listagem precisa de `resultIds` — o contrato não adivinha o formato da página.",
+      );
+    }
 
-  for (const sonda of contrato.sondas) {
-    switch (sonda.forma) {
-      case "nao-lista":
-        await afirmarNaoLista(t, contrato, sonda);
+    if (probe.form === "does-not-alter" && !contract.targetState) {
+      fail(
+        contract.domain,
+        probe.name,
+        "não altera",
+        "a tabela tem sonda de escrita e o contrato não tem `targetState` — sem observar o alvo antes e depois, " +
+          "uma mutation idempotente que devolve `null` nos dois casos passa sem ter sido recusada.",
+      );
+    }
+  }
+
+  const before = contract.targetState ? await contract.targetState() : undefined;
+
+  for (const probe of contract.probes) {
+    // `does-not-reveal` não passa por aqui: o alvo próprio é justamente o que
+    // a operação recusaria (criar com o microchip do próprio cão colide), e a
+    // forma tem o controle dela dentro de `assertIndistinguishable`.
+    if (probe.form !== "does-not-reveal") {
+      await assertProbeWorksOnOwnTarget(t, contract, probe);
+    }
+
+    switch (probe.form) {
+      case "does-not-list":
+        await assertDoesNotList(t, contract, probe);
         break;
-      case "nao-abre":
-        await afirmarIndistinguivel(t, contrato, sonda, "não abre");
+      case "does-not-open":
+        await assertIndistinguishable(t, contract, probe, "não abre");
         break;
-      case "nao-altera":
-        await afirmarIndistinguivel(t, contrato, sonda, "não altera");
+      case "does-not-alter":
+        await assertIndistinguishable(t, contract, probe, "não altera");
+        break;
+      case "does-not-reveal":
+        await assertIndistinguishable(t, contract, probe, "não revela");
         break;
     }
   }
 
-  if (contrato.estadoDoAlvo) {
-    const depois = await contrato.estadoDoAlvo();
-    if (JSON.stringify(antes) !== JSON.stringify(depois)) {
-      falhar(
-        contrato.dominio,
-        "estadoDoAlvo",
+  if (contract.targetState) {
+    const after = await contract.targetState();
+    if (JSON.stringify(before) !== JSON.stringify(after)) {
+      fail(
+        contract.domain,
+        "targetState",
         "não altera",
-        `o recurso da ONG B mudou depois das tentativas da ONG A.\n  antes  → ${JSON.stringify(antes)}\n  depois → ${JSON.stringify(depois)}`,
+        `o recurso da ONG B mudou depois das tentativas da ONG A.\n  antes  → ${JSON.stringify(before)}\n  depois → ${JSON.stringify(after)}`,
       );
     }
   }

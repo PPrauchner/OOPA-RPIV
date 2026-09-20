@@ -4,8 +4,8 @@ import { test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { afirmarContratoDeIsolamento, type Sonda } from "./isolationContract";
-import { seedTwoOrganizations } from "./testHelpers";
+import { assertIsolationContract, type Probe } from "./isolationContract";
+import { seedTwoOrganizations, storeTestImage } from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -17,16 +17,16 @@ const modules = import.meta.glob("./**/*.ts");
  * fazem o mesmo com os domínios delas.
  */
 
-type AlvoDeCao = {
+type DogTarget = {
   dogId: Id<"dogs">;
   microchip: string;
 };
 
-const MICROCHIP_ONG_A = "111111111111111";
-const MICROCHIP_ONG_B = "222222222222222";
-const MICROCHIP_INEXISTENTE = "999999999999999";
+const MICROCHIP_ORG_A = "111111111111111";
+const MICROCHIP_ORG_B = "222222222222222";
+const MICROCHIP_MISSING = "999999999999999";
 
-function caoBase(organizationId: Id<"organizations">, microchip: string) {
+function baseDog(organizationId: Id<"organizations">, microchip: string) {
   return {
     organization_id: organizationId,
     nome: "Rex",
@@ -43,58 +43,59 @@ function caoBase(organizationId: Id<"organizations">, microchip: string) {
 test("dogs respeita o contrato de isolamento entre ONGs", async () => {
   const t = convexTest(schema, modules);
   const now = Date.now();
+  const fotoId = await storeTestImage(t);
 
   // O harness povoa as duas ONGs igual — é o ponto dele. O cão da ONG B ganha
   // depois um microchip próprio: a unicidade é por organização, e a sonda de
   // busca precisa de um número que só exista do outro lado da fronteira.
   const { a, b } = await seedTwoOrganizations(t, (ctx, organizationId) =>
-    ctx.db.insert("dogs", caoBase(organizationId, MICROCHIP_ONG_A)),
+    ctx.db.insert("dogs", baseDog(organizationId, MICROCHIP_ORG_A)),
   );
 
   await t.run(async (ctx) => {
-    await ctx.db.patch(b.extra, { microchip: MICROCHIP_ONG_B });
+    await ctx.db.patch(b.extra, { microchip: MICROCHIP_ORG_B });
   });
 
   // Um id validamente formatado que nunca existiu em nenhuma ONG: cria e
   // apaga, para ter o mesmo formato de `Id<"dogs">` sem o documento existir.
-  const dogInexistente = await t.run(async (ctx) => {
+  const missingDogId = await t.run(async (ctx) => {
     const tempId = await ctx.db.insert(
       "dogs",
-      caoBase(a.organizationId, MICROCHIP_INEXISTENTE),
+      baseDog(a.organizationId, MICROCHIP_MISSING),
     );
     await ctx.db.delete(tempId);
     return tempId;
   });
 
-  const sondas: Sonda<AlvoDeCao>[] = [
+  const probes: Probe<DogTarget>[] = [
     {
-      nome: "dogs.list",
-      forma: "nao-lista",
-      chamar: (client) =>
+      name: "dogs.list",
+      form: "does-not-list",
+      call: (client) =>
         client.query(api.dogs.list, {
           paginationOpts: { numItems: 50, cursor: null },
           now,
         }),
-      idsDoResultado: (resultado) =>
-        (resultado as { page: { _id: string }[] }).page.map((dog) => dog._id),
+      resultIds: (result) =>
+        (result as { page: { _id: string }[] }).page.map((dog) => dog._id),
     },
     {
-      nome: "dogs.get",
-      forma: "nao-abre",
-      chamar: (client, alvo) => client.query(api.dogs.get, { dogId: alvo.dogId, now }),
+      name: "dogs.get",
+      form: "does-not-open",
+      call: (client, target) => client.query(api.dogs.get, { dogId: target.dogId, now }),
     },
     {
-      nome: "dogs.findByMicrochip",
-      forma: "nao-abre",
-      chamar: (client, alvo) =>
-        client.query(api.dogs.findByMicrochip, { microchip: alvo.microchip, now }),
+      name: "dogs.findByMicrochip",
+      form: "does-not-open",
+      call: (client, target) =>
+        client.query(api.dogs.findByMicrochip, { microchip: target.microchip, now }),
     },
     {
-      nome: "dogs.update",
-      forma: "nao-altera",
-      chamar: (client, alvo) =>
+      name: "dogs.update",
+      form: "does-not-alter",
+      call: (client, target) =>
         client.mutation(api.dogs.update, {
-          dogId: alvo.dogId,
+          dogId: target.dogId,
           nome: "Renomeado pela outra ONG",
           especie: "cao",
           sexo: "macho",
@@ -104,21 +105,52 @@ test("dogs respeita o contrato de isolamento entre ONGs", async () => {
         }),
     },
     {
-      nome: "dogs.changeStatus",
-      forma: "nao-altera",
-      chamar: (client, alvo) =>
-        client.mutation(api.dogs.changeStatus, { dogId: alvo.dogId, status: "adotado" }),
+      name: "dogs.changeStatus",
+      form: "does-not-alter",
+      call: (client, target) =>
+        client.mutation(api.dogs.changeStatus, { dogId: target.dogId, status: "adotado" }),
+    },
+    // As duas sondas abaixo são a forma que o ADR 0001 nomeia como a mais
+    // fácil de esquecer: a operação é permitida, e é o *resultado* dela que
+    // denunciaria o registro alheio. A unicidade do microchip é por
+    // organização, então cadastrar com o número da ONG B tem que passar
+    // exatamente como cadastrar com um número que ninguém usa — um conflito
+    // aqui entregaria o cão da outra ONG sem devolvê-lo.
+    {
+      name: "dogs.microchipExists",
+      form: "does-not-reveal",
+      call: (client, target) =>
+        client.query(api.dogs.microchipExists, { microchip: target.microchip }),
+    },
+    {
+      name: "dogs.create (unicidade do microchip)",
+      form: "does-not-reveal",
+      call: (client, target) =>
+        client.mutation(api.dogs.create, {
+          microchip: target.microchip,
+          nome: "Cadastro na ONG A",
+          especie: "cao",
+          sexo: "macho",
+          porte: "medio",
+          castrado: true,
+          vacinas_em_dia: true,
+          foto_perfil_storage_id: fotoId,
+        }),
+      // O id de cada cadastro é diferente por natureza; o que a quarta forma
+      // mede aqui é que os dois cadastros deram certo do mesmo jeito.
+      normalize: () => "cadastrado",
     },
   ];
 
-  await afirmarContratoDeIsolamento<AlvoDeCao>(t, {
-    dominio: "dogs",
-    ator: a.adminId,
-    alvoDaOutraOng: { dogId: b.extra, microchip: MICROCHIP_ONG_B },
-    alvoInexistente: { dogId: dogInexistente, microchip: MICROCHIP_INEXISTENTE },
-    idDoAlvo: (alvo) => alvo.dogId,
-    sondas,
-    estadoDoAlvo: () =>
+  await assertIsolationContract<DogTarget>(t, {
+    domain: "dogs",
+    actor: a.adminId,
+    ownTarget: { dogId: a.extra, microchip: MICROCHIP_ORG_A },
+    otherOrgTarget: { dogId: b.extra, microchip: MICROCHIP_ORG_B },
+    missingTarget: { dogId: missingDogId, microchip: MICROCHIP_MISSING },
+    targetId: (target) => target.dogId,
+    probes,
+    targetState: () =>
       t.run(async (ctx) => {
         const dog = await ctx.db.get("dogs", b.extra);
         return dog ? { nome: dog.nome, status_atual: dog.status_atual } : null;
