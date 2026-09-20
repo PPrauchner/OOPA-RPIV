@@ -750,8 +750,14 @@ export const getInvitePreview = query({
   },
 });
 
+/**
+ * Consome o convite — e so consome se o aceite inteiro for valido. A senha e
+ * validada **antes** do `used_at`: uma senha curta que queimasse o token
+ * deixaria a pessoa sem caminho para entrar, com o unico link que ela tem ja
+ * gasto por um erro de digitacao.
+ */
 export const consumeInviteToken = internalMutation({
-  args: { token: v.string() },
+  args: { token: v.string(), password: v.optional(v.string()) },
   returns: v.object({
     userId: v.id("users"),
     organizationId: v.id("organizations"),
@@ -780,6 +786,12 @@ export const consumeInviteToken = internalMutation({
     const user = await ctx.db.get("users", invite.user_id);
     if (!user) {
       throw notFound("Usuário");
+    }
+
+    // Conta que ja existe entra com a senha que ja tem; a que nasce aqui
+    // precisa de uma, e quem a escolhe e a propria pessoa.
+    if (invite.conta_existente !== true && (args.password ?? "").length < 8) {
+      throw validationError("Senha deve ter pelo menos 8 caracteres.");
     }
 
     await ctx.db.patch(invite._id, { used_at: Date.now() });
@@ -846,13 +858,12 @@ export const acceptInvite = action({
   handler: async (ctx, args) => {
     const invite = await ctx.runMutation(internal.users.consumeInviteToken, {
       token: args.token,
+      password: args.password,
     });
 
     if (!invite.contaExistente) {
+      // `consumeInviteToken` ja recusou a senha curta, antes de gastar o token.
       const password = args.password ?? "";
-      if (password.length < 8) {
-        throw validationError("Senha deve ter pelo menos 8 caracteres.");
-      }
 
       await createAccount(ctx, {
         provider: "password",

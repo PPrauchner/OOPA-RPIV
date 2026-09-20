@@ -2,13 +2,32 @@
 import { convexTest } from "convex-test";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
+/**
+ * Os e-mails enviados no teste. O token do convite so existe em claro dentro
+ * do link — o banco guarda o hash —, entao o unico jeito honesto de percorrer
+ * o fluxo como a pessoa convidada o percorre e ler o link daqui.
+ */
+const emailsEnviados = vi.hoisted(() => [] as { to: string; html: string }[]);
+
 vi.mock("resend", () => ({
   Resend: class {
     emails = {
-      send: () => Promise.resolve({ data: { id: "test-email-id" }, error: null }),
+      send: (payload: { to: string; html: string }) => {
+        emailsEnviados.push(payload);
+        return Promise.resolve({ data: { id: "test-email-id" }, error: null });
+      },
     };
   },
 }));
+
+function tokenDoUltimoConvite(email: string): string {
+  const enviado = [...emailsEnviados].reverse().find((item) => item.to === email);
+  const token = enviado?.html.match(/\/accept-invite\/([^"]+)/)?.[1];
+  if (!token) {
+    throw new Error(`nenhum convite enviado para ${email}`);
+  }
+  return token;
+}
 
 import { api, internal } from "./_generated/api";
 import { hashToken, INVITE_TTL_MS, RESET_TTL_MS } from "./lib/tokens";
@@ -212,6 +231,57 @@ test("reconvite de conta que nunca aceitou reemite o token", async () => {
   expect(estado.convites).toBe(2);
   expect(estado.vinculos).toBe(1);
   expect(estado.permissions).toEqual(["dogs.edit"]);
+});
+
+test("a pessoa convidada define a propria senha e o token vale uma vez", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+
+  await asUser(t, adminId, async (client) => {
+    await client.action(api.users.invite, {
+      nome: "Convidada",
+      email: "convidada@ong.local",
+      organizacao: "ONG OOPA",
+      permissions: ["dogs.read"],
+    });
+  });
+
+  const token = tokenDoUltimoConvite("convidada@ong.local");
+  const preview = await t.query(api.users.getInvitePreview, { token });
+  expect(preview.status).toBe("valid");
+  expect(preview.status === "valid" && preview.conta_existente).toBe(false);
+
+  // A senha e da pessoa: nenhum coordenador a escolhe, e a curta e recusada.
+  await expect(t.action(api.users.acceptInvite, { token, password: "curta" })).rejects.toThrow(
+    /8 caracteres/i,
+  );
+
+  await t.action(api.users.acceptInvite, { token, password: "senha-da-pessoa" });
+
+  const convidada = await t.run(
+    async (ctx) =>
+      await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", "convidada@ong.local"))
+        .unique(),
+  );
+  expect(convidada?.ativo).toBe(true);
+  expect(
+    await t.run(
+      async (ctx) =>
+        await resolveMembershipPermissions(
+          ctx,
+          convidada!._id,
+          await ensureTestOrganization(ctx),
+        ),
+    ),
+  ).toEqual(["dogs.read"]);
+
+  // Uma vez so: o mesmo link nao redefine a senha de quem ja entrou.
+  expect((await t.query(api.users.getInvitePreview, { token })).status).toBe("used");
+  await expect(
+    t.action(api.users.acceptInvite, { token, password: "outra-senha" }),
+  ).rejects.toThrow();
 });
 
 test("convite falha sem email configurado e nao cria usuario", async () => {
