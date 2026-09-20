@@ -13,26 +13,25 @@ export const seedDev = mutation({
   }),
   handler: async (ctx) => {
     const existing = await findOrganizationBySlug(ctx, "opaa");
-    let orgId = existing?._id;
-    if (!orgId) {
-      orgId = await insertOrganization(ctx, {
-        nome: "OPAA Pelotas",
-        cidade: "Pelotas",
-        slug: "opaa",
-      });
-    }
+    const orgId = existing
+      ? existing._id
+      : await insertOrganization(ctx, {
+          nome: "OPAA Pelotas",
+          cidade: "Pelotas",
+          slug: "opaa",
+        });
 
     const bairrosSeed = ["Centro", "Fragata", "Três Vendas", "Areal", "Laranjal"];
     for (const nome of bairrosSeed) {
       const existingBairro = await ctx.db
         .query("bairros")
         .withIndex("by_organization_and_nome", (q) =>
-          q.eq("organization_id", orgId!).eq("nome", nome),
+          q.eq("organization_id", orgId).eq("nome", nome),
         )
         .unique();
       if (!existingBairro) {
         await ctx.db.insert("bairros", {
-          organization_id: orgId!,
+          organization_id: orgId,
           nome,
           ativo: true,
           criado_em: Date.now(),
@@ -41,7 +40,7 @@ export const seedDev = mutation({
     }
 
     return {
-      organizationId: orgId!,
+      organizationId: orgId,
       slug: "opaa",
     };
   },

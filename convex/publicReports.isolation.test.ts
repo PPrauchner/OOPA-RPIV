@@ -9,7 +9,6 @@ import {
   asUser,
   SECOND_TEST_ORGANIZATION_SLUG,
   seedTwoOrganizations,
-  TEST_ORGANIZATION_SLUG,
 } from "./testHelpers";
 import schema from "./schema";
 

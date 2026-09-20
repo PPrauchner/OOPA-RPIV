@@ -8,7 +8,6 @@ import { insertOrganization } from "./lib/organizations";
 import {
   asUser,
   ensureSeeds,
-  ensureTestOrganization,
   seedAdmin,
   seedBairro,
   seedUser,
