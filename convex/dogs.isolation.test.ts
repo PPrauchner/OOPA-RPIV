@@ -5,7 +5,7 @@ import { test } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { afirmarContratoDeIsolamento, type Sonda } from "./isolationContract";
-import { seedDuasOrganizacoes } from "./testHelpers";
+import { seedTwoOrganizations } from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -47,7 +47,7 @@ test("dogs respeita o contrato de isolamento entre ONGs", async () => {
   // O harness povoa as duas ONGs igual — é o ponto dele. O cão da ONG B ganha
   // depois um microchip próprio: a unicidade é por organização, e a sonda de
   // busca precisa de um número que só exista do outro lado da fronteira.
-  const { a, b } = await seedDuasOrganizacoes(t, (ctx, organizationId) =>
+  const { a, b } = await seedTwoOrganizations(t, (ctx, organizationId) =>
     ctx.db.insert("dogs", caoBase(organizationId, MICROCHIP_ONG_A)),
   );
 
