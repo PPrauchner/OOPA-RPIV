@@ -43,22 +43,6 @@ export async function seedOrganization(
   return await t.run(ensureTestOrganization);
 }
 
-/**
- * Uma segunda ONG, para os testes de isolamento (dados de uma organizacao
- * nunca alcancaveis pela outra).
- */
-export async function seedSecondOrganization(
-  t: ConvexTestClient,
-): Promise<Id<"organizations">> {
-  return await t.run((ctx) =>
-    ensureOrganization(ctx, {
-      nome: "Outra ONG",
-      cidade: "Pelotas",
-      slug: SECOND_TEST_ORGANIZATION_SLUG,
-    }),
-  );
-}
-
 export async function ensureSeeds(t: ConvexTestClient) {
   const adminId = await seedAdmin(t);
   await asUser(t, adminId, async (client) => {
@@ -140,12 +124,7 @@ export async function seedBairro(
 ): Promise<Id<"bairros">> {
   return await t.run(async (ctx) => {
     const organizationId = await ensureTestOrganization(ctx);
-    return await ctx.db.insert("bairros", {
-      organization_id: organizationId,
-      nome,
-      ativo: true,
-      criado_em: Date.now(),
-    });
+    return await insertBairroInOrganization(ctx, organizationId, nome);
   });
 }
 
@@ -165,21 +144,28 @@ export async function seedUser(
   });
 }
 
-/** Como `seedUser`, mas numa organizacao explicita — para testes de isolamento. */
-export async function seedUserInOrganization(
-  t: ConvexTestClient,
+async function insertBairroInOrganization(
+  ctx: MutationCtx,
   organizationId: Id<"organizations">,
-  args: {
-    nome: string;
-    email: string;
-    permissions: Permission[];
-    receber_alertas_resgate?: boolean;
-    veterinario?: boolean;
-  },
-): Promise<Id<"users">> {
-  return await t.run((ctx) => insertUserInOrganization(ctx, organizationId, args));
+  nome: string,
+): Promise<Id<"bairros">> {
+  return await ctx.db.insert("bairros", {
+    organization_id: organizationId,
+    nome,
+    ativo: true,
+    criado_em: Date.now(),
+  });
 }
 
+/**
+ * `organizacao` e o campo legado, texto livre, e ainda e comparacao de
+ * autorizacao viva em `adoptions`, `appointments` e `adoptionFollowups`
+ * (`owner.organizacao === actor.organizacao`). Enquanto essas comparacoes
+ * existirem, grava-lo fixo faria os usuarios das duas ONGs do harness
+ * compartilha-lo — e qualquer sonda sobre esses dominios cairia no ramo
+ * permissivo, recebendo verde falso exatamente onde o isolamento ainda nao
+ * existe. Por isso o nome vem da organizacao montada.
+ */
 async function insertUserInOrganization(
   ctx: MutationCtx,
   organizationId: Id<"organizations">,
@@ -192,11 +178,16 @@ async function insertUserInOrganization(
   },
 ): Promise<Id<"users">> {
   const now = Date.now();
+  const organization = await ctx.db.get("organizations", organizationId);
+  if (!organization) {
+    throw new Error(`organizacao ${organizationId} nao existe`);
+  }
+
   const userId = await ctx.db.insert("users", {
     nome: args.nome,
     name: args.nome,
     email: args.email,
-    organizacao: "ONG OOPA",
+    organizacao: organization.nome,
     ativo: true,
     receber_alertas_resgate: args.receber_alertas_resgate,
     veterinario: args.veterinario,
@@ -210,4 +201,105 @@ async function insertUserInOrganization(
   });
 
   return userId;
+}
+
+/* -------------------------------------------------------------------------
+ * O harness de isolamento (issue #18)
+ * ---------------------------------------------------------------------- */
+
+/**
+ * As permissoes de um dos papeis do seed, pelo nome. Buscar por indice ja
+ * trocou o voluntario pelo agente de prefeitura uma vez — e uma lane que
+ * assuma permissao de voluntario mede outra coisa sem perceber.
+ */
+function permissionsOfTemplate(nome: string): Permission[] {
+  const template = SEED_PERMISSION_TEMPLATES.find((item) => item.nome === nome);
+  if (!template) {
+    throw new Error(`nao ha template de permissao chamado "${nome}"`);
+  }
+  return moduleMapToPermissions(template.moduleMap);
+}
+
+/**
+ * Uma ONG de teste ja povoada: a organizacao, um administrador, um voluntario
+ * e um bairro. `extra` e o que a lane povoou por conta propria — o harness
+ * nao adivinha o dominio de ninguem.
+ */
+export type SeededOrganization<TExtra> = {
+  organizationId: Id<"organizations">;
+  adminId: Id<"users">;
+  volunteerId: Id<"users">;
+  bairroId: Id<"bairros">;
+  extra: TExtra;
+};
+
+export type TwoOrganizations<TExtra> = {
+  a: SeededOrganization<TExtra>;
+  b: SeededOrganization<TExtra>;
+};
+
+/**
+ * Duas ONGs povoadas — o harness que todas as lanes consomem. Sem ele nenhuma
+ * lane consegue afirmar o que precisa afirmar: isolamento so se prova contra
+ * uma segunda organizacao que existe e tem dado dentro.
+ *
+ * `populate` roda **identico nas duas**, com a organizacao e o admin de cada
+ * uma. E por ali que cada lane insere o dado do seu dominio, em vez de este
+ * arquivo crescer um campo por tabela do sistema.
+ *
+ * As permissoes vem do vinculo, nunca da linha do usuario — o seam antigo
+ * gravava a organizacao como texto livre e as permissoes na conta, e isso
+ * contradiz o modelo desde a #14.
+ */
+export async function seedTwoOrganizations<TExtra = undefined>(
+  t: ConvexTestClient,
+  populate?: (
+    ctx: MutationCtx,
+    organizationId: Id<"organizations">,
+    adminId: Id<"users">,
+  ) => Promise<TExtra>,
+): Promise<TwoOrganizations<TExtra>> {
+  const adminPermissions = permissionsOfTemplate("Administrador ONG");
+  const volunteerPermissions = permissionsOfTemplate("Voluntario de Campo");
+
+  return await t.run(async (ctx) => {
+    async function build(
+      suffix: string,
+      organizationId: Id<"organizations">,
+    ): Promise<SeededOrganization<TExtra>> {
+      const adminId = await insertUserInOrganization(ctx, organizationId, {
+        nome: `Admin ONG ${suffix.toUpperCase()}`,
+        email: `admin-${suffix}@ong.local`,
+        permissions: adminPermissions,
+      });
+      const volunteerId = await insertUserInOrganization(ctx, organizationId, {
+        nome: `Voluntario ONG ${suffix.toUpperCase()}`,
+        email: `voluntario-${suffix}@ong.local`,
+        permissions: volunteerPermissions,
+      });
+      const bairroId = await insertBairroInOrganization(
+        ctx,
+        organizationId,
+        `Centro ${suffix.toUpperCase()}`,
+      );
+
+      const extra = populate
+        ? await populate(ctx, organizationId, adminId)
+        : (undefined as TExtra);
+
+      return { organizationId, adminId, volunteerId, bairroId, extra };
+    }
+
+    const orgAId = await ensureTestOrganization(ctx);
+    const orgBId = await ensureOrganization(ctx, {
+      nome: "Outra ONG",
+      cidade: "Pelotas",
+      slug: SECOND_TEST_ORGANIZATION_SLUG,
+    });
+
+    return {
+      a: await build("a", orgAId),
+      b: await build("b", orgBId),
+    };
+  });
 }
