@@ -28,6 +28,7 @@ const organizationValidator = v.object({
   telefone: v.optional(v.string()),
   email: v.optional(v.string()),
   logo_url: v.union(v.string(), v.null()),
+  logo_storage_id: v.optional(v.id("_storage")),
   cor_marca: v.union(v.string(), v.null()),
   atualizado_em: v.optional(v.number()),
 });
@@ -73,6 +74,7 @@ export const get = orgQuery({
       logo_url: settings.logo_storage_id
         ? await ctx.storage.getUrl(settings.logo_storage_id)
         : null,
+      logo_storage_id: settings.logo_storage_id,
       cor_marca: settings.cor_marca ?? null,
       atualizado_em: settings.atualizado_em,
     };

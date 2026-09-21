@@ -128,6 +128,7 @@ test("update subsequente faz upsert (nao duplica linha) e aceita logo", async ()
     client.query(api.organization.get, {}),
   );
   expect(settings?.logo_url).toBeTruthy();
+  expect(settings?.logo_storage_id).toBe(storageId);
 });
 
 test("a ficha cadastral e uma por ONG, e cada uma so enxerga a sua", async () => {

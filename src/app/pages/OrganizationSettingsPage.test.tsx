@@ -113,4 +113,26 @@ describe("OrganizationSettingsPage", () => {
     );
   });
 
+  it("salvar a ficha sem reenviar o logo mantem o logo da ONG", async () => {
+    const user = userEvent.setup();
+    mockUsePermissions.mockReturnValue({ can: () => true });
+    mockUseQuery.mockReturnValue({
+      _id: "settings1",
+      razao_social: "ONG OOPA",
+      cnpj: "11444777000161",
+      bairro_nome: null,
+      logo_url: "https://storage.local/logo.png",
+      logo_storage_id: "storage1",
+      cor_marca: null,
+    });
+
+    renderPage();
+
+    await user.type(screen.getByLabelText(/telefone/i), "53999990000");
+    await user.click(screen.getByRole("button", { name: /salvar dados da ong/i }));
+
+    expect(mockUpdateOrganization).toHaveBeenCalledWith(
+      expect.objectContaining({ logo_storage_id: "storage1" }),
+    );
+  });
 });

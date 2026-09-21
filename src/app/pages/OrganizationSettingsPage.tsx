@@ -74,6 +74,7 @@ type OrganizationSettingsFormProps = {
     telefone?: string;
     email?: string;
     logo_url: string | null;
+    logo_storage_id?: Id<"_storage">;
     cor_marca: string | null;
   } | null;
 };
@@ -96,7 +97,11 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
   const [cep, setCep] = useState(initial?.endereco_cep ? maskCep(initial.endereco_cep) : "");
   const [bairroId, setBairroId] = useState<Id<"bairros"> | undefined>(initial?.bairro_id);
   const [bairroLabel, setBairroLabel] = useState(initial?.bairro_nome ?? "");
-  const [logoStorageId, setLogoStorageId] = useState<Id<"_storage"> | undefined>();
+  // O payload do `update` e a ficha inteira, entao o formulario precisa levar
+  // o logo que ja esta la: sem isso, salvar qualquer outro campo o apagava.
+  const [logoStorageId, setLogoStorageId] = useState<Id<"_storage"> | undefined>(
+    initial?.logo_storage_id,
+  );
   const [corMarca, setCorMarca] = useState(initial?.cor_marca ?? "");
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(initial?.logo_url ?? null);
   const [error, setError] = useState<string | null>(null);
