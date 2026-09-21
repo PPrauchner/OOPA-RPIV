@@ -1,5 +1,5 @@
-import { useMutation } from "convex/react";
-import { ArrowLeftIcon, Building2Icon, GlobeIcon } from "lucide-react";
+import { useAction, useMutation } from "convex/react";
+import { ArrowLeftIcon, Building2Icon, GlobeIcon, UserPlusIcon } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -34,6 +34,7 @@ function slugify(text: string): string {
 export function PlatformOrganizationNewPage() {
   const { user, isLoading: userLoading } = useCurrentUser();
   const createOrganization = useMutation(api.platform.createOrganization);
+  const inviteFirstCoordinator = useAction(api.platform.inviteFirstCoordinator);
   const navigate = useNavigate();
 
   const [nome, setNome] = useState("");
@@ -43,6 +44,10 @@ export function PlatformOrganizationNewPage() {
   const [cnpj, setCnpj] = useState("");
   const [email, setEmail] = useState("");
   const [telefone, setTelefone] = useState("");
+
+  const [coordNome, setCoordNome] = useState("");
+  const [coordEmail, setCoordEmail] = useState("");
+  const [coordTelefone, setCoordTelefone] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [generalError, setGeneralError] = useState<string | null>(null);
@@ -128,9 +133,29 @@ export function PlatformOrganizationNewPage() {
       }
     }
 
+    if (coordNome.trim() !== "" || coordEmail.trim() !== "") {
+      const coordNomeErr = validateRequired(coordNome);
+      if (coordNomeErr) {
+        setGeneralError("Informe o nome do primeiro coordenador.");
+        return;
+      }
+      const coordEmailErr = validateEmail(coordEmail);
+      if (coordEmailErr) {
+        setGeneralError(coordEmailErr);
+        return;
+      }
+      if (coordTelefone.trim() !== "") {
+        const coordTelErr = validatePhone(coordTelefone);
+        if (coordTelErr) {
+          setGeneralError(coordTelErr);
+          return;
+        }
+      }
+    }
+
     setSubmitting(true);
     try {
-      await createOrganization({
+      const result = await createOrganization({
         nome: nome.trim(),
         cidade: cidade.trim(),
         slug: slug.trim(),
@@ -138,6 +163,18 @@ export function PlatformOrganizationNewPage() {
         email: email.trim() || undefined,
         telefone: telefone.trim() || undefined,
       });
+
+      if (coordNome.trim() && coordEmail.trim()) {
+        try {
+          await inviteFirstCoordinator({
+            organizationId: result.organizationId,
+            nome: coordNome.trim(),
+            email: coordEmail.trim(),
+            telefone: coordTelefone.trim() || undefined,
+          });
+        } catch {
+        }
+      }
 
       void navigate("/platform/organizations");
     } catch (error) {
@@ -284,6 +321,57 @@ export function PlatformOrganizationNewPage() {
                 placeholder="(00) 00000-0000"
                 validate={(val) => (val.trim() ? validatePhone(val) : null)}
                 value={telefone}
+              />
+            </div>
+
+            <div className="pt-3 border-t border-border flex flex-col gap-4">
+              <div className="flex items-center gap-2">
+                <UserPlusIcon aria-hidden="true" className="size-4 text-primary" />
+                <h3 className="text-sm font-semibold text-foreground">
+                  Primeiro Coordenador da ONG (Opcional)
+                </h3>
+              </div>
+              <p className="text-xs text-muted-foreground -mt-2">
+                Defina quem receberá o convite com permissão total para operar a organização. Você também poderá convidá-lo a qualquer momento pelo console.
+              </p>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  id="coordNome"
+                  label="Nome do Coordenador"
+                  onChange={(val) => {
+                    setCoordNome(val);
+                    setGeneralError(null);
+                  }}
+                  placeholder="Ex: Maria da Silva"
+                  value={coordNome}
+                />
+
+                <Field
+                  id="coordEmail"
+                  label="Email do Coordenador"
+                  onChange={(val) => {
+                    setCoordEmail(val);
+                    setGeneralError(null);
+                  }}
+                  placeholder="coordenador@ong.org"
+                  type="email"
+                  validate={(val) => (val.trim() ? validateEmail(val) : null)}
+                  value={coordEmail}
+                />
+              </div>
+
+              <Field
+                id="coordTelefone"
+                label="Telefone do Coordenador (opcional)"
+                mask={maskPhone}
+                onChange={(val) => {
+                  setCoordTelefone(val);
+                  setGeneralError(null);
+                }}
+                placeholder="(00) 00000-0000"
+                validate={(val) => (val.trim() ? validatePhone(val) : null)}
+                value={coordTelefone}
               />
             </div>
 
