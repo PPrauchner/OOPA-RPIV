@@ -15,6 +15,13 @@ const modules = import.meta.glob("./**/*.ts");
 
 const PERMISSOES_ADMIN = moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap);
 
+/**
+ * Marcos de `criado_em` para os testes que dependem do desempate por vínculo
+ * mais antigo. Fixos, porque `Date.now()` dentro de um mesmo `t.run` empata.
+ */
+const VINCULO_MAIS_ANTIGO = 1_700_000_000_000;
+const VINCULO_MAIS_NOVO = VINCULO_MAIS_ANTIGO + 60_000;
+
 async function criarOng(
   ctx: MutationCtx,
   slug: string,
@@ -133,16 +140,24 @@ test("com uma ONG suspensa e outra ativa, a sessão entra na ativa", async () =>
 
     // O vínculo com a ONG suspensa é o mais antigo — sem o filtro de situação
     // ele venceria o desempate e seria escolhido como ONG ativa.
-    await insertMembership(ctx, {
+    //
+    // `criado_em` é cravado, e não deixado por conta do relógio: os dois
+    // `insertMembership` usam `Date.now()` e caem no mesmo milissegundo, o que
+    // empata o desempate e deixa o teste verde por ordem de inserção — verde
+    // até sem o filtro de situação, que é justamente o que ele deveria provar.
+    const suspensaMembershipId = await insertMembership(ctx, {
       user_id: userId,
       organization_id: suspensaId,
       permissions: PERMISSOES_ADMIN,
     });
-    await insertMembership(ctx, {
+    await ctx.db.patch(suspensaMembershipId, { criado_em: VINCULO_MAIS_ANTIGO });
+
+    const ativaMembershipId = await insertMembership(ctx, {
       user_id: userId,
       organization_id: ativaId,
       permissions: PERMISSOES_ADMIN,
     });
+    await ctx.db.patch(ativaMembershipId, { criado_em: VINCULO_MAIS_NOVO });
 
     await patchOrganization(ctx, suspensaId, { situacao: "suspensa" });
     return userId;

@@ -225,23 +225,6 @@ export async function listEligibleMemberships(
 }
 
 /**
- * So o vinculo da ONG ativa. Existe para quem nao precisa do documento da
- * organizacao junto — a resolucao e a mesma, em um lugar so.
- */
-export async function resolveDefaultMembership(
-  ctx: MembershipCtx,
-  userId: Id<"users">,
-): Promise<Doc<"memberships"> | null> {
-  const user = await ctx.db.get("users", userId);
-  if (!user) {
-    return null;
-  }
-
-  const ativa = await resolveActiveMembership(ctx, user);
-  return ativa?.membership ?? null;
-}
-
-/**
  * Tudo que a conta pode fazer somando os vinculos efetivos dela. Serve ao
  * disparo de notificacao, que hoje varre contas e nao uma ONG; a issue de
  * notificacoes por ONG troca isso pelos vinculos da organizacao.

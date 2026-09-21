@@ -5,7 +5,7 @@ import {
   retrieveAccount,
 } from "@convex-dev/auth/server";
 import { paginationOptsValidator } from "convex/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -24,6 +24,7 @@ import { recordAudit } from "./audit";
 import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import {
   conflict,
+  ERROR_CODES,
   forbidden,
   notFound,
   tokenExpired,
@@ -45,7 +46,7 @@ import {
   listActiveMemberships,
   listEligibleMemberships,
   listOrganizationUsers,
-  resolveDefaultMembership,
+  resolveActiveMembership,
   resolveMembershipPermissions,
   setMembershipPermissions,
 } from "./lib/memberships";
@@ -152,6 +153,22 @@ export const me = query({
   },
 });
 
+/**
+ * Sem sessao a query responde `null`: a tela de login consulta antes de haver
+ * conta alguma, e recusar ali seria erro onde nao ha nada de errado.
+ *
+ * Conta **desativada** nao entra nesse mesmo balde. `unauthenticated()` e
+ * `userInactive()` sao estados diferentes, e engolir os dois no mesmo `catch`
+ * faz a tela dizer "voce nao esta em nenhuma ONG" para quem, na verdade, teve
+ * a conta desativada. Por isso so o primeiro vira `null`; o resto sobe.
+ */
+function isUnauthenticated(error: unknown): boolean {
+  return (
+    error instanceof ConvexError &&
+    (error.data as { code?: string } | undefined)?.code === ERROR_CODES.UNAUTHENTICATED
+  );
+}
+
 const activeOrganizationValidator = v.object({
   _id: v.id("organizations"),
   nome: v.string(),
@@ -197,8 +214,11 @@ export const activeOrganization = query({
         slug: organization.slug,
         situacao: organization.situacao,
       };
-    } catch {
-      return null;
+    } catch (error) {
+      if (isUnauthenticated(error)) {
+        return null;
+      }
+      throw error;
     }
   },
 });
@@ -237,8 +257,14 @@ export const myOrganizations = query({
           slug: organization.slug,
         }))
         .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    } catch {
-      return [];
+    } catch (error) {
+      // Mesmo criterio de `activeOrganization`: lista vazia e "sem sessao",
+      // nao "conta desativada". Um seletor vazio para quem foi desativado
+      // esconde o motivo real.
+      if (isUnauthenticated(error)) {
+        return [];
+      }
+      throw error;
     }
   },
 });
@@ -1119,7 +1145,12 @@ export const auditPasswordReset = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const membership = await resolveDefaultMembership(ctx, args.userId);
+    const user = await ctx.db.get("users", args.userId);
+    if (!user) {
+      return null;
+    }
+
+    const membership = (await resolveActiveMembership(ctx, user))?.membership;
     if (!membership) {
       return null;
     }
