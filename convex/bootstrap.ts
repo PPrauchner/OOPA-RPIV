@@ -167,3 +167,120 @@ export const ensureDevAdmin = internalAction({
     return { created: true, email };
   },
 });
+
+export const markUserAsPlatformAdmin = internalMutation({
+  args: { userId: v.id("users") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.userId, {
+      platform_admin: true,
+      ativo: true,
+      atualizado_em: Date.now(),
+    });
+    return null;
+  },
+});
+
+export const insertPlatformAdminUser = internalMutation({
+  args: {
+    email: v.string(),
+    nome: v.string(),
+  },
+  returns: v.id("users"),
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    return await ctx.db.insert("users", {
+      nome: args.nome,
+      name: args.nome,
+      email: args.email,
+      organizacao: "Plataforma",
+      ativo: true,
+      platform_admin: true,
+      criado_em: now,
+      ultimo_acesso_em: now,
+    });
+  },
+});
+
+/**
+ * Promove uma conta existente a platform_admin através de seu e-mail.
+ * Uso no terminal: npx convex run bootstrap:promoteToPlatformAdmin '{"email": "seu@email.com"}'
+ */
+export const promoteToPlatformAdmin = internalMutation({
+  args: { email: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const email = args.email.trim().toLowerCase();
+    const user = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", email))
+      .unique();
+    if (!user) {
+      throw new Error(`Usuário não encontrado para o e-mail: ${email}`);
+    }
+    await ctx.db.patch(user._id, {
+      platform_admin: true,
+      ativo: true,
+      atualizado_em: Date.now(),
+    });
+    return null;
+  },
+});
+
+const DEFAULT_PLATFORM_ADMIN_EMAIL = "platform-admin@sistema.local";
+
+/**
+ * Cria o administrador da plataforma em ambientes de desenvolvimento (ADR 0001 / D03).
+ * Uso no terminal: npx convex run bootstrap:ensureDevPlatformAdmin '{"password": "senhaSegura123"}'
+ */
+export const ensureDevPlatformAdmin = internalAction({
+  args: {
+    email: v.optional(v.string()),
+    password: v.optional(v.string()),
+  },
+  returns: v.object({
+    created: v.boolean(),
+    email: v.string(),
+  }),
+  handler: async (ctx, args) => {
+    const email = (args.email ?? process.env.BOOTSTRAP_PLATFORM_ADMIN_EMAIL ?? DEFAULT_PLATFORM_ADMIN_EMAIL)
+      .trim()
+      .toLowerCase();
+    const password = args.password ?? process.env.BOOTSTRAP_ADMIN_PASSWORD ?? "admin1234";
+
+    if (!password || password.length < 8) {
+      throw new Error("Defina uma senha com no mínimo 8 caracteres.");
+    }
+
+    const existingUserId = await ctx.runQuery(internal.bootstrap.getUserByEmail, { email });
+    if (existingUserId) {
+      await ctx.runMutation(internal.bootstrap.markUserAsPlatformAdmin, {
+        userId: existingUserId,
+      });
+      return { created: false, email };
+    }
+
+    await ctx.runMutation(internal.bootstrap.insertPlatformAdminUser, {
+      email,
+      nome: "Admin da Plataforma",
+    });
+
+    await createAccount(ctx, {
+      provider: "password",
+      account: {
+        id: email,
+        secret: password,
+      },
+      profile: {
+        email,
+        name: "Admin da Plataforma",
+        nome: "Admin da Plataforma",
+        organizacao: "Plataforma",
+        ativo: true,
+        criado_em: Date.now(),
+      },
+    });
+
+    return { created: true, email };
+  },
+});
