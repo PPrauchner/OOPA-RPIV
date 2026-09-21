@@ -52,6 +52,32 @@ export async function requireActiveUser(ctx: AuthCtx): Promise<AuthenticatedUser
   return await getCurrentUser(ctx);
 }
 
+/**
+ * O administrador da plataforma (ADR 0001 / D03): opera o console da
+ * plataforma fora de qualquer vinculo de ONG.
+ */
+export async function requirePlatformAdmin(ctx: AuthCtx): Promise<Doc<"users">> {
+  const userId = await getAuthUserId(ctx);
+  if (!userId) {
+    throw unauthenticated();
+  }
+
+  const user = await ctx.db.get("users", userId);
+  if (!user) {
+    throw unauthenticated();
+  }
+
+  if (!user.ativo) {
+    throw userInactive();
+  }
+
+  if (!user.platform_admin) {
+    throw forbidden("Apenas administradores da plataforma têm acesso a este recurso.");
+  }
+
+  return user;
+}
+
 export function requirePermission(
   user: AuthenticatedUser,
   permission: Permission,

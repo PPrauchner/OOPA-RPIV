@@ -73,6 +73,7 @@ const userSummaryValidator = v.object({
   criado_em: v.number(),
   veterinario: v.boolean(),
   receber_alertas_resgate: v.boolean(),
+  platform_admin: v.optional(v.boolean()),
 });
 
 /**
@@ -97,14 +98,16 @@ async function toUserSummary(
     telefone: user.telefone,
     organizacao: user.organizacao,
     // Dentro de uma ONG, "ativo" e o vinculo: a conta e global e segue ativa na
-    // outra organizacao depois de desativada aqui.
-    ativo: user.ativo && vinculo !== null,
+    // outra organizacao depois de desativada aqui. Para admin da plataforma, segue
+    // o status da conta (ele nao possui vinculo por desenho).
+    ativo: user.ativo && (Boolean(user.platform_admin) || vinculo !== null),
     permissions,
     moduleMap: permissionsToModuleMap(permissions),
     ultimo_acesso_em: user.ultimo_acesso_em,
     criado_em: user.criado_em,
     veterinario: user.veterinario ?? false,
     receber_alertas_resgate: user.receber_alertas_resgate ?? true,
+    platform_admin: user.platform_admin ?? false,
   };
 }
 
