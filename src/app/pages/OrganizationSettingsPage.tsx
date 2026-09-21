@@ -24,6 +24,9 @@ import {
   validateRequired,
 } from "@/lib/validations";
 
+/** O caramelo do tema padrao, so para o seletor abrir em algum lugar. */
+const COR_DO_TEMA_PADRAO = "#a8651f";
+
 /** Aplica um validador apenas quando o campo está preenchido (campos opcionais). */
 function optional(validate: (value: string) => string | null) {
   return (value: string) => (value.trim() ? validate(value) : null);
@@ -71,6 +74,7 @@ type OrganizationSettingsFormProps = {
     telefone?: string;
     email?: string;
     logo_url: string | null;
+    cor_marca: string | null;
   } | null;
 };
 
@@ -93,6 +97,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
   const [bairroId, setBairroId] = useState<Id<"bairros"> | undefined>(initial?.bairro_id);
   const [bairroLabel, setBairroLabel] = useState(initial?.bairro_nome ?? "");
   const [logoStorageId, setLogoStorageId] = useState<Id<"_storage"> | undefined>();
+  const [corMarca, setCorMarca] = useState(initial?.cor_marca ?? "");
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(initial?.logo_url ?? null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -196,6 +201,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
         telefone: telefone || undefined,
         email: email || undefined,
         logo_storage_id: logoStorageId ?? undefined,
+        cor_marca: corMarca || undefined,
       });
       setIsDirty(false);
       allowNavigation();
@@ -322,7 +328,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
           />
         </Section>
 
-        <Section title="Logo">
+        <Section title="Marca">
           <PhotoUpload
             label="Logo da ONG"
             onChange={(storageId, previewUrl) => {
@@ -333,6 +339,27 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
             previewUrl={logoPreviewUrl}
             storageId={logoStorageId}
           />
+          <Field
+            hint="A cor entra no tema como matiz: os contrastes do sistema seguem os mesmos."
+            id="cor-marca"
+            label="Cor de marca"
+            onChange={setCorMarca}
+            type="color"
+            value={corMarca || COR_DO_TEMA_PADRAO}
+          />
+          {corMarca ? (
+            <Button
+              className="min-h-11 self-start"
+              onClick={() => {
+                setCorMarca("");
+                setIsDirty(true);
+              }}
+              type="button"
+              variant="ghost"
+            >
+              Usar o tema padrão
+            </Button>
+          ) : null}
         </Section>
 
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
