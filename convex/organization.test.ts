@@ -11,6 +11,7 @@ import {
   ensureSeeds,
   seedAdmin,
   seedBairro,
+  seedTwoOrganizations,
   seedUser,
   storeTestImage,
 } from "./testHelpers";
@@ -182,4 +183,97 @@ test("a ficha cadastral e uma por ONG, e cada uma so enxerga a sua", async () =>
   );
   expect(daOopa?.razao_social).toBe("ONG OOPA");
   expect(daVizinha?.razao_social).toBe("ONG Vizinha");
+});
+
+test("update grava a cor de marca normalizada e get a devolve", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+
+  await asUser(t, adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG OOPA",
+      cnpj: VALID_CNPJ,
+      cor_marca: "#AB12CD",
+    }),
+  );
+
+  const settings = await asUser(t, adminId, async (client) =>
+    client.query(api.organization.get, {}),
+  );
+  expect(settings?.cor_marca).toBe("#ab12cd");
+});
+
+test("update recusa cor de marca que nao e hexadecimal de seis digitos", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+
+  for (const invalida of ["vermelho", "#12345", "ab12cd"]) {
+    await expect(
+      asUser(t, adminId, async (client) =>
+        client.mutation(api.organization.update, {
+          razao_social: "ONG OOPA",
+          cnpj: VALID_CNPJ,
+          cor_marca: invalida,
+        }),
+      ),
+    ).rejects.toThrow(/cor de marca/i);
+  }
+});
+
+test("ONG sem personalizacao devolve cor de marca nula", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+
+  await asUser(t, adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG OOPA",
+      cnpj: VALID_CNPJ,
+    }),
+  );
+
+  const settings = await asUser(t, adminId, async (client) =>
+    client.query(api.organization.get, {}),
+  );
+  expect(settings?.cor_marca).toBeNull();
+});
+
+test("trocar a cor de marca de uma ONG nao altera a da outra", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const { a, b } = await seedTwoOrganizations(t);
+
+  await asUser(t, a.adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG A",
+      cnpj: VALID_CNPJ,
+      cor_marca: "#a8651f",
+    }),
+  );
+  await asUser(t, b.adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG B",
+      cnpj: OUTRO_CNPJ,
+      cor_marca: "#1f5ca8",
+    }),
+  );
+
+  await asUser(t, a.adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG A",
+      cnpj: VALID_CNPJ,
+      cor_marca: "#2f7d3a",
+    }),
+  );
+
+  const daA = await asUser(t, a.adminId, async (client) =>
+    client.query(api.organization.get, {}),
+  );
+  const daB = await asUser(t, b.adminId, async (client) =>
+    client.query(api.organization.get, {}),
+  );
+  expect(daA?.cor_marca).toBe("#2f7d3a");
+  expect(daB?.cor_marca).toBe("#1f5ca8");
 });

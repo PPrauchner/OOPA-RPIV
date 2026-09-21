@@ -401,6 +401,7 @@ export default defineSchema({
     telefone: v.optional(v.string()),
     email: v.optional(v.string()),
     logo_storage_id: v.optional(v.id("_storage")),
+    cor_marca: v.optional(v.string()),
     atualizado_em: v.optional(v.number()),
     atualizado_por: v.optional(v.id("users")),
   }).index("by_organization", ["organization_id"]),

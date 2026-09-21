@@ -1,7 +1,13 @@
 import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
-import { isValidCnpj, normalizeCnpj } from "./domainValidators";
+import {
+  isValidBrandColor,
+  isValidCnpj,
+  normalizeBrandColor,
+  normalizeCnpj,
+  VALIDATION_MESSAGES,
+} from "./domainValidators";
 import { validationError } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { validateImageStorage } from "./lib/storage";
@@ -22,6 +28,7 @@ const organizationValidator = v.object({
   telefone: v.optional(v.string()),
   email: v.optional(v.string()),
   logo_url: v.union(v.string(), v.null()),
+  cor_marca: v.union(v.string(), v.null()),
   atualizado_em: v.optional(v.number()),
 });
 
@@ -66,6 +73,7 @@ export const get = orgQuery({
       logo_url: settings.logo_storage_id
         ? await ctx.storage.getUrl(settings.logo_storage_id)
         : null,
+      cor_marca: settings.cor_marca ?? null,
       atualizado_em: settings.atualizado_em,
     };
   },
@@ -85,6 +93,7 @@ export const update = orgMutation({
     telefone: v.optional(v.string()),
     email: v.optional(v.string()),
     logo_storage_id: v.optional(v.id("_storage")),
+    cor_marca: v.optional(v.string()),
   },
   returns: v.id("organization_settings"),
   handler: async (ctx, args) => {
@@ -108,6 +117,13 @@ export const update = orgMutation({
       }
     }
 
+    const corMarca = args.cor_marca?.trim()
+      ? normalizeBrandColor(args.cor_marca)
+      : undefined;
+    if (corMarca && !isValidBrandColor(corMarca)) {
+      throw validationError(VALIDATION_MESSAGES.brandColor);
+    }
+
     if (args.logo_storage_id) {
       await validateImageStorage(ctx, args.logo_storage_id);
     }
@@ -126,6 +142,7 @@ export const update = orgMutation({
       telefone: args.telefone?.trim() || undefined,
       email: args.email?.trim() || undefined,
       logo_storage_id: args.logo_storage_id,
+      cor_marca: corMarca,
       atualizado_em: Date.now(),
       atualizado_por: actor._id,
     };
