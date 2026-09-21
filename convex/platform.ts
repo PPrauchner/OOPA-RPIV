@@ -430,7 +430,12 @@ export const inviteFirstCoordinator = action({
         nome: inviteData.nome,
         token: inviteData.rawToken,
       });
-    } catch {
+        } catch (e: any) {
+      const msg = e?.message?.includes("Envio de e‑mail não configurado")
+        ? e.message
+        : "Falha ao enviar e‑mail de convite. Tente novamente mais tarde.";
+      throw validationError(msg);
+    }
       throw validationError(
         "Convite registrado no sistema, mas houve falha no envio do e-mail. Utilize a opção 'Reenviar Convite' para tentar novamente.",
       );
