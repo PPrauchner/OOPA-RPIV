@@ -401,15 +401,19 @@ export const getInviteActor = internalQuery({
 
 /**
  * Conta ja existente nao bloqueia o convite: e o caminho de uma pessoa entrar
- * numa segunda ONG. So o vinculo que **ja vale** com esta ONG e conflito — o
- * pendente e o convite em aberto que o proprio fluxo criou, e reconvidar e a
- * unica saida quando o token expira ou o e-mail se perde.
+ * numa segunda ONG. So quem **ja esta na equipe** desta ONG — conta ativa e
+ * vinculo que ja vale — nao tem convite a receber.
+ *
+ * Conta que nasceu de um convite e nunca foi aceita nao conta: ela e inativa,
+ * e o vinculo dela ja vale de proposito (`ativo: false` na conta e que marca a
+ * pendencia). Reconvidar e a unica saida quando o token expira ou o e-mail se
+ * perde, entao esse caso segue adiante e reemite o convite.
  */
 export const resolveInviteTarget = internalQuery({
   args: { email: v.string(), organizationId: v.id("organizations") },
   returns: v.object({
     contaExistente: v.boolean(),
-    jaVinculada: v.boolean(),
+    jaNaEquipe: v.boolean(),
   }),
   handler: async (ctx, args) => {
     const user = await ctx.db
@@ -418,13 +422,13 @@ export const resolveInviteTarget = internalQuery({
       .unique();
 
     if (!user) {
-      return { contaExistente: false, jaVinculada: false };
+      return { contaExistente: false, jaNaEquipe: false };
     }
 
     const membership = await getMembership(ctx, user._id, args.organizationId);
     return {
       contaExistente: true,
-      jaVinculada: membership !== null && isMembershipEffective(membership),
+      jaNaEquipe: user.ativo && membership !== null && isMembershipEffective(membership),
     };
   },
 });
@@ -446,7 +450,7 @@ export const createInvite = internalMutation({
     const vinculoAtual = existing
       ? await getMembership(ctx, existing._id, args.organizationId)
       : null;
-    if (vinculoAtual && isMembershipEffective(vinculoAtual)) {
+    if (existing?.ativo && vinculoAtual && isMembershipEffective(vinculoAtual)) {
       throw conflict("Esta conta já tem vínculo com esta ONG.");
     }
 
@@ -471,10 +475,15 @@ export const createInvite = internalMutation({
       // Inserir outro deixaria dois vinculos com a mesma ONG — e `getMembership`
       // le por `.unique()`. Renovar este reemite o convite e devolve o aceite a
       // pessoa, que e quem decide entrar.
+      //
+      // Quem marca a pendencia depende de como a conta nasceu: na conta que o
+      // proprio convite criou e o `ativo: false` dela, e o vinculo ja vale;
+      // numa conta que ja existia e o `aceite`. Trocar um pelo outro aqui
+      // deixaria a conta convidada sem vinculo efetivo ao aceitar.
       await ctx.db.patch(vinculoAtual._id, {
         permissions: args.permissions,
         ativo: true,
-        aceite: "pendente",
+        aceite: existing?.ativo ? "pendente" : "aceito",
         aceito_em: undefined,
         atualizado_em: now,
         atualizado_por: args.actorId,
@@ -536,8 +545,20 @@ export const invite = action({
       email,
       organizationId: actor.organizationId,
     });
-    if (target.jaVinculada) {
-      throw conflict("Esta conta já tem vínculo com esta ONG.");
+    if (target.jaNaEquipe) {
+      // A resposta ao coordenador e a mesma exista conta ou nao naquele e-mail.
+      // Recusar aqui transformaria o formulario de convite em sondagem: quem
+      // quisesse saber se alguem usa a plataforma bastaria convida-lo e ler o
+      // erro. O rastro da tentativa fica na trilha da propria ONG, que so quem
+      // ja esta dentro dela le.
+      await ctx.runMutation(internal.audit.recordAuditInternal, {
+        organizationId: actor.organizationId,
+        actorUserId: actor.actorId,
+        action: "users.invite_ignored",
+        entityType: "user",
+        summary: `Convite ignorado: ${email} já está na equipe`,
+      });
+      return null;
     }
 
     const permissions = validatePermissions(args.permissions);
@@ -809,8 +830,14 @@ export const getInvitePreview = query({
   },
 });
 
+/**
+ * Consome o convite — e so consome se o aceite inteiro for valido. A senha e
+ * validada **antes** do `used_at`: uma senha curta que queimasse o token
+ * deixaria a pessoa sem caminho para entrar, com o unico link que ela tem ja
+ * gasto por um erro de digitacao.
+ */
 export const consumeInviteToken = internalMutation({
-  args: { token: v.string() },
+  args: { token: v.string(), password: v.optional(v.string()) },
   returns: v.object({
     userId: v.id("users"),
     organizationId: v.id("organizations"),
@@ -839,6 +866,12 @@ export const consumeInviteToken = internalMutation({
     const user = await ctx.db.get("users", invite.user_id);
     if (!user) {
       throw notFound("Usuário");
+    }
+
+    // Conta que ja existe entra com a senha que ja tem; a que nasce aqui
+    // precisa de uma, e quem a escolhe e a propria pessoa.
+    if (invite.conta_existente !== true && (args.password ?? "").length < 8) {
+      throw validationError("Senha deve ter pelo menos 8 caracteres.");
     }
 
     await ctx.db.patch(invite._id, { used_at: Date.now() });
@@ -905,13 +938,12 @@ export const acceptInvite = action({
   handler: async (ctx, args) => {
     const invite = await ctx.runMutation(internal.users.consumeInviteToken, {
       token: args.token,
+      password: args.password,
     });
 
     if (!invite.contaExistente) {
+      // `consumeInviteToken` ja recusou a senha curta, antes de gastar o token.
       const password = args.password ?? "";
-      if (password.length < 8) {
-        throw validationError("Senha deve ter pelo menos 8 caracteres.");
-      }
 
       await createAccount(ctx, {
         provider: "password",

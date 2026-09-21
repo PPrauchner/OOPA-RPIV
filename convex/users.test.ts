@@ -2,13 +2,32 @@
 import { convexTest } from "convex-test";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
+/**
+ * Os e-mails enviados no teste. O token do convite so existe em claro dentro
+ * do link — o banco guarda o hash —, entao o unico jeito honesto de percorrer
+ * o fluxo como a pessoa convidada o percorre e ler o link daqui.
+ */
+const emailsEnviados = vi.hoisted(() => [] as { to: string; html: string }[]);
+
 vi.mock("resend", () => ({
   Resend: class {
     emails = {
-      send: () => Promise.resolve({ data: { id: "test-email-id" }, error: null }),
+      send: (payload: { to: string; html: string }) => {
+        emailsEnviados.push(payload);
+        return Promise.resolve({ data: { id: "test-email-id" }, error: null });
+      },
     };
   },
 }));
+
+function tokenDoUltimoConvite(email: string): string {
+  const enviado = [...emailsEnviados].reverse().find((item) => item.to === email);
+  const token = enviado?.html.match(/\/accept-invite\/([^"]+)/)?.[1];
+  if (!token) {
+    throw new Error(`nenhum convite enviado para ${email}`);
+  }
+  return token;
+}
 
 import { api, internal } from "./_generated/api";
 import { hashToken, INVITE_TTL_MS, RESET_TTL_MS } from "./lib/tokens";
@@ -89,27 +108,180 @@ test("convite valido cria usuario inativo e token", async () => {
   expect(membership?.permissions).toEqual(["dogs.read"]);
 });
 
-test("convite rejeita vinculo repetido com a mesma ONG", async () => {
+test("convite a quem ja esta na equipe responde igual e nao altera o vinculo", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const membroId = await seedUser(t, {
+    nome: "Membro Ativo",
+    email: "membro@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  const respostas = await asUser(t, adminId, async (client) => {
+    const aQuemJaEstaNaEquipe = await client.action(api.users.invite, {
+      nome: "Membro Ativo",
+      email: "membro@ong.local",
+      organizacao: "ONG OOPA",
+      permissions: ["dogs.edit", "people.edit"],
+    });
+    const aEmailSemConta = await client.action(api.users.invite, {
+      nome: "Ninguem Ainda",
+      email: "ninguem@ong.local",
+      organizacao: "ONG OOPA",
+      permissions: ["dogs.read"],
+    });
+    return { aQuemJaEstaNaEquipe, aEmailSemConta };
+  });
+
+  // A quarta forma aplicada ao formulario de convite: se a resposta diferir, o
+  // coordenador descobre quem usa a plataforma sem receber registro nenhum.
+  expect(respostas.aQuemJaEstaNaEquipe).toEqual(respostas.aEmailSemConta);
+
+  const estado = await t.run(async (ctx) => {
+    const vinculo = await ctx.db
+      .query("memberships")
+      .withIndex("by_user", (q) => q.eq("user_id", membroId))
+      .unique();
+    const convites = await ctx.db
+      .query("user_invites")
+      .withIndex("by_organization_and_email", (q) =>
+        q.eq("organization_id", vinculo!.organization_id).eq("email", "membro@ong.local"),
+      )
+      .collect();
+    return { permissions: vinculo?.permissions, convites: convites.length };
+  });
+
+  expect(estado.permissions).toEqual(["dogs.read"]);
+  expect(estado.convites).toBe(0);
+});
+
+test("convite ignorado a quem ja esta na equipe fica na trilha de auditoria", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  await seedUser(t, {
+    nome: "Membro Ativo",
+    email: "membro@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  await asUser(t, adminId, async (client) => {
+    await client.action(api.users.invite, {
+      nome: "Membro Ativo",
+      email: "membro@ong.local",
+      organizacao: "ONG OOPA",
+      permissions: ["dogs.read"],
+    });
+  });
+
+  const acoes = await t.run(async (ctx) => {
+    const logs = await ctx.db.query("audit_logs").collect();
+    return logs.map((log) => log.action);
+  });
+
+  expect(acoes).toContain("users.invite_ignored");
+});
+
+test("reconvite de conta que nunca aceitou reemite o token", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);
 
   await asUser(t, adminId, async (client) => {
     await client.action(api.users.invite, {
-      nome: "Primeiro",
-      email: "dup@ong.local",
+      nome: "Convidado",
+      email: "reconvite@ong.local",
       organizacao: "ONG OOPA",
       permissions: ["dogs.read"],
     });
-
-    await expect(
-      client.action(api.users.invite, {
-        nome: "Segundo",
-        email: "dup@ong.local",
-        organizacao: "ONG OOPA",
-        permissions: ["dogs.read"],
-      }),
-    ).rejects.toThrow(/vínculo/i);
+    await client.action(api.users.invite, {
+      nome: "Convidado",
+      email: "reconvite@ong.local",
+      organizacao: "ONG OOPA",
+      permissions: ["dogs.edit"],
+    });
   });
+
+  const estado = await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
+    const convidado = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", "reconvite@ong.local"))
+      .unique();
+    const convites = await ctx.db
+      .query("user_invites")
+      .withIndex("by_organization_and_email", (q) =>
+        q.eq("organization_id", organizationId).eq("email", "reconvite@ong.local"),
+      )
+      .collect();
+    const vinculos = await ctx.db
+      .query("memberships")
+      .withIndex("by_user", (q) => q.eq("user_id", convidado!._id))
+      .collect();
+    return {
+      ativo: convidado?.ativo,
+      convites: convites.length,
+      vinculos: vinculos.length,
+      permissions: vinculos[0]?.permissions,
+    };
+  });
+
+  // A conta convidada segue inativa, o vinculo continua unico e as permissoes
+  // sao as do ultimo convite — o token novo e o unico caminho quando o
+  // anterior expira ou o e-mail se perde.
+  expect(estado.ativo).toBe(false);
+  expect(estado.convites).toBe(2);
+  expect(estado.vinculos).toBe(1);
+  expect(estado.permissions).toEqual(["dogs.edit"]);
+});
+
+test("a pessoa convidada define a propria senha e o token vale uma vez", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+
+  await asUser(t, adminId, async (client) => {
+    await client.action(api.users.invite, {
+      nome: "Convidada",
+      email: "convidada@ong.local",
+      organizacao: "ONG OOPA",
+      permissions: ["dogs.read"],
+    });
+  });
+
+  const token = tokenDoUltimoConvite("convidada@ong.local");
+  const preview = await t.query(api.users.getInvitePreview, { token });
+  expect(preview.status).toBe("valid");
+  expect(preview.status === "valid" && preview.conta_existente).toBe(false);
+
+  // A senha e da pessoa: nenhum coordenador a escolhe, e a curta e recusada.
+  await expect(t.action(api.users.acceptInvite, { token, password: "curta" })).rejects.toThrow(
+    /8 caracteres/i,
+  );
+
+  await t.action(api.users.acceptInvite, { token, password: "senha-da-pessoa" });
+
+  const convidada = await t.run(
+    async (ctx) =>
+      await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", "convidada@ong.local"))
+        .unique(),
+  );
+  expect(convidada?.ativo).toBe(true);
+  expect(
+    await t.run(
+      async (ctx) =>
+        await resolveMembershipPermissions(
+          ctx,
+          convidada!._id,
+          await ensureTestOrganization(ctx),
+        ),
+    ),
+  ).toEqual(["dogs.read"]);
+
+  // Uma vez so: o mesmo link nao redefine a senha de quem ja entrou.
+  expect((await t.query(api.users.getInvitePreview, { token })).status).toBe("used");
+  await expect(
+    t.action(api.users.acceptInvite, { token, password: "outra-senha" }),
+  ).rejects.toThrow();
 });
 
 test("convite falha sem email configurado e nao cria usuario", async () => {
@@ -684,17 +856,29 @@ test("reconvite reaproveita o vinculo pendente e reemite o token", async () => {
   expect(convites).toHaveLength(2);
   expect(convites.some((convite) => convite.expires_at > Date.now())).toBe(true);
 
-  // Quem ja tem vinculo valendo continua em conflito.
+  // Quem ja esta na equipe nao recebe convite — e a resposta nao diz isso.
   await asUser(t, adminId, async (client) => {
     await expect(
       client.action(api.users.invite, {
         nome: "Carla Agente",
         email: "carla@ong.local",
         organizacao: "ONG OOPA",
-        permissions: ["dogs.read"],
+        permissions: ["dogs.edit"],
       }),
-    ).rejects.toThrow(/vínculo/i);
+    ).resolves.toBeNull();
   });
+
+  const vinculoNaOopa = await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
+    return await ctx.db
+      .query("memberships")
+      .withIndex("by_user_and_organization", (q) =>
+        q.eq("user_id", carlaId).eq("organization_id", organizationId),
+      )
+      .unique();
+  });
+
+  expect(vinculoNaOopa?.permissions).toEqual(["dogs.read"]);
 });
 
 test("desativar alcanca so o vinculo com a ONG do ator", async () => {
