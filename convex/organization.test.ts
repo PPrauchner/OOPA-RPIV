@@ -277,3 +277,84 @@ test("trocar a cor de marca de uma ONG nao altera a da outra", async () => {
   expect(daA?.cor_marca).toBe("#2f7d3a");
   expect(daB?.cor_marca).toBe("#1f5ca8");
 });
+
+test("a marca e legivel por quem nao administra a ONG", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+  const voluntarioId = await seedUser(t, {
+    nome: "Voluntario",
+    email: "voluntario-marca@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  await asUser(t, adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG OOPA Protecao Animal",
+      nome_fantasia: "OOPA",
+      cnpj: VALID_CNPJ,
+      cor_marca: "#a8651f",
+    }),
+  );
+
+  const marca = await asUser(t, voluntarioId, async (client) =>
+    client.query(api.organization.brand, {}),
+  );
+  expect(marca.nome_exibido).toBe("OOPA");
+  expect(marca.cor_marca).toBe("#a8651f");
+});
+
+test("ONG sem ficha cadastral cai no nome da organizacao e no tema padrao", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+
+  const marca = await asUser(t, adminId, async (client) =>
+    client.query(api.organization.brand, {}),
+  );
+  expect(marca.nome_exibido).toBe("ONG OOPA");
+  expect(marca.logo_url).toBeNull();
+  expect(marca.cor_marca).toBeNull();
+});
+
+test("a marca que cada ONG recebe e a sua, logo inclusive", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const { a, b } = await seedTwoOrganizations(t);
+  const logoA = await storeTestImage(t, 1);
+  const logoB = await storeTestImage(t, 2);
+
+  await asUser(t, a.adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG A",
+      nome_fantasia: "Marca A",
+      cnpj: VALID_CNPJ,
+      cor_marca: "#a8651f",
+      logo_storage_id: logoA,
+    }),
+  );
+  await asUser(t, b.adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG B",
+      nome_fantasia: "Marca B",
+      cnpj: OUTRO_CNPJ,
+      cor_marca: "#1f5ca8",
+      logo_storage_id: logoB,
+    }),
+  );
+
+  const daA = await asUser(t, a.volunteerId, async (client) =>
+    client.query(api.organization.brand, {}),
+  );
+  const daB = await asUser(t, b.volunteerId, async (client) =>
+    client.query(api.organization.brand, {}),
+  );
+
+  expect(daA.nome_exibido).toBe("Marca A");
+  expect(daA.cor_marca).toBe("#a8651f");
+  expect(daB.nome_exibido).toBe("Marca B");
+  expect(daB.cor_marca).toBe("#1f5ca8");
+  expect(daA.logo_url).toBeTruthy();
+  expect(daB.logo_url).toBeTruthy();
+  expect(daA.logo_url).not.toBe(daB.logo_url);
+});

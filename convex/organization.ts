@@ -79,6 +79,40 @@ export const get = orgQuery({
   },
 });
 
+/**
+ * A marca da ONG ativa: o que a casca da aplicacao precisa para se apresentar
+ * como aquela ONG. Sem exigir `organization.manage` — quem so registra
+ * ocorrencia tambem ve o logo no topo da tela.
+ *
+ * ONG que ainda nao personalizou nada responde com o nome da organizacao e
+ * nada mais: e o tema padrao, e a tela precisa funcionar antes da marca
+ * existir.
+ */
+export const brand = orgQuery({
+  args: {},
+  returns: v.object({
+    nome_exibido: v.string(),
+    logo_url: v.union(v.string(), v.null()),
+    cor_marca: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx) => {
+    const { organization, organizationId } = ctx;
+
+    const settings = await ctx.db
+      .query("organization_settings")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+      .unique();
+
+    return {
+      nome_exibido: settings?.nome_fantasia?.trim() || organization.nome,
+      logo_url: settings?.logo_storage_id
+        ? await ctx.storage.getUrl(settings.logo_storage_id)
+        : null,
+      cor_marca: settings?.cor_marca ?? null,
+    };
+  },
+});
+
 export const update = orgMutation({
   args: {
     razao_social: v.string(),
