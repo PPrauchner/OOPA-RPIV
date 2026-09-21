@@ -14,6 +14,7 @@ import { insertMembership, isMembershipEffective } from "./lib/memberships";
 import { insertOrganization } from "./lib/organizations";
 import { generateRawToken, hashToken, INVITE_TTL_MS } from "./lib/tokens";
 import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
+import { provisionNewOrganization } from "./seeds";
 
 export const platformCoordinatorStatusValidator = v.object({
   status: v.union(
@@ -178,6 +179,9 @@ export const createOrganization = mutation({
       telefone: args.telefone?.trim() || undefined,
       criado_por: actor._id,
     });
+
+    // Provisionamento automático de catálogos padrão (RF37 / Issue #27)
+    await provisionNewOrganization(ctx, organizationId);
 
     const created = await ctx.db.get("organizations", organizationId);
     if (!created) {
