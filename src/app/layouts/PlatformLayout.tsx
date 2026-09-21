@@ -89,7 +89,7 @@ export function PlatformLayout() {
           <div className="flex items-center gap-3">
             <div className="hidden text-right sm:block">
               <span className="block text-sm font-medium">
-                {user.nome || user.name || "Admin"}
+                {user.nome || "Admin"}
               </span>
               <span className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
                 <ShieldCheckIcon aria-hidden="true" className="size-3 text-primary" />

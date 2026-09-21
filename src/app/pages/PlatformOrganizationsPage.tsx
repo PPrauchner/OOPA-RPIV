@@ -1,10 +1,9 @@
 import { useQuery } from "convex/react";
-import { Building2Icon, ExternalLinkIcon, PlusIcon } from "lucide-react";
+import { Building2Icon, PlusIcon } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
 import { EmptyState } from "@/components/EmptyState";
-import { ErrorState } from "@/components/ErrorState";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import { PageHeader } from "@/components/PageHeader";
 import { PermissionDenied } from "@/components/PermissionDenied";

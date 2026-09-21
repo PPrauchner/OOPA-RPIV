@@ -1,5 +1,5 @@
 import { useMutation } from "convex/react";
-import { ArrowLeftIcon, Building2Icon, CheckIcon, GlobeIcon } from "lucide-react";
+import { ArrowLeftIcon, Building2Icon, GlobeIcon } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -139,7 +139,7 @@ export function PlatformOrganizationNewPage() {
         telefone: telefone.trim() || undefined,
       });
 
-      navigate("/platform/organizations");
+      void navigate("/platform/organizations");
     } catch (error) {
       const message = getErrorMessage(error, "Não foi possível cadastrar a organização.");
       const lower = message.toLowerCase();

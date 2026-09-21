@@ -53,7 +53,7 @@ describe("PlatformOrganizationsPage", () => {
     renderPage();
 
     expect(screen.getByText("Organizações")).toBeInTheDocument();
-    expect(document.querySelector(".animate-pulse")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
   it("mostra estado vazio quando não há nenhuma organização", () => {

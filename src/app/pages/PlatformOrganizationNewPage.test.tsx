@@ -55,7 +55,7 @@ describe("PlatformOrganizationNewPage", () => {
   });
 
   it("sugere o slug automaticamente a partir do nome da organização", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderPage();
 
     const nomeInput = screen.getByLabelText(/nome da organização/i);
@@ -78,7 +78,7 @@ describe("PlatformOrganizationNewPage", () => {
   });
 
   it("bloqueia envio com CNPJ inválido", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderPage();
 
     await user.type(screen.getByLabelText(/nome da organização/i), "ONG Esperança");
@@ -92,7 +92,7 @@ describe("PlatformOrganizationNewPage", () => {
   });
 
   it("cadastra organização com dados válidos e navega para listagem", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderPage();
 
     await user.type(screen.getByLabelText(/nome da organização/i), "ONG Esperança");
@@ -114,7 +114,7 @@ describe("PlatformOrganizationNewPage", () => {
   });
 
   it("aponta colisão de slug no campo correspondente sem perder outros dados preenchidos", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const slugConflictError = new Error(
       "Já existe uma organização cadastrada com este slug.",
     );
@@ -144,7 +144,7 @@ describe("PlatformOrganizationNewPage", () => {
   });
 
   it("aponta colisão de CNPJ no campo correspondente sem perder outros dados preenchidos", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const cnpjConflictError = new Error(
       "Já existe uma organização cadastrada com este CNPJ.",
     );
