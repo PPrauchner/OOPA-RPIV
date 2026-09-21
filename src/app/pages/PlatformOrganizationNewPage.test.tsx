@@ -1,0 +1,175 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+
+import { PlatformOrganizationNewPage } from "@/app/pages/PlatformOrganizationNewPage";
+
+const mockUseCurrentUser = vi.fn();
+const mockUseMutation = vi.fn();
+const mockCreateOrganization = vi.fn();
+
+vi.mock("@/hooks/useCurrentUser", () => ({
+  useCurrentUser: (): ReturnType<typeof mockUseCurrentUser> => mockUseCurrentUser(),
+}));
+
+vi.mock("convex/react", () => ({
+  useMutation: (): ReturnType<typeof mockUseMutation> => mockUseMutation(),
+}));
+
+function renderPage() {
+  const router = createMemoryRouter(
+    [
+      { path: "/platform/organizations/new", element: <PlatformOrganizationNewPage /> },
+      { path: "/platform/organizations", element: <div>Lista de Organizações</div> },
+    ],
+    { initialEntries: ["/platform/organizations/new"] },
+  );
+  return render(<RouterProvider router={router} />);
+}
+
+describe("PlatformOrganizationNewPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCreateOrganization.mockReset().mockResolvedValue({
+      organizationId: "org1",
+      slug: "ong-teste",
+    });
+    mockUseMutation.mockReturnValue(mockCreateOrganization);
+    mockUseCurrentUser.mockReturnValue({
+      user: { _id: "u1", nome: "Admin Plataforma", platform_admin: true },
+      isLoading: false,
+      isAuthenticated: true,
+    });
+  });
+
+  it("mostra permissão negada para quem não é platform_admin", () => {
+    mockUseCurrentUser.mockReturnValue({
+      user: { _id: "u1", nome: "Usuário Comum", platform_admin: false },
+      isLoading: false,
+      isAuthenticated: true,
+    });
+
+    renderPage();
+
+    expect(screen.getByText("Permissão negada")).toBeInTheDocument();
+  });
+
+  it("sugere o slug automaticamente a partir do nome da organização", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const nomeInput = screen.getByLabelText(/nome da organização/i);
+    await user.type(nomeInput, "Associação Viva Bicho");
+
+    const slugInput = screen.getByLabelText(/identificador público/i);
+    expect(slugInput).toHaveValue("associacao-viva-bicho");
+    expect(screen.getByText(/\/o\/associacao-viva-bicho\/denuncia/)).toBeInTheDocument();
+  });
+
+  it("bloqueia envio sem campos obrigatórios", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const submitBtn = screen.getByRole("button", { name: /cadastrar organização/i });
+    await user.click(submitBtn);
+
+    expect(screen.getByText("Informe o nome da organização.")).toBeInTheDocument();
+    expect(mockCreateOrganization).not.toHaveBeenCalled();
+  });
+
+  it("bloqueia envio com CNPJ inválido", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.type(screen.getByLabelText(/nome da organização/i), "ONG Esperança");
+    await user.type(screen.getByLabelText(/cidade/i), "Porto Alegre");
+    await user.type(screen.getByLabelText(/^cnpj/i), "11111111111111");
+
+    await user.click(screen.getByRole("button", { name: /cadastrar organização/i }));
+
+    expect(screen.getByText("CNPJ inválido.")).toBeInTheDocument();
+    expect(mockCreateOrganization).not.toHaveBeenCalled();
+  });
+
+  it("cadastra organização com dados válidos e navega para listagem", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.type(screen.getByLabelText(/nome da organização/i), "ONG Esperança");
+    await user.type(screen.getByLabelText(/cidade/i), "Porto Alegre");
+    await user.type(screen.getByLabelText(/^cnpj/i), "11444777000161");
+
+    await user.click(screen.getByRole("button", { name: /cadastrar organização/i }));
+
+    expect(mockCreateOrganization).toHaveBeenCalledWith({
+      nome: "ONG Esperança",
+      cidade: "Porto Alegre",
+      slug: "ong-esperanca",
+      cnpj: "11.444.777/0001-61",
+      email: undefined,
+      telefone: undefined,
+    });
+
+    expect(await screen.findByText("Lista de Organizações")).toBeInTheDocument();
+  });
+
+  it("aponta colisão de slug no campo correspondente sem perder outros dados preenchidos", async () => {
+    const user = userEvent.setup();
+    const slugConflictError = new Error(
+      "Já existe uma organização cadastrada com este slug.",
+    );
+    mockCreateOrganization.mockRejectedValueOnce(slugConflictError);
+
+    renderPage();
+
+    const nomeInput = screen.getByLabelText(/nome da organização/i);
+    const cidadeInput = screen.getByLabelText(/cidade/i);
+    const cnpjInput = screen.getByLabelText(/^cnpj/i);
+
+    await user.type(nomeInput, "ONG Esperança");
+    await user.type(cidadeInput, "Porto Alegre");
+    await user.type(cnpjInput, "11444777000161");
+
+    await user.click(screen.getByRole("button", { name: /cadastrar organização/i }));
+
+    // Erro é apontado no campo de slug
+    expect(
+      await screen.findByText("Já existe uma organização cadastrada com este slug."),
+    ).toBeInTheDocument();
+
+    // Outros dados não são perdidos
+    expect(nomeInput).toHaveValue("ONG Esperança");
+    expect(cidadeInput).toHaveValue("Porto Alegre");
+    expect(cnpjInput).toHaveValue("11.444.777/0001-61");
+  });
+
+  it("aponta colisão de CNPJ no campo correspondente sem perder outros dados preenchidos", async () => {
+    const user = userEvent.setup();
+    const cnpjConflictError = new Error(
+      "Já existe uma organização cadastrada com este CNPJ.",
+    );
+    mockCreateOrganization.mockRejectedValueOnce(cnpjConflictError);
+
+    renderPage();
+
+    const nomeInput = screen.getByLabelText(/nome da organização/i);
+    const cidadeInput = screen.getByLabelText(/cidade/i);
+    const cnpjInput = screen.getByLabelText(/^cnpj/i);
+
+    await user.type(nomeInput, "ONG Esperança");
+    await user.type(cidadeInput, "Porto Alegre");
+    await user.type(cnpjInput, "11444777000161");
+
+    await user.click(screen.getByRole("button", { name: /cadastrar organização/i }));
+
+    // Erro é apontado no campo de CNPJ
+    expect(
+      await screen.findByText("Já existe uma organização cadastrada com este CNPJ."),
+    ).toBeInTheDocument();
+
+    // Outros dados não são perdidos
+    expect(nomeInput).toHaveValue("ONG Esperança");
+    expect(cidadeInput).toHaveValue("Porto Alegre");
+    expect(cnpjInput).toHaveValue("11.444.777/0001-61");
+  });
+});

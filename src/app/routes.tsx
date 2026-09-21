@@ -2,7 +2,10 @@ import { createBrowserRouter, Navigate, type RouteObject } from "react-router-do
 
 import { AppLayout } from "@/app/layouts/AppLayout";
 import { AuthLayout } from "@/app/layouts/AuthLayout";
+import { PlatformLayout } from "@/app/layouts/PlatformLayout";
 import { PublicLayout } from "@/app/layouts/PublicLayout";
+import { PlatformOrganizationsPage } from "@/app/pages/PlatformOrganizationsPage";
+import { PlatformOrganizationNewPage } from "@/app/pages/PlatformOrganizationNewPage";
 import { AcceptInvitePage } from "@/app/pages/AcceptInvitePage";
 import { LoginPage } from "@/app/pages/LoginPage";
 import { PublicReportConfirmationPage } from "@/app/pages/PublicReportConfirmationPage";
@@ -66,6 +69,15 @@ export const appRoutes: RouteObject[] = [
     children: [
       { path: "/denuncia", element: <PublicReportPage /> },
       { path: "/denuncia/:id/confirmacao", element: <PublicReportConfirmationPage /> },
+    ],
+  },
+  {
+    path: "/platform",
+    element: <PlatformLayout />,
+    children: [
+      { index: true, element: <PlatformOrganizationsPage /> },
+      { path: "organizations", element: <PlatformOrganizationsPage /> },
+      { path: "organizations/new", element: <PlatformOrganizationNewPage /> },
     ],
   },
   {

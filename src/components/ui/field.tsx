@@ -13,6 +13,8 @@ type FieldProps = Omit<React.ComponentProps<typeof Input>, "onChange" | "value">
   mask?: (value: string) => string;
   /** Returns an error message for the value, or null when valid. */
   validate?: (value: string) => string | null;
+  /** Optional external error message (e.g. from server response). */
+  error?: string | null;
   hint?: string;
 };
 
@@ -27,6 +29,7 @@ export function Field({
   onChange,
   mask,
   validate,
+  error: externalError,
   hint,
   required,
   className,
@@ -34,7 +37,7 @@ export function Field({
 }: FieldProps) {
   const [touched, setTouched] = React.useState(false);
 
-  const error = touched && validate ? validate(value) : null;
+  const error = externalError || (touched && validate ? validate(value) : null);
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
 
