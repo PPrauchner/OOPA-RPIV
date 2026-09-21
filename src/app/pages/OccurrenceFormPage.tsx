@@ -27,7 +27,6 @@ import { getErrorMessage } from "@/lib/auth-errors";
 import { SEVERITY_LABELS } from "@/lib/domain-colors";
 import { validateRequired } from "@/lib/validations";
 
-const ADJUSTABLE_SEVERITIES = ["baixa", "media", "alta"] as const;
 const TYPES_REQUIRING_NEW_PERSON = new Set(["Adoção", "Transferência de Tutor"]);
 
 type UploadedPhoto = {
@@ -58,7 +57,7 @@ export function OccurrenceFormPage() {
   const [bairroId, setBairroId] = useState<Id<"bairros"> | undefined>();
   const [bairroLabel, setBairroLabel] = useState("");
   const [localDescricao, setLocalDescricao] = useState("");
-  const [gravidade, setGravidade] = useState<(typeof ADJUSTABLE_SEVERITIES)[number] | "">("");
+
   const [atribuivel, setAtribuivel] = useState(true);
   const [photos, setPhotos] = useState<UploadedPhoto[]>([]);
   const [newPersonId, setNewPersonId] = useState<Id<"people"> | "">("");
@@ -122,7 +121,6 @@ export function OccurrenceFormPage() {
     const defaultAtribuivel =
       nextType.categoria !== "rotina" && nextType.categoria !== "clinica";
     setAtribuivel(defaultAtribuivel);
-    setGravidade("");
   };
 
   const buildPayload = (resolvedTypeId: Id<"occurrence_types">) => ({
@@ -132,7 +130,6 @@ export function OccurrenceFormPage() {
     data_ocorrencia: new Date(dataOcorrencia).getTime(),
     bairro_id: bairroId,
     local_descricao: localDescricao || undefined,
-    gravidade: gravidade || undefined,
     atribuivel_a_pessoa: atribuivel,
     photo_storage_ids: photos.map((photo) => photo.storageId),
     new_pessoa_id: newPersonId || undefined,
@@ -247,29 +244,6 @@ export function OccurrenceFormPage() {
           />
         </div>
 
-        {selectedType && selectedType.gravidade_padrao !== "info" ? (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="occ-severity">Gravidade</Label>
-            <select
-              className="h-11 w-full appearance-none rounded-lg border border-input bg-card px-3 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-              id="occ-severity"
-              onChange={(event) =>
-                setGravidade(event.target.value as (typeof ADJUSTABLE_SEVERITIES)[number] | "")
-              }
-              value={gravidade}
-            >
-              <option value="">
-                Padrao ({SEVERITY_LABELS[selectedType.gravidade_padrao]})
-              </option>
-              {ADJUSTABLE_SEVERITIES.map((value) => (
-                <option key={value} value={value}>
-                  {SEVERITY_LABELS[value]}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : null}
-
         <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-input bg-card px-3 text-sm font-medium transition-colors has-checked:border-primary has-checked:bg-accent has-checked:text-accent-foreground">
           <input
             checked={atribuivel}
@@ -349,11 +323,7 @@ export function OccurrenceFormPage() {
             <div>
               <dt className="text-muted-foreground">Gravidade</dt>
               <dd>
-                {gravidade
-                  ? SEVERITY_LABELS[gravidade]
-                  : selectedType
-                    ? SEVERITY_LABELS[selectedType.gravidade_padrao]
-                    : "—"}
+                {selectedType ? SEVERITY_LABELS[selectedType.gravidade_padrao] : "—"}
               </dd>
             </div>
             <div>
