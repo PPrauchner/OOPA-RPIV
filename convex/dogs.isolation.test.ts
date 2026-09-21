@@ -202,8 +202,8 @@ test("dogs.microchipExists e findByMicrochip não revelam cão cadastrado em out
     client.query(api.dogs.microchipExists, { microchip }),
   );
   expect(existsInOrgA).toEqual({ exists: true, nome: "Rex Secreto" });
-
-  // A ONG B recebe exists: false e nome: null — não revela a existência em outra ONG
+  
+  // A ONG B recebe exists: false e nome: null (não revela a existência em outra ONG)
   const existsInOrgB = await asUser(t, adminBId, (client) =>
     client.query(api.dogs.microchipExists, { microchip }),
   );
