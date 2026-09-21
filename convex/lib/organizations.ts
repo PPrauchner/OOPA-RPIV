@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { isValidCnpj, normalizeCnpj } from "../domainValidators";
 import { conflict, validationError } from "../errors";
 
 type OrganizationCtx = QueryCtx | MutationCtx;
@@ -33,6 +34,20 @@ export async function findOrganizationBySlug(
   return await ctx.db
     .query("organizations")
     .withIndex("by_slug", (q) => q.eq("slug", normalizeSlug(slug)))
+    .unique();
+}
+
+export async function findOrganizationByCnpj(
+  ctx: OrganizationCtx,
+  cnpj: string,
+): Promise<Doc<"organizations"> | null> {
+  const normalized = normalizeCnpj(cnpj);
+  if (!normalized) {
+    return null;
+  }
+  return await ctx.db
+    .query("organizations")
+    .withIndex("by_cnpj", (q) => q.eq("cnpj", normalized))
     .unique();
 }
 
@@ -94,13 +109,25 @@ export async function insertOrganization(
     throw conflict("Já existe uma ONG com este slug.");
   }
 
+  let normalizedCnpj: string | undefined;
+  if (input.cnpj && input.cnpj.trim() !== "") {
+    normalizedCnpj = normalizeCnpj(input.cnpj);
+    if (!isValidCnpj(normalizedCnpj)) {
+      throw validationError("CNPJ inválido.");
+    }
+    const existingCnpj = await findOrganizationByCnpj(ctx, normalizedCnpj);
+    if (existingCnpj) {
+      throw conflict("Já existe uma ONG com este CNPJ.");
+    }
+  }
+
   return await ctx.db.insert("organizations", {
     nome: input.nome.trim(),
     cidade: input.cidade.trim(),
     slug,
-    cnpj: input.cnpj,
-    email: input.email,
-    telefone: input.telefone,
+    cnpj: normalizedCnpj,
+    email: input.email?.trim() || undefined,
+    telefone: input.telefone?.trim() || undefined,
     situacao: "ativa",
     criado_em: Date.now(),
     criado_por: input.criado_por,
