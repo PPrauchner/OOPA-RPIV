@@ -67,8 +67,8 @@ export const appRoutes: RouteObject[] = [
   {
     element: <PublicLayout />,
     children: [
-      { path: "/denuncia", element: <PublicReportPage /> },
-      { path: "/denuncia/:id/confirmacao", element: <PublicReportConfirmationPage /> },
+      { path: "/o/:slug/denuncia", element: <PublicReportPage /> },
+      { path: "/o/:slug/denuncia/:id/confirmacao", element: <PublicReportConfirmationPage /> },
     ],
   },
   {

@@ -4,7 +4,14 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { asUser, ensureSeeds, seedAdmin, seedUser, storeTestImage } from "./testHelpers";
+import {
+  asUser,
+  ensureSeeds,
+  seedAdmin,
+  seedUser,
+  storeTestImage,
+  TEST_ORGANIZATION_SLUG,
+} from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -150,6 +157,7 @@ test("relatório de denúncias une portal público e ocorrências de denúncia e
   const dogId = await seedDog(t, adminId, "Luna", "111111111111111");
 
   const publicId = await t.mutation(api.publicReports.create, {
+    slug: TEST_ORGANIZATION_SLUG,
     tipo_denuncia: "maus-tratos",
     descricao: "Animal preso sem água.",
     photo_storage_ids: [],

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { PublicReportPage } from "@/app/pages/PublicReportPage";
 
@@ -9,9 +9,20 @@ const mockUseMutation = vi.fn();
 const mockCreateReport = vi.fn();
 
 vi.mock("convex/react", () => ({
-  useQuery: (): ReturnType<typeof mockUseQuery> => mockUseQuery(),
+  useQuery: (...args: unknown[]): ReturnType<typeof mockUseQuery> => mockUseQuery(...args),
   useMutation: (): ReturnType<typeof mockUseMutation> => mockUseMutation(),
 }));
+
+function renderPage(slug = "opaa") {
+  return render(
+    <MemoryRouter initialEntries={[`/o/${slug}/denuncia`]}>
+      <Routes>
+        <Route element={<PublicReportPage />} path="/o/:slug/denuncia" />
+        <Route element={<div>Confirmação</div>} path="/o/:slug/denuncia/:id/confirmacao" />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
 
 describe("PublicReportPage", () => {
   beforeEach(() => {
@@ -20,14 +31,10 @@ describe("PublicReportPage", () => {
     mockUseMutation.mockReturnValue(mockCreateReport);
   });
 
-  it("permite denúncia anônima com apenas tipo e descrição", async () => {
+  it("permite denúncia anônima com apenas tipo e descrição, enviando o slug da ONG", async () => {
     const user = userEvent.setup();
 
-    render(
-      <MemoryRouter>
-        <PublicReportPage />
-      </MemoryRouter>,
-    );
+    renderPage("opaa");
 
     expect(
       screen.getByRole("heading", { name: /denúncia de maus-tratos ou abandono/i }),
@@ -41,6 +48,7 @@ describe("PublicReportPage", () => {
 
     expect(mockCreateReport).toHaveBeenCalledWith(
       expect.objectContaining({
+        slug: "opaa",
         descricao: "Cão amarrado sem água há dias.",
         nome_denunciante: undefined,
         contato: undefined,
@@ -50,30 +58,26 @@ describe("PublicReportPage", () => {
   });
 
   it("bloqueia envio sem descrição", () => {
-    render(
-      <MemoryRouter>
-        <PublicReportPage />
-      </MemoryRouter>,
-    );
+    renderPage("opaa");
 
     expect(screen.getByRole("button", { name: /enviar denúncia/i })).toBeDisabled();
     expect(mockCreateReport).not.toHaveBeenCalled();
   });
+
   it("envia o tipo escolhido nos cartões de tipo de denúncia", async () => {
     const user = userEvent.setup();
 
-    render(
-      <MemoryRouter>
-        <PublicReportPage />
-      </MemoryRouter>,
-    );
+    renderPage("opaa");
 
     await user.click(screen.getByRole("radio", { name: /abandono/i }));
     await user.type(screen.getByLabelText(/o que você viu/i), "Cadela abandonada na praça.");
     await user.click(screen.getByRole("button", { name: /enviar denúncia/i }));
 
     expect(mockCreateReport).toHaveBeenCalledWith(
-      expect.objectContaining({ tipo_denuncia: "abandono" }),
+      expect.objectContaining({
+        slug: "opaa",
+        tipo_denuncia: "abandono",
+      }),
     );
   });
 });

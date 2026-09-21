@@ -1,7 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { isValidCnpj, normalizeCnpj } from "../domainValidators";
-import { conflict, validationError } from "../errors";
+import { conflict, notFound, validationError } from "../errors";
 
 type OrganizationCtx = QueryCtx | MutationCtx;
 
@@ -52,31 +52,24 @@ export async function findOrganizationByCnpj(
 }
 
 /**
- * A ONG do canal publico. A rota de denuncia ainda e `/denuncia`, sem o slug
- * que o ADR 0001 preve (`/o/{slug}/denuncia`), entao a regra interina e: a
- * unica ONG ativa da base. Havendo mais de uma, o canal publico nao tem como
- * decidir e recusa — que e exatamente o sinal de que a rota por slug precisa
- * existir.
- *
- * Por isso ativar uma segunda ONG e **bloqueio de deploy**, nao pendencia: a
- * rota por slug tem de entrar no mesmo PR. Ver
- * `docs/sistema/deploy-checklist.md`.
+ * A ONG do canal publico (`/o/{slug}/denuncia`). Resolve a organizacao pelo
+ * slug fornecido na rota publica e garante que ela exista e esteja ativa.
  */
 export async function resolvePublicOrganization(
   ctx: OrganizationCtx,
+  slug: string,
 ): Promise<Doc<"organizations">> {
-  const ativas = await ctx.db
-    .query("organizations")
-    .withIndex("by_situacao", (q) => q.eq("situacao", "ativa"))
-    .take(2);
-
-  if (ativas.length !== 1) {
-    throw validationError(
-      "O canal público de denúncias precisa da ONG na rota para saber a quem a denúncia se destina.",
-    );
+  const normalized = normalizeSlug(slug);
+  if (!isValidSlug(normalized)) {
+    throw validationError("Slug de organização inválido.");
   }
 
-  return ativas[0];
+  const organization = await findOrganizationBySlug(ctx, normalized);
+  if (!organization || !isOrganizationOperational(organization)) {
+    throw notFound("Organização");
+  }
+
+  return organization;
 }
 
 /**

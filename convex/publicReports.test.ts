@@ -8,11 +8,11 @@ import { insertOrganization } from "./lib/organizations";
 import {
   asUser,
   ensureSeeds,
-  ensureTestOrganization,
   seedAdmin,
   seedBairro,
   seedUser,
   storeTestImage,
+  TEST_ORGANIZATION_SLUG,
 } from "./testHelpers";
 import schema from "./schema";
 
@@ -40,6 +40,7 @@ test("create publica denuncia sem autenticacao e valida limites", async () => {
   const bairroId = await seedBairro(t, "Centro");
 
   const reportId = await t.mutation(api.publicReports.create, {
+    slug: TEST_ORGANIZATION_SLUG,
     nome_denunciante: "Vizinho anônimo",
     contato: "(11) 99999-0000",
     tipo_denuncia: "maus_tratos",
@@ -55,6 +56,7 @@ test("create publica denuncia sem autenticacao e valida limites", async () => {
 
   await expect(
     t.mutation(api.publicReports.create, {
+      slug: TEST_ORGANIZATION_SLUG,
       tipo_denuncia: "outro",
       descricao: "",
       photo_storage_ids: [],
@@ -66,6 +68,7 @@ test("create publica denuncia sem autenticacao e valida limites", async () => {
   );
   await expect(
     t.mutation(api.publicReports.create, {
+      slug: TEST_ORGANIZATION_SLUG,
       tipo_denuncia: "outro",
       descricao: "Muitas fotos",
       photo_storage_ids: storageIds,
@@ -91,11 +94,13 @@ test("list exige public_reports.triage e filtra por status", async () => {
   });
 
   const novoId = await t.mutation(api.publicReports.create, {
+    slug: TEST_ORGANIZATION_SLUG,
     tipo_denuncia: "abandono",
     descricao: "Filhotes abandonados no terreno baldio.",
     photo_storage_ids: [],
   });
   const outroId = await t.mutation(api.publicReports.create, {
+    slug: TEST_ORGANIZATION_SLUG,
     tipo_denuncia: "animal_ferido",
     descricao: "Cachorro ferido na avenida.",
     photo_storage_ids: [],
@@ -132,6 +137,7 @@ test("convertToOccurrence cria ocorrencia com dog_id opcional e marca denuncia c
   const storageId = await storeTestImage(t);
 
   const reportId = await t.mutation(api.publicReports.create, {
+    slug: TEST_ORGANIZATION_SLUG,
     tipo_denuncia: "maus_tratos",
     descricao: "Denúncia de maus-tratos recebida pelo portal.",
     photo_storage_ids: [storageId],
@@ -171,6 +177,7 @@ test("convertToOccurrence aceita dogId e exige permissao", async () => {
   });
 
   const reportId = await t.mutation(api.publicReports.create, {
+    slug: TEST_ORGANIZATION_SLUG,
     tipo_denuncia: "animal_ferido",
     descricao: "Animal ferido identificado como Rex.",
     photo_storage_ids: [],
@@ -198,6 +205,7 @@ test("archive marca denuncia arquivada e bloqueia arquivar denuncia convertida",
   const adminId = await seedAdmin(t);
 
   const archivableId = await t.mutation(api.publicReports.create, {
+    slug: TEST_ORGANIZATION_SLUG,
     tipo_denuncia: "outro",
     descricao: "Denúncia sem relevância comprovada.",
     photo_storage_ids: [],
@@ -210,6 +218,7 @@ test("archive marca denuncia arquivada e bloqueia arquivar denuncia convertida",
   expect(archived?.status).toBe("arquivado");
 
   const convertedId = await t.mutation(api.publicReports.create, {
+    slug: TEST_ORGANIZATION_SLUG,
     tipo_denuncia: "outro",
     descricao: "Denúncia que será convertida.",
     photo_storage_ids: [],
@@ -236,11 +245,13 @@ test("pendingCount conta apenas a fila de triagem e exige permissao", async () =
   });
 
   await t.mutation(api.publicReports.create, {
+    slug: TEST_ORGANIZATION_SLUG,
     tipo_denuncia: "abandono",
     descricao: "Filhotes abandonados na praça.",
     photo_storage_ids: [],
   });
   const arquivadaId = await t.mutation(api.publicReports.create, {
+    slug: TEST_ORGANIZATION_SLUG,
     tipo_denuncia: "outro",
     descricao: "Denúncia duplicada.",
     photo_storage_ids: [],
@@ -306,19 +317,12 @@ test("triagem nao alcanca denuncia nem cao de outra ONG", async () => {
       }),
     ).rejects.toThrow(/não encontrad/i);
 
-    // Denuncia da propria ONG, mas apontada para um cao de outra. Inserida a
-    // mao: com duas ONGs ativas o canal publico recusa, que e a regra interina
-    // registrada como bloqueio de deploy no checklist.
-    const reportDaCasa = await t.run(async (ctx) => {
-      const organizationId = await ensureTestOrganization(ctx);
-      return await ctx.db.insert("public_reports", {
-        organization_id: organizationId,
-        tipo_denuncia: "maus_tratos",
-        descricao: "Denúncia local.",
-        status: "novo",
-        fotos: [],
-        criado_em: Date.now(),
-      });
+    // Denuncia da propria ONG, mas apontada para um cao de outra.
+    const reportDaCasa = await t.mutation(api.publicReports.create, {
+      slug: TEST_ORGANIZATION_SLUG,
+      tipo_denuncia: "maus_tratos",
+      descricao: "Denúncia local.",
+      photo_storage_ids: [],
     });
     await expect(
       client.mutation(api.publicReports.convertToOccurrence, {
@@ -338,4 +342,90 @@ test("triagem nao alcanca denuncia nem cao de outra ONG", async () => {
     async (ctx) => await ctx.db.get("public_reports", reportForasteiro),
   );
   expect(forasteiro?.status).toBe("novo");
+});
+
+test("create grava denuncia na ONG do slug e recusa slug inexistente ou inativo", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+
+  const { vizinhaId } = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    return { vizinhaId };
+  });
+
+  // Grava na ONG do slug
+  const reportVizinhaId = await t.mutation(api.publicReports.create, {
+    slug: "ong-vizinha",
+    tipo_denuncia: "maus_tratos",
+    descricao: "Denúncia na vizinha.",
+    photo_storage_ids: [],
+  });
+  const reportVizinha = await t.run(async (ctx) => ctx.db.get("public_reports", reportVizinhaId));
+  expect(reportVizinha?.organization_id).toBe(vizinhaId);
+
+  // Não aparece na triagem da ONG A
+  const triagemA = await asUser(t, adminId, async (client) =>
+    client.query(api.publicReports.list, { paginationOpts: { numItems: 10, cursor: null } }),
+  );
+  expect(triagemA.page.find((r) => r._id === reportVizinhaId)).toBeUndefined();
+
+  // Rejeita slug inexistente
+  await expect(
+    t.mutation(api.publicReports.create, {
+      slug: "slug-inexistente",
+      tipo_denuncia: "outro",
+      descricao: "Denúncia para lugar nenhum.",
+      photo_storage_ids: [],
+    }),
+  ).rejects.toThrow(/Organização/i);
+
+  // Rejeita ONG suspensa
+  await t.run(async (ctx) => {
+    await ctx.db.patch(vizinhaId, { situacao: "suspensa" });
+  });
+  await expect(
+    t.mutation(api.publicReports.create, {
+      slug: "ong-vizinha",
+      tipo_denuncia: "outro",
+      descricao: "Denúncia para ONG suspensa.",
+      photo_storage_ids: [],
+    }),
+  ).rejects.toThrow(/Organização/i);
+});
+
+test("listPublicOptions de bairros resolve apenas os bairros da ONG do slug", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  await seedBairro(t, "Centro da OPAA");
+
+  await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    await ctx.db.insert("bairros", {
+      organization_id: vizinhaId,
+      nome: "Bairro da Vizinha",
+      ativo: true,
+      criado_em: Date.now(),
+    });
+  });
+
+  const bairrosOpaa = await t.query(api.bairros.listPublicOptions, {
+    slug: TEST_ORGANIZATION_SLUG,
+  });
+  expect(bairrosOpaa.some((b) => b.nome === "Centro da OPAA")).toBe(true);
+  expect(bairrosOpaa.some((b) => b.nome === "Bairro da Vizinha")).toBe(false);
+
+  const bairrosVizinha = await t.query(api.bairros.listPublicOptions, {
+    slug: "ong-vizinha",
+  });
+  expect(bairrosVizinha.some((b) => b.nome === "Centro da OPAA")).toBe(false);
+  expect(bairrosVizinha.some((b) => b.nome === "Bairro da Vizinha")).toBe(true);
 });

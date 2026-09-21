@@ -18,6 +18,7 @@ import type * as bootstrap from "../bootstrap.js";
 import type * as calendar from "../calendar.js";
 import type * as castration from "../castration.js";
 import type * as crons from "../crons.js";
+import type * as devSeeds from "../devSeeds.js";
 import type * as dogPhotos from "../dogPhotos.js";
 import type * as dogs from "../dogs.js";
 import type * as domainValidators from "../domainValidators.js";
@@ -85,6 +86,7 @@ declare const fullApi: ApiFromModules<{
   calendar: typeof calendar;
   castration: typeof castration;
   crons: typeof crons;
+  devSeeds: typeof devSeeds;
   dogPhotos: typeof dogPhotos;
   dogs: typeof dogs;
   domainValidators: typeof domainValidators;
