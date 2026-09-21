@@ -8,6 +8,7 @@ import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import { validationError } from "./errors";
 import { requirePlatformAdmin } from "./lib/auth";
 import { insertOrganization } from "./lib/organizations";
+import { provisionNewOrganization } from "./seeds";
 
 const platformOrganizationValidator = v.object({
   _id: v.id("organizations"),
@@ -97,6 +98,9 @@ export const createOrganization = mutation({
       telefone: args.telefone?.trim() || undefined,
       criado_por: actor._id,
     });
+
+    // Provisionamento automático de catálogos padrão (RF37 / Issue #27)
+    await provisionNewOrganization(ctx, organizationId);
 
     const created = await ctx.db.get("organizations", organizationId);
     if (!created) {
