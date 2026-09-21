@@ -87,6 +87,11 @@ export default defineSchema({
     ativo: v.boolean(),
     aceite: membershipAcceptanceValidator,
     aceito_em: v.optional(v.number()),
+    // Preferencia de alerta de resgate, **por ONG** (issue #25). Fica no
+    // vinculo, e nao na conta: uma organizacao em que a pessoa so tem leitura
+    // nao deveria notifica-la, e desligar o alerta numa nao pode calar a
+    // outra. Ausente significa ligado — quem nunca mexeu recebe.
+    receber_alertas_resgate: v.optional(v.boolean()),
     ...timestampFields,
   })
     .index("by_user", ["user_id"])
@@ -107,8 +112,10 @@ export default defineSchema({
     organizacao: v.string(),
     ativo: v.boolean(),
     ultimo_acesso_em: v.optional(v.number()),
+    // Atributo da **conta** (issue #25): quem e veterinario e veterinario em
+    // qualquer ONG, e nao precisa ser remarcado a cada organizacao. Nome e
+    // telefone seguem a mesma logica — a pessoa e a mesma em todas.
     veterinario: v.optional(v.boolean()),
-    receber_alertas_resgate: v.optional(v.boolean()),
     // Administrador da plataforma (ADR 0001 / D03): opera o console da
     // plataforma fora de qualquer vinculo de ONG.
     platform_admin: v.optional(v.boolean()),
