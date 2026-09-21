@@ -137,7 +137,7 @@ test("dogs.update/changeStatus de outra ONG recusam com o mesmo notFound de um i
   expect(stillInOrgA?.status_atual).toBe("na_ong");
 });
 
-test("dogs.list da ONG B nunca inclui o cão da ONG A", async () => {
+test("dogs.list da ONG B nunca inclui o cão da ONG A, mesmo com filtros de busca", async () => {
   const t = convexTest(schema, modules);
   const { adminAId, adminBId } = await setUpTwoOrganizations(t);
   const storageId = await storeTestImage(t);
@@ -145,14 +145,116 @@ test("dogs.list da ONG B nunca inclui o cão da ONG A", async () => {
   await asUser(t, adminAId, (client) =>
     client.mutation(api.dogs.create, {
       ...baseDogInput,
+      nome: "Rex da ONG A",
+      porte: "medio",
       foto_perfil_storage_id: storageId,
     }),
   );
 
   const now = Date.now();
+
+  // Listagem simples sem filtros
   const listFromOrgB = await asUser(t, adminBId, (client) =>
     client.query(api.dogs.list, { paginationOpts: { numItems: 50, cursor: null }, now }),
   );
-
   expect(listFromOrgB.page).toHaveLength(0);
+
+  // Listagem com filtro de busca por nome exato do cão da ONG A
+  const searchFromOrgB = await asUser(t, adminBId, (client) =>
+    client.query(api.dogs.list, {
+      paginationOpts: { numItems: 50, cursor: null },
+      search: "Rex",
+      now,
+    }),
+  );
+  expect(searchFromOrgB.page).toHaveLength(0);
+
+  // Listagem com filtro de status e porte
+  const filterFromOrgB = await asUser(t, adminBId, (client) =>
+    client.query(api.dogs.list, {
+      paginationOpts: { numItems: 50, cursor: null },
+      status: "na_ong",
+      porte: "medio",
+      now,
+    }),
+  );
+  expect(filterFromOrgB.page).toHaveLength(0);
 });
+
+test("dogs.microchipExists e findByMicrochip não revelam cão cadastrado em outra ONG", async () => {
+  const t = convexTest(schema, modules);
+  const { adminAId, adminBId } = await setUpTwoOrganizations(t);
+  const storageId = await storeTestImage(t);
+  const microchip = "982000123456789";
+  const now = Date.now();
+
+  await asUser(t, adminAId, (client) =>
+    client.mutation(api.dogs.create, {
+      ...baseDogInput,
+      nome: "Rex Secreto",
+      microchip,
+      foto_perfil_storage_id: storageId,
+    }),
+  );
+
+  // A ONG A enxerga que o microchip existe e o nome do animal
+  const existsInOrgA = await asUser(t, adminAId, (client) =>
+    client.query(api.dogs.microchipExists, { microchip }),
+  );
+  expect(existsInOrgA).toEqual({ exists: true, nome: "Rex Secreto" });
+
+  // A ONG B recebe exists: false e nome: null — não revela a existência em outra ONG
+  const existsInOrgB = await asUser(t, adminBId, (client) =>
+    client.query(api.dogs.microchipExists, { microchip }),
+  );
+  expect(existsInOrgB).toEqual({ exists: false, nome: null });
+
+  // findByMicrochip da ONG B retorna null
+  const findFromOrgB = await asUser(t, adminBId, (client) =>
+    client.query(api.dogs.findByMicrochip, { microchip, now }),
+  );
+  expect(findFromOrgB).toBeNull();
+});
+
+test("mesmo microchip pode ser cadastrado em ONGs distintas, mas conflita dentro da mesma ONG", async () => {
+  const t = convexTest(schema, modules);
+  const { adminAId, adminBId } = await setUpTwoOrganizations(t);
+  const storageId = await storeTestImage(t);
+  const microchip = "982000123456789";
+
+  // Cadastro na ONG A com sucesso
+  const dogA = await asUser(t, adminAId, (client) =>
+    client.mutation(api.dogs.create, {
+      ...baseDogInput,
+      nome: "Cão ONG A",
+      microchip,
+      foto_perfil_storage_id: storageId,
+    }),
+  );
+  expect(dogA).toBeTruthy();
+
+  // Tentativa de duplicar na mesma ONG A falha com conflito
+  await expect(
+    asUser(t, adminAId, (client) =>
+      client.mutation(api.dogs.create, {
+        ...baseDogInput,
+        nome: "Duplicado ONG A",
+        microchip,
+        foto_perfil_storage_id: storageId,
+      }),
+    ),
+  ).rejects.toThrow(/já existe um animal com este microchip/i);
+
+  // ONG B consegue cadastrar o mesmo microchip sem conflito (escopado por tenant)
+  const dogB = await asUser(t, adminBId, (client) =>
+    client.mutation(api.dogs.create, {
+      ...baseDogInput,
+      nome: "Cão ONG B",
+      microchip,
+      foto_perfil_storage_id: storageId,
+    }),
+  );
+  expect(dogB).toBeTruthy();
+  expect(dogB).not.toBe(dogA);
+});
+
