@@ -49,6 +49,7 @@ import {
   resolveMembershipPermissions,
   setMembershipPermissions,
 } from "./lib/memberships";
+import { requireEmailConfig } from "./lib/emailConfig";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { generateRawToken, hashToken, INVITE_TTL_MS, RESET_TTL_MS } from "./lib/tokens";
 import {
@@ -593,6 +594,11 @@ export const invite = action({
     if (!isValidEmail(email)) {
       throw validationError("Email inválido.");
     }
+
+    // Antes da bifurcacao: sem e-mail configurado, os dois caminhos tem que
+    // falhar igual. So o do e-mail novo chegaria ao envio, e o de quem ja esta
+    // na equipe voltaria "sucesso" — diferenca que diria de quem e o e-mail.
+    requireEmailConfig();
 
     const target = await ctx.runQuery(internal.users.resolveInviteTarget, {
       email,

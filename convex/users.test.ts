@@ -508,6 +508,46 @@ test("convite falha sem email configurado e nao cria usuario", async () => {
   expect(invite).toBeNull();
 });
 
+test("sem email configurado, convidar quem ja esta na equipe falha igual a convidar e-mail sem conta", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  await seedUser(t, {
+    nome: "Membro Ativo",
+    email: "membro@ong.local",
+    permissions: ["dogs.read"],
+  });
+  const originalApiKey = process.env.RESEND_API_KEY;
+  delete process.env.RESEND_API_KEY;
+
+  const erroAo = (email: string) =>
+    asUser(t, adminId, (client) =>
+      client.action(api.users.invite, {
+        nome: "Alguem",
+        email,
+        organizacao: "ONG OOPA",
+        permissions: ["dogs.read"],
+      }),
+    ).then(
+      () => "sem erro",
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+
+  try {
+    const aQuemJaEstaNaEquipe = await erroAo("membro@ong.local");
+    const aEmailSemConta = await erroAo("ninguem@ong.local");
+
+    // Um "sucesso" so para quem ja esta na equipe diria que aquele e-mail e dela.
+    expect(aQuemJaEstaNaEquipe).toMatch(/RESEND_API_KEY/);
+    expect(aQuemJaEstaNaEquipe).toBe(aEmailSemConta);
+  } finally {
+    if (originalApiKey === undefined) {
+      delete process.env.RESEND_API_KEY;
+    } else {
+      process.env.RESEND_API_KEY = originalApiKey;
+    }
+  }
+});
+
 test("token de convite expirado e reutilizado sao rejeitados", async () => {
   const t = convexTest(schema, modules);
   const now = Date.now();
