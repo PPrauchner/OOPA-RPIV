@@ -111,6 +111,21 @@ async function toUserSummary(
   };
 }
 
+/**
+ * "Conta existente", no convite, e conta que **ja tem senha**: e o que decide
+ * se o aceite pede uma. A linha em `users` nao serve — o proprio convite a cria
+ * antes de a pessoa aceitar, e o reconvite a encontraria ali sem credencial.
+ */
+async function hasPasswordCredential(ctx: QueryCtx, email: string): Promise<boolean> {
+  const account = await ctx.db
+    .query("authAccounts")
+    .withIndex("providerAndAccountId", (q) =>
+      q.eq("provider", "password").eq("providerAccountId", email),
+    )
+    .first();
+  return account !== null;
+}
+
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
@@ -404,10 +419,9 @@ export const getInviteActor = internalQuery({
  * numa segunda ONG. So quem **ja esta na equipe** desta ONG — conta ativa e
  * vinculo que ja vale — nao tem convite a receber.
  *
- * Conta que nasceu de um convite e nunca foi aceita nao conta: ela e inativa,
- * e o vinculo dela ja vale de proposito (`ativo: false` na conta e que marca a
- * pendencia). Reconvidar e a unica saida quando o token expira ou o e-mail se
- * perde, entao esse caso segue adiante e reemite o convite.
+ * Convite em aberto e vinculo desativado nao contam: em nenhum dos dois o
+ * vinculo vale, e reconvidar e a unica saida quando o token expira, o e-mail se
+ * perde ou a pessoa volta para a equipe.
  */
 export const resolveInviteTarget = internalQuery({
   args: { email: v.string(), organizationId: v.id("organizations") },
@@ -470,34 +484,31 @@ export const createInvite = internalMutation({
         criado_por: args.actorId,
       }));
 
+    // A pendencia do convite mora no vinculo (`aceite: "pendente"`), e so
+    // nele: `users.ativo` tambem cai quando a pessoa sai do ultimo vinculo, e
+    // usa-lo como sinal daria vinculo valendo a quem foi desativado e
+    // reconvidado, antes de qualquer aceite dela.
     if (vinculoAtual) {
-      // Reconvite: o vinculo que ainda nao vale e este mesmo convite em aberto.
-      // Inserir outro deixaria dois vinculos com a mesma ONG — e `getMembership`
-      // le por `.unique()`. Renovar este reemite o convite e devolve o aceite a
-      // pessoa, que e quem decide entrar.
-      //
-      // Quem marca a pendencia depende de como a conta nasceu: na conta que o
-      // proprio convite criou e o `ativo: false` dela, e o vinculo ja vale;
-      // numa conta que ja existia e o `aceite`. Trocar um pelo outro aqui
-      // deixaria a conta convidada sem vinculo efetivo ao aceitar.
+      // Reconvite: inserir outro vinculo deixaria dois com a mesma ONG — e
+      // `getMembership` le por `.unique()`. Renovar este reemite o convite e
+      // devolve o aceite a pessoa, que e quem decide entrar.
       await ctx.db.patch(vinculoAtual._id, {
         permissions: args.permissions,
         ativo: true,
-        aceite: existing?.ativo ? "pendente" : "aceito",
+        aceite: "pendente",
         aceito_em: undefined,
         atualizado_em: now,
         atualizado_por: args.actorId,
       });
     } else {
-      // A permissao e do vinculo com a ONG que convidou, nunca da conta. Quando
-      // a conta ja existe, o vinculo nasce **pendente**: uma ONG nao anexa a
-      // conta de alguem sem que a pessoa concorde. Na conta que nasce aqui, quem
-      // faz esse papel e o proprio `ativo: false` ate o convite ser aceito.
+      // A permissao e do vinculo com a ONG que convidou, nunca da conta, e ele
+      // nasce pendente: uma ONG nao anexa a conta de alguem sem que a pessoa
+      // concorde.
       await insertMembership(ctx, {
         user_id: userId,
         organization_id: args.organizationId,
         permissions: args.permissions,
-        aceite: existing ? "pendente" : "aceito",
+        aceite: "pendente",
         criado_por: args.actorId,
       });
     }
@@ -506,7 +517,7 @@ export const createInvite = internalMutation({
       organization_id: args.organizationId,
       user_id: userId,
       email: args.email,
-      conta_existente: existing !== null,
+      conta_existente: await hasPasswordCredential(ctx, args.email),
       token_hash: await hashToken(args.token),
       expires_at: now + INVITE_TTL_MS,
       criado_em: now,
@@ -961,10 +972,13 @@ export const acceptInvite = action({
         },
       });
 
-      await ctx.runMutation(internal.users.activateAfterInvite, {
-        userId: invite.userId,
-      });
     }
+
+    // Tambem para conta que ja tem senha: quem saiu do ultimo vinculo teve a
+    // conta desativada, e aceitar o convite e o que a traz de volta.
+    await ctx.runMutation(internal.users.activateAfterInvite, {
+      userId: invite.userId,
+    });
 
     await ctx.runMutation(internal.users.acceptMembershipAfterInvite, {
       userId: invite.userId,

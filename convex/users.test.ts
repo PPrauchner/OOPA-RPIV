@@ -233,6 +233,105 @@ test("reconvite de conta que nunca aceitou reemite o token", async () => {
   expect(estado.permissions).toEqual(["dogs.edit"]);
 });
 
+test("aceitar o segundo convite de conta que nunca aceitou deixa a pessoa entrar", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+
+  await asUser(t, adminId, async (client) => {
+    for (const permissions of [["dogs.read"], ["dogs.edit"]] as const) {
+      await client.action(api.users.invite, {
+        nome: "Convidado",
+        email: "reconvite@ong.local",
+        organizacao: "ONG OOPA",
+        permissions: [...permissions],
+      });
+    }
+  });
+
+  // A conta existe desde o primeiro convite, mas nunca ganhou senha: o segundo
+  // convite ainda precisa pedir uma.
+  const token = tokenDoUltimoConvite("reconvite@ong.local");
+  const preview = await t.query(api.users.getInvitePreview, { token });
+  expect(preview.status === "valid" && preview.conta_existente).toBe(false);
+
+  await t.action(api.users.acceptInvite, { token, password: "senha-da-pessoa" });
+
+  const { conta, credenciais, permissions } = await t.run(async (ctx) => {
+    const conta = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", "reconvite@ong.local"))
+      .unique();
+    const credenciais = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) =>
+        q.eq("provider", "password").eq("providerAccountId", "reconvite@ong.local"),
+      )
+      .collect();
+    const permissions = await resolveMembershipPermissions(
+      ctx,
+      conta!._id,
+      await ensureTestOrganization(ctx),
+    );
+    return { conta, credenciais, permissions };
+  });
+
+  expect(conta?.ativo).toBe(true);
+  expect(credenciais).toHaveLength(1);
+  expect(permissions).toEqual(["dogs.edit"]);
+});
+
+test("reconvidar pessoa desativada so da vinculo depois do aceite, e o aceite a deixa entrar", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const brunoId = await seedUser(t, {
+    nome: "Bruno",
+    email: "bruno@ong.local",
+    permissions: ["dogs.read"],
+  });
+  await t.run(async (ctx) => {
+    await ctx.db.insert("authAccounts", {
+      userId: brunoId,
+      provider: "password",
+      providerAccountId: "bruno@ong.local",
+      secret: "hash-da-senha-do-bruno",
+    });
+  });
+
+  // Sai do ultimo vinculo: a conta fica `ativo: false` sem nunca ter sido
+  // convite pendente.
+  await asUser(t, adminId, async (client) => {
+    await client.mutation(api.users.deactivate, { userId: brunoId });
+    await client.action(api.users.invite, {
+      nome: "Bruno",
+      email: "bruno@ong.local",
+      organizacao: "ONG OOPA",
+      permissions: ["dogs.edit"],
+    });
+  });
+
+  const antesDoAceite = await t.run(async (ctx) =>
+    resolveMembershipPermissions(ctx, brunoId, await ensureTestOrganization(ctx)),
+  );
+  expect(antesDoAceite).toEqual([]);
+
+  const token = tokenDoUltimoConvite("bruno@ong.local");
+  const preview = await t.query(api.users.getInvitePreview, { token });
+  expect(preview.status === "valid" && preview.conta_existente).toBe(true);
+
+  await t.action(api.users.acceptInvite, { token });
+
+  const depois = await t.run(async (ctx) => ({
+    conta: await ctx.db.get("users", brunoId),
+    permissions: await resolveMembershipPermissions(
+      ctx,
+      brunoId,
+      await ensureTestOrganization(ctx),
+    ),
+  }));
+  expect(depois.conta?.ativo).toBe(true);
+  expect(depois.permissions).toEqual(["dogs.edit"]);
+});
+
 test("a pessoa convidada define a propria senha e o token vale uma vez", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);
@@ -562,6 +661,11 @@ test("conta existente pode ser convidada para uma segunda ONG", async () => {
     return null;
   });
   expect(conviteId).toBeNull();
+  // Conta existente e conta com credencial: Carla ja aceitou o convite da OOPA.
+  await t.action(api.users.acceptInvite, {
+    token: tokenDoUltimoConvite("carla@ong.local"),
+    password: "senha-da-carla",
+  });
 
   const carlaId = await t.run(async (ctx) => {
     const user = await ctx.db
