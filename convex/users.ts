@@ -842,103 +842,127 @@ export const getInvitePreview = query({
 });
 
 /**
- * Consome o convite — e so consome se o aceite inteiro for valido. A senha e
- * validada **antes** do `used_at`: uma senha curta que queimasse o token
- * deixaria a pessoa sem caminho para entrar, com o unico link que ela tem ja
- * gasto por um erro de digitacao.
+ * O convite em aberto daquele token, ou a recusa. Serve as duas pontas do
+ * aceite: a validacao do comeco e a conclusao do fim.
  */
-export const consumeInviteToken = internalMutation({
+async function requireOpenInvite(
+  ctx: QueryCtx,
+  token: string,
+): Promise<{ invite: Doc<"user_invites">; user: Doc<"users"> }> {
+  const tokenHash = await hashToken(token);
+  const invite = await ctx.db
+    .query("user_invites")
+    .withIndex("by_token_hash", (q) => q.eq("token_hash", tokenHash))
+    .unique();
+
+  if (!invite) {
+    throw validationError("Convite inválido.");
+  }
+  if (invite.used_at) {
+    throw tokenUsed();
+  }
+  if (invite.expires_at < Date.now()) {
+    throw tokenExpired();
+  }
+
+  const user = await ctx.db.get("users", invite.user_id);
+  if (!user) {
+    throw notFound("Usuário");
+  }
+  return { invite, user };
+}
+
+/**
+ * Valida o aceite sem gastar o token. A senha e recusada aqui, antes de
+ * qualquer efeito: uma senha curta nao pode deixar a pessoa com o unico link
+ * dela gasto por um erro de digitacao.
+ */
+export const validateInviteToken = internalQuery({
   args: { token: v.string(), password: v.optional(v.string()) },
   returns: v.object({
-    userId: v.id("users"),
-    organizationId: v.id("organizations"),
     contaExistente: v.boolean(),
+    temCredencial: v.boolean(),
     email: v.string(),
     nome: v.string(),
     organizacao: v.string(),
   }),
   handler: async (ctx, args) => {
-    const tokenHash = await hashToken(args.token);
-    const invite = await ctx.db
-      .query("user_invites")
-      .withIndex("by_token_hash", (q) => q.eq("token_hash", tokenHash))
-      .unique();
-
-    if (!invite) {
-      throw validationError("Convite inválido.");
-    }
-    if (invite.used_at) {
-      throw tokenUsed();
-    }
-    if (invite.expires_at < Date.now()) {
-      throw tokenExpired();
-    }
-
-    const user = await ctx.db.get("users", invite.user_id);
-    if (!user) {
-      throw notFound("Usuário");
-    }
+    const { invite, user } = await requireOpenInvite(ctx, args.token);
 
     // Conta que ja existe entra com a senha que ja tem; a que nasce aqui
     // precisa de uma, e quem a escolhe e a propria pessoa.
-    if (invite.conta_existente !== true && (args.password ?? "").length < 8) {
+    const contaExistente = invite.conta_existente === true;
+    if (!contaExistente && (args.password ?? "").length < 8) {
       throw validationError("Senha deve ter pelo menos 8 caracteres.");
     }
 
-    await ctx.db.patch(invite._id, { used_at: Date.now() });
-
+    const email = user.email ?? invite.email;
     return {
-      userId: user._id,
-      organizationId: invite.organization_id,
-      contaExistente: invite.conta_existente === true,
-      email: user.email ?? invite.email,
+      contaExistente,
+      temCredencial: await hasPasswordCredential(ctx, email),
+      email,
       nome: user.nome,
       organizacao: user.organizacao,
     };
   },
 });
 
-export const activateAfterInvite = internalMutation({
-  args: { userId: v.id("users") },
+/**
+ * O fim do aceite, numa transacao so: a conta volta a valer, o vinculo passa a
+ * valer e o token e gasto — os tres juntos ou nenhum. E aqui que `aceite`
+ * deixa de ser `"pendente"`; ate entao a pessoa nao ve nada da ONG que
+ * convidou.
+ *
+ * O token e conferido de novo porque dois aceites podem correr juntos: o
+ * segundo a chegar aqui encontra o `used_at` do primeiro e e recusado.
+ */
+export const completeInviteAcceptance = internalMutation({
+  args: { token: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
+    const { invite, user } = await requireOpenInvite(ctx, args.token);
+
+    const membership = await getMembership(ctx, user._id, invite.organization_id);
+    if (!membership) {
+      throw notFound("Vínculo");
+    }
+
     const now = Date.now();
-    await ctx.db.patch(args.userId, {
+    // Tambem para conta que ja tem senha: quem saiu do ultimo vinculo teve a
+    // conta desativada, e aceitar o convite e o que a traz de volta.
+    await ctx.db.patch(user._id, {
       ativo: true,
       ultimo_acesso_em: now,
       atualizado_em: now,
     });
+    if (membership.aceite !== "aceito") {
+      await ctx.db.patch(membership._id, { aceite: "aceito", aceito_em: now });
+    }
+    await ctx.db.patch(invite._id, { used_at: now });
+
+    // A ONG do log e a **do convite**, nao a ONG ativa da conta: quem aceita um
+    // convite da ONG B pode ter a ONG A escolhida no seletor, e o registro
+    // cairia onde o evento nao aconteceu.
+    await recordAudit(ctx, {
+      organizationId: invite.organization_id,
+      actorUserId: user._id,
+      action: "users.accept_invite",
+      entityType: "user",
+      entityId: user._id,
+      summary: `Convite aceito por ${user.email ?? invite.email}`,
+    });
+
     return null;
   },
 });
 
 /**
- * O vinculo so passa a valer quando a pessoa aceita — e e aqui que `aceite`
- * deixa de ser `"pendente"`. Ate entao ela nao ve nada da ONG que convidou.
+ * Valida no comeco, gasta o token no fim. A credencial e a unica etapa fora da
+ * transacao final — o Convex Auth roda na propria —, entao ela precisa poder
+ * ser refeita: se uma tentativa anterior criou a conta e falhou depois, a
+ * seguinte encontra a credencial e so troca a senha pela que a pessoa acabou
+ * de digitar.
  */
-export const acceptMembershipAfterInvite = internalMutation({
-  args: {
-    userId: v.id("users"),
-    organizationId: v.id("organizations"),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const membership = await getMembership(ctx, args.userId, args.organizationId);
-    if (!membership) {
-      throw notFound("Vínculo");
-    }
-    if (membership.aceite === "aceito") {
-      return null;
-    }
-
-    await ctx.db.patch(membership._id, {
-      aceite: "aceito",
-      aceito_em: Date.now(),
-    });
-    return null;
-  },
-});
-
 export const acceptInvite = action({
   args: {
     token: v.string(),
@@ -947,73 +971,37 @@ export const acceptInvite = action({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const invite = await ctx.runMutation(internal.users.consumeInviteToken, {
+    const invite = await ctx.runQuery(internal.users.validateInviteToken, {
       token: args.token,
       password: args.password,
     });
 
     if (!invite.contaExistente) {
-      // `consumeInviteToken` ja recusou a senha curta, antes de gastar o token.
-      const password = args.password ?? "";
+      // `validateInviteToken` ja recusou a senha curta.
+      const account = { id: invite.email, secret: args.password ?? "" };
 
-      await createAccount(ctx, {
-        provider: "password",
-        account: {
-          id: invite.email,
-          secret: password,
-        },
-        profile: {
-          email: invite.email,
-          name: invite.nome,
-          nome: invite.nome,
-          organizacao: invite.organizacao,
-          ativo: true,
-          criado_em: Date.now(),
-        },
-      });
-
+      if (invite.temCredencial) {
+        await modifyAccountCredentials(ctx, { provider: "password", account });
+      } else {
+        await createAccount(ctx, {
+          provider: "password",
+          account,
+          profile: {
+            email: invite.email,
+            name: invite.nome,
+            nome: invite.nome,
+            organizacao: invite.organizacao,
+            ativo: true,
+            criado_em: Date.now(),
+          },
+        });
+      }
     }
 
-    // Tambem para conta que ja tem senha: quem saiu do ultimo vinculo teve a
-    // conta desativada, e aceitar o convite e o que a traz de volta.
-    await ctx.runMutation(internal.users.activateAfterInvite, {
-      userId: invite.userId,
+    await ctx.runMutation(internal.users.completeInviteAcceptance, {
+      token: args.token,
     });
 
-    await ctx.runMutation(internal.users.acceptMembershipAfterInvite, {
-      userId: invite.userId,
-      organizationId: invite.organizationId,
-    });
-
-    await ctx.runMutation(internal.users.auditInviteAccepted, {
-      userId: invite.userId,
-      organizationId: invite.organizationId,
-      email: invite.email,
-    });
-
-    return null;
-  },
-});
-
-export const auditInviteAccepted = internalMutation({
-  args: {
-    userId: v.id("users"),
-    organizationId: v.id("organizations"),
-    email: v.string(),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    // A ONG do log e a **do convite**, nao a ONG ativa da conta: quem aceita um
-    // convite da ONG B pode ter a ONG A escolhida no seletor, e o registro
-    // cairia onde o evento nao aconteceu.
-    await recordAudit(ctx, {
-      organizationId: args.organizationId,
-      actorUserId: args.userId,
-      action: "users.accept_invite",
-      entityType: "user",
-      entityId: args.userId,
-      summary: `Convite aceito por ${args.email}`,
-    });
     return null;
   },
 });

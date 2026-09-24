@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import type * as AuthServer from "@convex-dev/auth/server";
 import { convexTest } from "convex-test";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
@@ -19,6 +20,30 @@ vi.mock("resend", () => ({
     };
   },
 }));
+
+/**
+ * Falhas do Convex Auth no meio do aceite: `antes` recusa sem criar a conta,
+ * `depois` cria e lanca mesmo assim (o timeout que chega com o trabalho feito).
+ */
+const falhasDoCreateAccount = vi.hoisted(() => [] as ("antes" | "depois")[]);
+
+vi.mock("@convex-dev/auth/server", async (importOriginal) => {
+  const original = await importOriginal<typeof AuthServer>();
+  return {
+    ...original,
+    createAccount: async (...args: Parameters<typeof original.createAccount>) => {
+      const falha = falhasDoCreateAccount.shift();
+      if (falha === "antes") {
+        throw new Error("falha simulada do Convex Auth");
+      }
+      const result = await original.createAccount(...args);
+      if (falha === "depois") {
+        throw new Error("falha simulada do Convex Auth");
+      }
+      return result;
+    },
+  };
+});
 
 function tokenDoUltimoConvite(email: string): string {
   const enviado = [...emailsEnviados].reverse().find((item) => item.to === email);
@@ -383,6 +408,59 @@ test("a pessoa convidada define a propria senha e o token vale uma vez", async (
   ).rejects.toThrow();
 });
 
+test.each(["antes", "depois"] as const)(
+  "falha do Convex Auth %s de criar a conta nao queima o link do convite",
+  async (falha) => {
+    const t = convexTest(schema, modules);
+    const adminId = await seedAdmin(t);
+
+    await asUser(t, adminId, async (client) => {
+      await client.action(api.users.invite, {
+        nome: "Convidada",
+        email: "convidada@ong.local",
+        organizacao: "ONG OOPA",
+        permissions: ["dogs.read"],
+      });
+    });
+    const token = tokenDoUltimoConvite("convidada@ong.local");
+
+    falhasDoCreateAccount.push(falha);
+    await expect(
+      t.action(api.users.acceptInvite, { token, password: "primeira-senha" }),
+    ).rejects.toThrow(/falha simulada/);
+
+    // O link segue valendo, e o mesmo link termina o aceite.
+    expect((await t.query(api.users.getInvitePreview, { token })).status).toBe("valid");
+    await t.action(api.users.acceptInvite, { token, password: "segunda-senha" });
+
+    const { conta, credenciais, permissions } = await t.run(async (ctx) => {
+      const conta = await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", "convidada@ong.local"))
+        .unique();
+      return {
+        conta,
+        credenciais: await ctx.db
+          .query("authAccounts")
+          .withIndex("providerAndAccountId", (q) =>
+            q.eq("provider", "password").eq("providerAccountId", "convidada@ong.local"),
+          )
+          .collect(),
+        permissions: await resolveMembershipPermissions(
+          ctx,
+          conta!._id,
+          await ensureTestOrganization(ctx),
+        ),
+      };
+    });
+
+    expect(conta?.ativo).toBe(true);
+    expect(credenciais).toHaveLength(1);
+    expect(permissions).toEqual(["dogs.read"]);
+    expect((await t.query(api.users.getInvitePreview, { token })).status).toBe("used");
+  },
+);
+
 test("convite falha sem email configurado e nao cria usuario", async () => {
   const t = convexTest(schema, modules);
   const organizationId = await seedOrganization(t);
@@ -458,7 +536,7 @@ test("token de convite expirado e reutilizado sao rejeitados", async () => {
   });
 
   await expect(
-    t.mutation(internal.users.consumeInviteToken, { token }),
+    t.query(internal.users.validateInviteToken, { token }),
   ).rejects.toThrow();
 
   const usedToken = "used-token";
@@ -477,7 +555,7 @@ test("token de convite expirado e reutilizado sao rejeitados", async () => {
   });
 
   await expect(
-    t.mutation(internal.users.consumeInviteToken, { token: usedToken }),
+    t.query(internal.users.validateInviteToken, { token: usedToken }),
   ).rejects.toThrow();
 });
 
