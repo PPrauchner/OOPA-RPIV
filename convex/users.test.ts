@@ -206,6 +206,39 @@ test("convite ignorado a quem ja esta na equipe fica na trilha de auditoria", as
   expect(acoes).toContain("users.invite_ignored");
 });
 
+test("createInvite que perde a corrida para quem ja entrou na equipe nao lanca", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  await seedUser(t, {
+    nome: "Membro Ativo",
+    email: "membro@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  // Entre `resolveInviteTarget` e esta mutation a pessoa entrou na equipe: e o
+  // estado que ela encontra.
+  const criado = await t.run(async (ctx) => ensureTestOrganization(ctx)).then(
+    (organizationId) =>
+      t.mutation(internal.users.createInvite, {
+        nome: "Membro Ativo",
+        email: "membro@ong.local",
+        organizacao: "ONG OOPA",
+        permissions: ["dogs.edit"],
+        token: "token-da-corrida",
+        actorId: adminId,
+        organizationId,
+      }),
+  );
+
+  expect(criado).toBe(false);
+  const { convites, acoes } = await t.run(async (ctx) => ({
+    convites: await ctx.db.query("user_invites").collect(),
+    acoes: (await ctx.db.query("audit_logs").collect()).map((log) => log.action),
+  }));
+  expect(convites).toHaveLength(0);
+  expect(acoes).toContain("users.invite_ignored");
+});
+
 test("reconvite de conta que nunca aceitou reemite o token", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);

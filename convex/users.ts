@@ -494,7 +494,8 @@ export const createInvite = internalMutation({
     actorId: v.id("users"),
     organizationId: v.id("organizations"),
   },
-  returns: v.null(),
+  // `false` quando o convite nao foi criado — e entao nenhum e-mail sai.
+  returns: v.boolean(),
   handler: async (ctx, args) => {
     const existing = await ctx.db
       .query("users")
@@ -505,7 +506,19 @@ export const createInvite = internalMutation({
       ? await getMembership(ctx, existing._id, args.organizationId)
       : null;
     if (existing?.ativo && vinculoAtual && isMembershipEffective(vinculoAtual)) {
-      throw conflict("Esta conta já tem vínculo com esta ONG.");
+      // So se chega aqui numa corrida: a pessoa entrou na equipe depois de
+      // `resolveInviteTarget`. Recusar daria ao coordenador a resposta
+      // diferente que o convite nao pode dar; o desfecho e o mesmo do caminho
+      // "ja na equipe".
+      await recordAudit(ctx, {
+        organizationId: args.organizationId,
+        actorUserId: args.actorId,
+        action: "users.invite_ignored",
+        entityType: "user",
+        entityId: existing._id,
+        summary: `Convite ignorado: ${args.email} já está na equipe`,
+      });
+      return false;
     }
 
     const now = Date.now();
@@ -577,7 +590,7 @@ export const createInvite = internalMutation({
       metadata: { nome: args.nome, organizacao: args.organizacao },
     });
 
-    return null;
+    return true;
   },
 });
 
@@ -625,13 +638,7 @@ export const invite = action({
     const organizacao = args.organizacao.trim();
     const rawToken = generateRawToken();
 
-    await ctx.runAction(internal.emails.sendInviteEmail, {
-      email,
-      nome,
-      token: rawToken,
-    });
-
-    await ctx.runMutation(internal.users.createInvite, {
+    const criado = await ctx.runMutation(internal.users.createInvite, {
       nome,
       email,
       organizacao,
@@ -641,6 +648,17 @@ export const invite = action({
       actorId: actor.actorId,
       organizationId: actor.organizationId,
     });
+
+    // O e-mail sai depois do convite existir, e so se ele existir: um token
+    // enviado antes poderia nao ter convite nenhum por tras. Se o envio falhar
+    // aqui, o convite fica pendente e reconvidar reemite o link.
+    if (criado) {
+      await ctx.runAction(internal.emails.sendInviteEmail, {
+        email,
+        nome,
+        token: rawToken,
+      });
+    }
 
     return null;
   },
