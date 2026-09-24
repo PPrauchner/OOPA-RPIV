@@ -77,6 +77,42 @@ const userSummaryValidator = v.object({
 });
 
 /**
+ * A ficha de quem ainda nao aceitou o convite: so o que a ONG digitou nele. A
+ * conta por tras pode ser de alguem que ja usa a plataforma noutra ONG, e o
+ * nome real, o telefone e o ultimo acesso dela diriam isso — antes de a pessoa
+ * concordar em entrar nesta.
+ */
+async function toPendingUserSummary(
+  ctx: QueryCtx,
+  user: Doc<"users">,
+  organizationId: Id<"organizations">,
+) {
+  const email = user.email ?? "";
+  const invite = await ctx.db
+    .query("user_invites")
+    .withIndex("by_organization_and_email", (q) =>
+      q.eq("organization_id", organizationId).eq("email", email),
+    )
+    .order("desc")
+    .first();
+
+  return {
+    _id: user._id,
+    nome: invite?.nome ?? email,
+    email,
+    telefone: invite?.telefone,
+    organizacao: invite?.organizacao ?? "",
+    ativo: false,
+    permissions: [],
+    moduleMap: permissionsToModuleMap([]),
+    criado_em: invite?.criado_em ?? user._creationTime,
+    veterinario: false,
+    receber_alertas_resgate: true,
+    platform_admin: false,
+  };
+}
+
+/**
  * A ficha do usuario e sempre lida de dentro de uma ONG: as permissoes que
  * aparecem sao as do vinculo dele com **aquela** organizacao.
  */
@@ -88,6 +124,9 @@ async function toUserSummary(
   const membership = organizationId
     ? await getMembership(ctx, user._id, organizationId)
     : null;
+  if (organizationId && membership?.aceite === "pendente") {
+    return await toPendingUserSummary(ctx, user, organizationId);
+  }
   const vinculo = membership && isMembershipEffective(membership) ? membership : null;
   const permissions = vinculo ? [...vinculo.permissions] : [];
 
@@ -518,6 +557,9 @@ export const createInvite = internalMutation({
       user_id: userId,
       email: args.email,
       conta_existente: await hasPasswordCredential(ctx, args.email),
+      nome: args.nome,
+      organizacao: args.organizacao,
+      telefone: args.telefone,
       token_hash: await hashToken(args.token),
       expires_at: now + INVITE_TTL_MS,
       criado_em: now,
