@@ -160,3 +160,258 @@ test("conta sem vínculo nenhum entra e não tem ONG ativa", async () => {
 
   expect(await ongAtiva(t, userId)).toBeNull();
 });
+
+test("a ONG escolhida vence o vínculo mais antigo", async () => {
+  const t = convexTest(schema, modules);
+
+  const userId = await t.run(async (ctx) => {
+    const primeiraId = await criarOng(ctx, "primeira", "ONG Primeira");
+    const segundaId = await criarOng(ctx, "segunda", "ONG Segunda");
+    const userId = await criarConta(ctx, "escolheu@ong.local");
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: primeiraId,
+      permissions: PERMISSOES_ADMIN,
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: segundaId,
+      permissions: PERMISSOES_ADMIN,
+    });
+
+    await ctx.db.patch(userId, { active_organization_id: segundaId });
+    return userId;
+  });
+
+  const ativa = await ongAtiva(t, userId);
+
+  expect(ativa?.slug).toBe("segunda");
+});
+
+test("escolha cujo vínculo deixou de ser efetivo cai no vínculo mais antigo", async () => {
+  const t = convexTest(schema, modules);
+
+  const userId = await t.run(async (ctx) => {
+    const primeiraId = await criarOng(ctx, "primeira", "ONG Primeira");
+    const saiuId = await criarOng(ctx, "saiu", "ONG de onde saiu");
+    const userId = await criarConta(ctx, "desligada@ong.local");
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: primeiraId,
+      permissions: PERMISSOES_ADMIN,
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: saiuId,
+      permissions: PERMISSOES_ADMIN,
+      ativo: false,
+    });
+
+    await ctx.db.patch(userId, { active_organization_id: saiuId });
+    return userId;
+  });
+
+  const ativa = await ongAtiva(t, userId);
+
+  expect(ativa?.slug).toBe("primeira");
+});
+
+test("escolha em ONG suspensa cai no vínculo mais antigo operante", async () => {
+  const t = convexTest(schema, modules);
+
+  const userId = await t.run(async (ctx) => {
+    const operanteId = await criarOng(ctx, "operante", "ONG Operante");
+    const suspensaId = await criarOng(ctx, "suspensa", "ONG Suspensa");
+    const userId = await criarConta(ctx, "suspendeu@ong.local");
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: operanteId,
+      permissions: PERMISSOES_ADMIN,
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: suspensaId,
+      permissions: PERMISSOES_ADMIN,
+    });
+
+    await patchOrganization(ctx, suspensaId, { situacao: "suspensa" });
+    await ctx.db.patch(userId, { active_organization_id: suspensaId });
+    return userId;
+  });
+
+  const ativa = await ongAtiva(t, userId);
+
+  expect(ativa?.slug).toBe("operante");
+});
+
+test("escolha apontando para ONG sem vínculo cai no vínculo mais antigo", async () => {
+  const t = convexTest(schema, modules);
+
+  const userId = await t.run(async (ctx) => {
+    const propriaId = await criarOng(ctx, "propria", "ONG Própria");
+    const alheiaId = await criarOng(ctx, "alheia", "ONG Alheia");
+    const userId = await criarConta(ctx, "sem-vinculo-la@ong.local");
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: propriaId,
+      permissions: PERMISSOES_ADMIN,
+    });
+
+    // Nunca houve vínculo com a ONG alheia — o campo apontar para ela não pode
+    // abrir sessão nela.
+    await ctx.db.patch(userId, { active_organization_id: alheiaId });
+    return userId;
+  });
+
+  const ativa = await ongAtiva(t, userId);
+
+  expect(ativa?.slug).toBe("propria");
+});
+
+function minhasOngs(t: ReturnType<typeof convexTest>, userId: Id<"users">) {
+  return asUser(t, userId, (client) => client.query(api.users.myOrganizations, {}));
+}
+
+function trocarPara(
+  t: ReturnType<typeof convexTest>,
+  userId: Id<"users">,
+  organizationId: Id<"organizations">,
+) {
+  return asUser(t, userId, (client) =>
+    client.mutation(api.users.setActiveOrganization, { organizationId }),
+  );
+}
+
+test("myOrganizations lista só os vínculos efetivos em ONG operante", async () => {
+  const t = convexTest(schema, modules);
+
+  const userId = await t.run(async (ctx) => {
+    const efetivaId = await criarOng(ctx, "efetiva", "ONG Efetiva");
+    const pendenteId = await criarOng(ctx, "pendente", "ONG Pendente");
+    const saiuId = await criarOng(ctx, "saiu", "ONG de onde saiu");
+    const suspensaId = await criarOng(ctx, "suspensa", "ONG Suspensa");
+    const userId = await criarConta(ctx, "varios@ong.local");
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: efetivaId,
+      permissions: PERMISSOES_ADMIN,
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: pendenteId,
+      permissions: PERMISSOES_ADMIN,
+      aceite: "pendente",
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: saiuId,
+      permissions: PERMISSOES_ADMIN,
+      ativo: false,
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: suspensaId,
+      permissions: PERMISSOES_ADMIN,
+    });
+
+    await patchOrganization(ctx, suspensaId, { situacao: "suspensa" });
+    return userId;
+  });
+
+  const ongs = await minhasOngs(t, userId);
+
+  expect(ongs.map((ong) => ong.slug)).toEqual(["efetiva"]);
+});
+
+test("trocar de ONG muda o contexto da sessão", async () => {
+  const t = convexTest(schema, modules);
+
+  const { userId, segundaId } = await t.run(async (ctx) => {
+    const primeiraId = await criarOng(ctx, "primeira", "ONG Primeira");
+    const segundaId = await criarOng(ctx, "segunda", "ONG Segunda");
+    const userId = await criarConta(ctx, "troca@ong.local");
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: primeiraId,
+      permissions: PERMISSOES_ADMIN,
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: segundaId,
+      permissions: PERMISSOES_ADMIN,
+    });
+
+    return { userId, segundaId };
+  });
+
+  expect((await ongAtiva(t, userId))?.slug).toBe("primeira");
+
+  await trocarPara(t, userId, segundaId);
+
+  expect((await ongAtiva(t, userId))?.slug).toBe("segunda");
+});
+
+test("trocar para ONG sem vínculo efetivo é recusado, e do mesmo jeito que uma ONG inexistente", async () => {
+  const t = convexTest(schema, modules);
+
+  const { userId, alheiaId, inexistenteId } = await t.run(async (ctx) => {
+    const propriaId = await criarOng(ctx, "propria", "ONG Própria");
+    const alheiaId = await criarOng(ctx, "alheia", "ONG Alheia");
+    const inexistenteId = await criarOng(ctx, "sumida", "ONG que sumiu");
+    const userId = await criarConta(ctx, "alheia@ong.local");
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: propriaId,
+      permissions: PERMISSOES_ADMIN,
+    });
+
+    await ctx.db.delete(inexistenteId);
+    return { userId, alheiaId, inexistenteId };
+  });
+
+  const recusaAlheia = await trocarPara(t, userId, alheiaId).catch((erro: Error) => erro);
+  const recusaInexistente = await trocarPara(t, userId, inexistenteId).catch(
+    (erro: Error) => erro,
+  );
+
+  expect(recusaAlheia).toBeInstanceOf(Error);
+  // "Nao revela": a ONG que existe e nao e minha responde igual a que nao
+  // existe. Distinguir as duas entregaria a existencia de um tenant alheio.
+  expect((recusaInexistente as Error).message).toBe((recusaAlheia as Error).message);
+
+  expect((await ongAtiva(t, userId))?.slug).toBe("propria");
+});
+
+test("trocar para ONG suspensa é recusado", async () => {
+  const t = convexTest(schema, modules);
+
+  const { userId, suspensaId } = await t.run(async (ctx) => {
+    const operanteId = await criarOng(ctx, "operante", "ONG Operante");
+    const suspensaId = await criarOng(ctx, "suspensa", "ONG Suspensa");
+    const userId = await criarConta(ctx, "suspensa-troca@ong.local");
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: operanteId,
+      permissions: PERMISSOES_ADMIN,
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: suspensaId,
+      permissions: PERMISSOES_ADMIN,
+    });
+
+    await patchOrganization(ctx, suspensaId, { situacao: "suspensa" });
+    return { userId, suspensaId };
+  });
+
+  await expect(trocarPara(t, userId, suspensaId)).rejects.toThrow();
+  expect((await ongAtiva(t, userId))?.slug).toBe("operante");
+});

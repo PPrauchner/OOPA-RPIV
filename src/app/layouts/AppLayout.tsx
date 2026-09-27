@@ -13,6 +13,8 @@ import {
   type NavSection,
 } from "@/app/layouts/navigation";
 import { GlobalSearch } from "@/components/GlobalSearch";
+import { LoadingSkeleton } from "@/components/LoadingSkeleton";
+import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -206,7 +208,12 @@ export function AppLayout() {
   const { signOut } = useAuthActions();
   const unreadCount =
     useQuery(api.notifications.unreadCount, isAuthenticated ? {} : "skip") ?? 0;
+  const activeOrganization = useQuery(
+    api.users.activeOrganization,
+    isAuthenticated ? {} : "skip",
+  );
   const { pathname } = useLocation();
+  const organizationKey = activeOrganization?._id ?? "sem-ong";
   const access = { can, canAny };
   const sections = visibleNavSections(access);
   const activeSectionId = sectionIdForPath(pathname);
@@ -227,7 +234,8 @@ export function AppLayout() {
             <NavLink className="inline-block rounded-lg" to="/">
               <BrandMark subtitle="Gestão da ONG" />
             </NavLink>
-            <GlobalSearch variant="sidebar" />
+            <OrganizationSwitcher />
+            <GlobalSearch key={organizationKey} variant="sidebar" />
           </div>
 
           <nav
@@ -292,13 +300,32 @@ export function AppLayout() {
                 </Button>
               </div>
             </div>
-            <div className="px-4 pb-3">
-              <GlobalSearch />
+            <div className="flex flex-col gap-2 px-4 pb-3">
+              <OrganizationSwitcher />
+              <GlobalSearch key={organizationKey} />
             </div>
           </header>
 
           <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 pb-28 sm:px-6 lg:px-10 lg:py-10 lg:pb-10">
-            <Outlet />
+            {/*
+              A `key` remonta a aplicacao quando a ONG ativa muda. As queries do
+              Convex ja reagem sozinhas — o documento de `users` esta no read set
+              delas —, mas estado local de componente nao: pagina acumulada de
+              listagem, rascunho de formulario, filtro escolhido. Dado da ONG
+              anterior que sobrevive a troca e vazamento transitorio, ainda que
+              para alguem autorizado nas duas.
+
+              Por isso o `Outlet` espera a query resolver: `undefined` e
+              "carregando", `null` e "sem ONG". Renderizar com uma key
+              provisoria remontaria a arvore inteira um round-trip depois, em
+              todo carregamento do app — efeitos rodando duas vezes e listagem
+              paginada reiniciando, sem troca nenhuma ter acontecido.
+            */}
+            {activeOrganization === undefined ? (
+              <LoadingSkeleton rows={4} />
+            ) : (
+              <Outlet key={organizationKey} />
+            )}
           </main>
         </div>
 

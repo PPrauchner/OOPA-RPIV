@@ -10,9 +10,11 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 // Autenticação (ADR 0001): `me` não pode lançar quando a conta não tem
-// vínculo ainda (é usada como "estou logado?"), e `getInvitePreview`,
+// vínculo ainda (é usada como "estou logado?"), `getInvitePreview`,
 // `requestPasswordReset`, `getResetPreview` resolvem por token, antes de
-// qualquer vínculo existir. Ficam de fora de `orgQuery`/`orgMutation` de
+// qualquer vínculo existir, e `activeOrganization`, `myOrganizations` e
+// `setActiveOrganization` respondem *qual* é a ONG — são anteriores a uma ONG
+// resolvida. Ficam de fora de `orgQuery`/`orgMutation` de
 // propósito (ver o cabeçalho de convex/lib/orgFunctions.ts para as outras
 // exceções declaradas).
 // eslint-disable-next-line no-restricted-imports -- ver comentário acima
@@ -41,6 +43,7 @@ import {
   insertMembership,
   isMembershipEffective,
   listActiveMemberships,
+  listEligibleMemberships,
   listOrganizationUsers,
   resolveDefaultMembership,
   resolveMembershipPermissions,
@@ -70,6 +73,7 @@ const userSummaryValidator = v.object({
   criado_em: v.number(),
   veterinario: v.boolean(),
   receber_alertas_resgate: v.boolean(),
+  platform_admin: v.optional(v.boolean()),
 });
 
 /**
@@ -94,14 +98,16 @@ async function toUserSummary(
     telefone: user.telefone,
     organizacao: user.organizacao,
     // Dentro de uma ONG, "ativo" e o vinculo: a conta e global e segue ativa na
-    // outra organizacao depois de desativada aqui.
-    ativo: user.ativo && vinculo !== null,
+    // outra organizacao depois de desativada aqui. Para admin da plataforma, segue
+    // o status da conta (ele nao possui vinculo por desenho).
+    ativo: user.ativo && (Boolean(user.platform_admin) || vinculo !== null),
     permissions,
     moduleMap: permissionsToModuleMap(permissions),
     ultimo_acesso_em: user.ultimo_acesso_em,
     criado_em: user.criado_em,
     veterinario: user.veterinario ?? false,
     receber_alertas_resgate: user.receber_alertas_resgate ?? true,
+    platform_admin: user.platform_admin ?? false,
   };
 }
 
@@ -194,6 +200,80 @@ export const activeOrganization = query({
     } catch {
       return null;
     }
+  },
+});
+
+const membershipOrganizationValidator = v.object({
+  _id: v.id("organizations"),
+  nome: v.string(),
+  slug: v.string(),
+});
+
+/**
+ * As ONGs em que a conta pode operar — o que o seletor da #24 lista.
+ *
+ * O filtro e o mesmo da resolucao da ONG ativa (`listEligibleMemberships`, em
+ * `lib/memberships.ts`): vinculo efetivo e organizacao operante. Vinculo
+ * pendente, vinculo de onde a pessoa saiu e ONG suspensa nao aparecem — o
+ * seletor nao oferece porta em que a sessao nao entra.
+ *
+ * Devolve a lista inteira, inclusive quando ela tem um item so. Quem decide
+ * **nao mostrar seletor nenhum** para quem tem um vinculo unico e a interface:
+ * o backend responde o que e verdade, e esconder um conceito que nao diz
+ * respeito aquela pessoa e decisao de tela.
+ */
+export const myOrganizations = query({
+  args: {},
+  returns: v.array(membershipOrganizationValidator),
+  handler: async (ctx) => {
+    try {
+      const user = await getCurrentUser(ctx);
+      const candidatas = await listEligibleMemberships(ctx, user._id);
+
+      return candidatas
+        .map(({ organization }) => ({
+          _id: organization._id,
+          nome: organization.nome,
+          slug: organization.slug,
+        }))
+        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    } catch {
+      return [];
+    }
+  },
+});
+
+/**
+ * Troca a ONG ativa da sessao, sem novo login: atender duas organizacoes nao
+ * pode custar duas autenticacoes.
+ *
+ * A escolha e gravada em `users.active_organization_id`, e nao no cliente,
+ * porque todo o isolamento deriva do que o servidor resolve
+ * (`requireOrganizationId`). Uma preferencia guardada so no navegador nao
+ * mudaria contexto nenhum, e seria contornavel.
+ *
+ * O alvo precisa estar entre as candidatas — vinculo efetivo e ONG operante.
+ * Fora disso a recusa e sempre a mesma: ONG que existe e nao e minha responde
+ * igual a ONG que nao existe. Distinguir as duas entregaria a existencia de um
+ * tenant alheio, que e a forma "nao revela" do contrato de isolamento
+ * (ADR 0001).
+ */
+export const setActiveOrganization = mutation({
+  args: { organizationId: v.id("organizations") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await getCurrentUser(ctx);
+    const candidatas = await listEligibleMemberships(ctx, user._id);
+
+    const escolhida = candidatas.some(
+      ({ organization }) => organization._id === args.organizationId,
+    );
+    if (!escolhida) {
+      throw forbidden();
+    }
+
+    await ctx.db.patch(user._id, { active_organization_id: args.organizationId });
+    return null;
   },
 });
 
@@ -321,15 +401,19 @@ export const getInviteActor = internalQuery({
 
 /**
  * Conta ja existente nao bloqueia o convite: e o caminho de uma pessoa entrar
- * numa segunda ONG. So o vinculo que **ja vale** com esta ONG e conflito — o
- * pendente e o convite em aberto que o proprio fluxo criou, e reconvidar e a
- * unica saida quando o token expira ou o e-mail se perde.
+ * numa segunda ONG. So quem **ja esta na equipe** desta ONG — conta ativa e
+ * vinculo que ja vale — nao tem convite a receber.
+ *
+ * Conta que nasceu de um convite e nunca foi aceita nao conta: ela e inativa,
+ * e o vinculo dela ja vale de proposito (`ativo: false` na conta e que marca a
+ * pendencia). Reconvidar e a unica saida quando o token expira ou o e-mail se
+ * perde, entao esse caso segue adiante e reemite o convite.
  */
 export const resolveInviteTarget = internalQuery({
   args: { email: v.string(), organizationId: v.id("organizations") },
   returns: v.object({
     contaExistente: v.boolean(),
-    jaVinculada: v.boolean(),
+    jaNaEquipe: v.boolean(),
   }),
   handler: async (ctx, args) => {
     const user = await ctx.db
@@ -338,13 +422,13 @@ export const resolveInviteTarget = internalQuery({
       .unique();
 
     if (!user) {
-      return { contaExistente: false, jaVinculada: false };
+      return { contaExistente: false, jaNaEquipe: false };
     }
 
     const membership = await getMembership(ctx, user._id, args.organizationId);
     return {
       contaExistente: true,
-      jaVinculada: membership !== null && isMembershipEffective(membership),
+      jaNaEquipe: user.ativo && membership !== null && isMembershipEffective(membership),
     };
   },
 });
@@ -366,7 +450,7 @@ export const createInvite = internalMutation({
     const vinculoAtual = existing
       ? await getMembership(ctx, existing._id, args.organizationId)
       : null;
-    if (vinculoAtual && isMembershipEffective(vinculoAtual)) {
+    if (existing?.ativo && vinculoAtual && isMembershipEffective(vinculoAtual)) {
       throw conflict("Esta conta já tem vínculo com esta ONG.");
     }
 
@@ -391,10 +475,15 @@ export const createInvite = internalMutation({
       // Inserir outro deixaria dois vinculos com a mesma ONG — e `getMembership`
       // le por `.unique()`. Renovar este reemite o convite e devolve o aceite a
       // pessoa, que e quem decide entrar.
+      //
+      // Quem marca a pendencia depende de como a conta nasceu: na conta que o
+      // proprio convite criou e o `ativo: false` dela, e o vinculo ja vale;
+      // numa conta que ja existia e o `aceite`. Trocar um pelo outro aqui
+      // deixaria a conta convidada sem vinculo efetivo ao aceitar.
       await ctx.db.patch(vinculoAtual._id, {
         permissions: args.permissions,
         ativo: true,
-        aceite: "pendente",
+        aceite: existing?.ativo ? "pendente" : "aceito",
         aceito_em: undefined,
         atualizado_em: now,
         atualizado_por: args.actorId,
@@ -456,8 +545,20 @@ export const invite = action({
       email,
       organizationId: actor.organizationId,
     });
-    if (target.jaVinculada) {
-      throw conflict("Esta conta já tem vínculo com esta ONG.");
+    if (target.jaNaEquipe) {
+      // A resposta ao coordenador e a mesma exista conta ou nao naquele e-mail.
+      // Recusar aqui transformaria o formulario de convite em sondagem: quem
+      // quisesse saber se alguem usa a plataforma bastaria convida-lo e ler o
+      // erro. O rastro da tentativa fica na trilha da propria ONG, que so quem
+      // ja esta dentro dela le.
+      await ctx.runMutation(internal.audit.recordAuditInternal, {
+        organizationId: actor.organizationId,
+        actorUserId: actor.actorId,
+        action: "users.invite_ignored",
+        entityType: "user",
+        summary: `Convite ignorado: ${email} já está na equipe`,
+      });
+      return null;
     }
 
     const permissions = validatePermissions(args.permissions);
@@ -729,8 +830,14 @@ export const getInvitePreview = query({
   },
 });
 
+/**
+ * Consome o convite — e so consome se o aceite inteiro for valido. A senha e
+ * validada **antes** do `used_at`: uma senha curta que queimasse o token
+ * deixaria a pessoa sem caminho para entrar, com o unico link que ela tem ja
+ * gasto por um erro de digitacao.
+ */
 export const consumeInviteToken = internalMutation({
-  args: { token: v.string() },
+  args: { token: v.string(), password: v.optional(v.string()) },
   returns: v.object({
     userId: v.id("users"),
     organizationId: v.id("organizations"),
@@ -759,6 +866,12 @@ export const consumeInviteToken = internalMutation({
     const user = await ctx.db.get("users", invite.user_id);
     if (!user) {
       throw notFound("Usuário");
+    }
+
+    // Conta que ja existe entra com a senha que ja tem; a que nasce aqui
+    // precisa de uma, e quem a escolhe e a propria pessoa.
+    if (invite.conta_existente !== true && (args.password ?? "").length < 8) {
+      throw validationError("Senha deve ter pelo menos 8 caracteres.");
     }
 
     await ctx.db.patch(invite._id, { used_at: Date.now() });
@@ -825,13 +938,12 @@ export const acceptInvite = action({
   handler: async (ctx, args) => {
     const invite = await ctx.runMutation(internal.users.consumeInviteToken, {
       token: args.token,
+      password: args.password,
     });
 
     if (!invite.contaExistente) {
+      // `consumeInviteToken` ja recusou a senha curta, antes de gastar o token.
       const password = args.password ?? "";
-      if (password.length < 8) {
-        throw validationError("Senha deve ter pelo menos 8 caracteres.");
-      }
 
       await createAccount(ctx, {
         provider: "password",
@@ -861,6 +973,7 @@ export const acceptInvite = action({
 
     await ctx.runMutation(internal.users.auditInviteAccepted, {
       userId: invite.userId,
+      organizationId: invite.organizationId,
       email: invite.email,
     });
 
@@ -871,18 +984,16 @@ export const acceptInvite = action({
 export const auditInviteAccepted = internalMutation({
   args: {
     userId: v.id("users"),
+    organizationId: v.id("organizations"),
     email: v.string(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    // O log de auditoria e da ONG. Conta sem vinculo efetivo nao tem onde
-    // registrar — e o evento e da conta, nao de uma organizacao.
-    const membership = await resolveDefaultMembership(ctx, args.userId);
-    if (!membership) {
-      return null;
-    }
+    // A ONG do log e a **do convite**, nao a ONG ativa da conta: quem aceita um
+    // convite da ONG B pode ter a ONG A escolhida no seletor, e o registro
+    // cairia onde o evento nao aconteceu.
     await recordAudit(ctx, {
-      organizationId: membership.organization_id,
+      organizationId: args.organizationId,
       actorUserId: args.userId,
       action: "users.accept_invite",
       entityType: "user",

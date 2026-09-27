@@ -112,6 +112,11 @@ const ACTION_LABELS: Record<string, AuditActionInfo> = {
 
   "users.invite": { label: "Usuário convidado", icon: UserPlusIcon, tone: "create" },
   "users.accept_invite": { label: "Convite aceito", icon: UserCheckIcon, tone: "create" },
+  "users.invite_ignored": {
+    label: "Convite ignorado (já na equipe)",
+    icon: UserPlusIcon,
+    tone: "neutral",
+  },
   "users.deactivate": { label: "Usuário desativado", icon: ShieldOffIcon, tone: "danger" },
   "users.reset_password": {
     label: "Senha redefinida",

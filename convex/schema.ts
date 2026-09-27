@@ -75,7 +75,8 @@ export default defineSchema({
     ...timestampFields,
   })
     .index("by_slug", ["slug"])
-    .index("by_situacao", ["situacao"]),
+    .index("by_situacao", ["situacao"])
+    .index("by_cnpj", ["cnpj"]),
 
   // O vinculo entre uma conta e uma ONG. E aqui que a permissao mora: a mesma
   // conta pode ser `manage` numa ONG e `read` em outra.
@@ -108,6 +109,13 @@ export default defineSchema({
     ultimo_acesso_em: v.optional(v.number()),
     veterinario: v.optional(v.boolean()),
     receber_alertas_resgate: v.optional(v.boolean()),
+    // Administrador da plataforma (ADR 0001 / D03): opera o console da
+    // plataforma fora de qualquer vinculo de ONG.
+    platform_admin: v.optional(v.boolean()),
+    // A ONG que a pessoa escolheu no seletor. E preferencia, nao permissao: a
+    // resolucao so a honra se o vinculo ainda for efetivo e a ONG estiver
+    // operante (ver `lib/memberships.ts`). Ausente enquanto ninguem escolheu.
+    active_organization_id: v.optional(v.id("organizations")),
     ...timestampFields,
   })
     .index("email", ["email"])
