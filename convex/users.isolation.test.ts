@@ -54,8 +54,10 @@ test("equipe respeita o contrato de isolamento entre ONGs", async () => {
       name: `Cobaia ${organization!.nome}`,
       email,
       organizacao: organization!.nome,
+      telefone: "53 3222-0000",
       ativo: true,
-      criado_em: Date.now(),
+      ultimo_acesso_em: Date.now(),
+      criado_em: Date.now() - 1,
     });
     await insertMembership(ctx, {
       user_id: userId,
@@ -136,6 +138,41 @@ test("equipe respeita o contrato de isolamento entre ONGs", async () => {
           organizacao: "ONG A",
           permissions: ["dogs.read"],
         }),
+    },
+    // A mesma forma, um passo adiante: o convite responde igual, mas cria um
+    // vínculo pendente que a listagem da equipe mostra. Enquanto a pessoa não
+    // aceita, a ficha só pode ter o que a ONG A digitou — com a conta global
+    // da ONG B por trás, ela entregaria nome real e último acesso.
+    {
+      name: "users.list + users.get depois do convite",
+      form: "does-not-reveal",
+      call: async (client, target) => {
+        const antes = Date.now();
+        await client.action(api.users.invite, {
+          nome: "Convite da ONG A",
+          email: target.email,
+          organizacao: "ONG A",
+          telefone: "53 99999-0000",
+          permissions: ["dogs.read"],
+        });
+        const lista = await client.query(api.users.list, {
+          paginationOpts: { numItems: 50, cursor: null },
+        });
+        const naLista = lista.page.find((ficha) => ficha.email === target.email);
+        if (!naLista) {
+          return null;
+        }
+        const aberta = await client.query(api.users.get, { userId: naLista._id });
+        // O e-mail e o id variam com o alvo por construção; o instante só
+        // importa em dizer se a ficha nasceu do convite ou antes dele.
+        const semAlvo = (ficha: typeof naLista) => ({
+          ...ficha,
+          _id: "<id>",
+          email: "<email>",
+          criado_em: ficha.criado_em >= antes ? "<do convite>" : "<anterior>",
+        });
+        return { naLista: semAlvo(naLista), aberta: semAlvo(aberta) };
+      },
     },
   ];
 

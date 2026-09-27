@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import type * as AuthServer from "@convex-dev/auth/server";
 import { convexTest } from "convex-test";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
@@ -19,6 +20,30 @@ vi.mock("resend", () => ({
     };
   },
 }));
+
+/**
+ * Falhas do Convex Auth no meio do aceite: `antes` recusa sem criar a conta,
+ * `depois` cria e lanca mesmo assim (o timeout que chega com o trabalho feito).
+ */
+const falhasDoCreateAccount = vi.hoisted(() => [] as ("antes" | "depois")[]);
+
+vi.mock("@convex-dev/auth/server", async (importOriginal) => {
+  const original = await importOriginal<typeof AuthServer>();
+  return {
+    ...original,
+    createAccount: async (...args: Parameters<typeof original.createAccount>) => {
+      const falha = falhasDoCreateAccount.shift();
+      if (falha === "antes") {
+        throw new Error("falha simulada do Convex Auth");
+      }
+      const result = await original.createAccount(...args);
+      if (falha === "depois") {
+        throw new Error("falha simulada do Convex Auth");
+      }
+      return result;
+    },
+  };
+});
 
 function tokenDoUltimoConvite(email: string): string {
   const enviado = [...emailsEnviados].reverse().find((item) => item.to === email);
@@ -181,6 +206,39 @@ test("convite ignorado a quem ja esta na equipe fica na trilha de auditoria", as
   expect(acoes).toContain("users.invite_ignored");
 });
 
+test("createInvite que perde a corrida para quem ja entrou na equipe nao lanca", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  await seedUser(t, {
+    nome: "Membro Ativo",
+    email: "membro@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  // Entre `resolveInviteTarget` e esta mutation a pessoa entrou na equipe: e o
+  // estado que ela encontra.
+  const criado = await t.run(async (ctx) => ensureTestOrganization(ctx)).then(
+    (organizationId) =>
+      t.mutation(internal.users.createInvite, {
+        nome: "Membro Ativo",
+        email: "membro@ong.local",
+        organizacao: "ONG OOPA",
+        permissions: ["dogs.edit"],
+        token: "token-da-corrida",
+        actorId: adminId,
+        organizationId,
+      }),
+  );
+
+  expect(criado).toBe(false);
+  const { convites, acoes } = await t.run(async (ctx) => ({
+    convites: await ctx.db.query("user_invites").collect(),
+    acoes: (await ctx.db.query("audit_logs").collect()).map((log) => log.action),
+  }));
+  expect(convites).toHaveLength(0);
+  expect(acoes).toContain("users.invite_ignored");
+});
+
 test("reconvite de conta que nunca aceitou reemite o token", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);
@@ -231,6 +289,105 @@ test("reconvite de conta que nunca aceitou reemite o token", async () => {
   expect(estado.convites).toBe(2);
   expect(estado.vinculos).toBe(1);
   expect(estado.permissions).toEqual(["dogs.edit"]);
+});
+
+test("aceitar o segundo convite de conta que nunca aceitou deixa a pessoa entrar", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+
+  await asUser(t, adminId, async (client) => {
+    for (const permissions of [["dogs.read"], ["dogs.edit"]] as const) {
+      await client.action(api.users.invite, {
+        nome: "Convidado",
+        email: "reconvite@ong.local",
+        organizacao: "ONG OOPA",
+        permissions: [...permissions],
+      });
+    }
+  });
+
+  // A conta existe desde o primeiro convite, mas nunca ganhou senha: o segundo
+  // convite ainda precisa pedir uma.
+  const token = tokenDoUltimoConvite("reconvite@ong.local");
+  const preview = await t.query(api.users.getInvitePreview, { token });
+  expect(preview.status === "valid" && preview.conta_existente).toBe(false);
+
+  await t.action(api.users.acceptInvite, { token, password: "senha-da-pessoa" });
+
+  const { conta, credenciais, permissions } = await t.run(async (ctx) => {
+    const conta = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", "reconvite@ong.local"))
+      .unique();
+    const credenciais = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) =>
+        q.eq("provider", "password").eq("providerAccountId", "reconvite@ong.local"),
+      )
+      .collect();
+    const permissions = await resolveMembershipPermissions(
+      ctx,
+      conta!._id,
+      await ensureTestOrganization(ctx),
+    );
+    return { conta, credenciais, permissions };
+  });
+
+  expect(conta?.ativo).toBe(true);
+  expect(credenciais).toHaveLength(1);
+  expect(permissions).toEqual(["dogs.edit"]);
+});
+
+test("reconvidar pessoa desativada so da vinculo depois do aceite, e o aceite a deixa entrar", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const brunoId = await seedUser(t, {
+    nome: "Bruno",
+    email: "bruno@ong.local",
+    permissions: ["dogs.read"],
+  });
+  await t.run(async (ctx) => {
+    await ctx.db.insert("authAccounts", {
+      userId: brunoId,
+      provider: "password",
+      providerAccountId: "bruno@ong.local",
+      secret: "hash-da-senha-do-bruno",
+    });
+  });
+
+  // Sai do ultimo vinculo: a conta fica `ativo: false` sem nunca ter sido
+  // convite pendente.
+  await asUser(t, adminId, async (client) => {
+    await client.mutation(api.users.deactivate, { userId: brunoId });
+    await client.action(api.users.invite, {
+      nome: "Bruno",
+      email: "bruno@ong.local",
+      organizacao: "ONG OOPA",
+      permissions: ["dogs.edit"],
+    });
+  });
+
+  const antesDoAceite = await t.run(async (ctx) =>
+    resolveMembershipPermissions(ctx, brunoId, await ensureTestOrganization(ctx)),
+  );
+  expect(antesDoAceite).toEqual([]);
+
+  const token = tokenDoUltimoConvite("bruno@ong.local");
+  const preview = await t.query(api.users.getInvitePreview, { token });
+  expect(preview.status === "valid" && preview.conta_existente).toBe(true);
+
+  await t.action(api.users.acceptInvite, { token });
+
+  const depois = await t.run(async (ctx) => ({
+    conta: await ctx.db.get("users", brunoId),
+    permissions: await resolveMembershipPermissions(
+      ctx,
+      brunoId,
+      await ensureTestOrganization(ctx),
+    ),
+  }));
+  expect(depois.conta?.ativo).toBe(true);
+  expect(depois.permissions).toEqual(["dogs.edit"]);
 });
 
 test("a pessoa convidada define a propria senha e o token vale uma vez", async () => {
@@ -284,6 +441,59 @@ test("a pessoa convidada define a propria senha e o token vale uma vez", async (
   ).rejects.toThrow();
 });
 
+test.each(["antes", "depois"] as const)(
+  "falha do Convex Auth %s de criar a conta nao queima o link do convite",
+  async (falha) => {
+    const t = convexTest(schema, modules);
+    const adminId = await seedAdmin(t);
+
+    await asUser(t, adminId, async (client) => {
+      await client.action(api.users.invite, {
+        nome: "Convidada",
+        email: "convidada@ong.local",
+        organizacao: "ONG OOPA",
+        permissions: ["dogs.read"],
+      });
+    });
+    const token = tokenDoUltimoConvite("convidada@ong.local");
+
+    falhasDoCreateAccount.push(falha);
+    await expect(
+      t.action(api.users.acceptInvite, { token, password: "primeira-senha" }),
+    ).rejects.toThrow(/falha simulada/);
+
+    // O link segue valendo, e o mesmo link termina o aceite.
+    expect((await t.query(api.users.getInvitePreview, { token })).status).toBe("valid");
+    await t.action(api.users.acceptInvite, { token, password: "segunda-senha" });
+
+    const { conta, credenciais, permissions } = await t.run(async (ctx) => {
+      const conta = await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", "convidada@ong.local"))
+        .unique();
+      return {
+        conta,
+        credenciais: await ctx.db
+          .query("authAccounts")
+          .withIndex("providerAndAccountId", (q) =>
+            q.eq("provider", "password").eq("providerAccountId", "convidada@ong.local"),
+          )
+          .collect(),
+        permissions: await resolveMembershipPermissions(
+          ctx,
+          conta!._id,
+          await ensureTestOrganization(ctx),
+        ),
+      };
+    });
+
+    expect(conta?.ativo).toBe(true);
+    expect(credenciais).toHaveLength(1);
+    expect(permissions).toEqual(["dogs.read"]);
+    expect((await t.query(api.users.getInvitePreview, { token })).status).toBe("used");
+  },
+);
+
 test("convite falha sem email configurado e nao cria usuario", async () => {
   const t = convexTest(schema, modules);
   const organizationId = await seedOrganization(t);
@@ -331,6 +541,46 @@ test("convite falha sem email configurado e nao cria usuario", async () => {
   expect(invite).toBeNull();
 });
 
+test("sem email configurado, convidar quem ja esta na equipe falha igual a convidar e-mail sem conta", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  await seedUser(t, {
+    nome: "Membro Ativo",
+    email: "membro@ong.local",
+    permissions: ["dogs.read"],
+  });
+  const originalApiKey = process.env.RESEND_API_KEY;
+  delete process.env.RESEND_API_KEY;
+
+  const erroAo = (email: string) =>
+    asUser(t, adminId, (client) =>
+      client.action(api.users.invite, {
+        nome: "Alguem",
+        email,
+        organizacao: "ONG OOPA",
+        permissions: ["dogs.read"],
+      }),
+    ).then(
+      () => "sem erro",
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+
+  try {
+    const aQuemJaEstaNaEquipe = await erroAo("membro@ong.local");
+    const aEmailSemConta = await erroAo("ninguem@ong.local");
+
+    // Um "sucesso" so para quem ja esta na equipe diria que aquele e-mail e dela.
+    expect(aQuemJaEstaNaEquipe).toMatch(/RESEND_API_KEY/);
+    expect(aQuemJaEstaNaEquipe).toBe(aEmailSemConta);
+  } finally {
+    if (originalApiKey === undefined) {
+      delete process.env.RESEND_API_KEY;
+    } else {
+      process.env.RESEND_API_KEY = originalApiKey;
+    }
+  }
+});
+
 test("token de convite expirado e reutilizado sao rejeitados", async () => {
   const t = convexTest(schema, modules);
   const now = Date.now();
@@ -359,7 +609,7 @@ test("token de convite expirado e reutilizado sao rejeitados", async () => {
   });
 
   await expect(
-    t.mutation(internal.users.consumeInviteToken, { token }),
+    t.query(internal.users.validateInviteToken, { token }),
   ).rejects.toThrow();
 
   const usedToken = "used-token";
@@ -378,7 +628,7 @@ test("token de convite expirado e reutilizado sao rejeitados", async () => {
   });
 
   await expect(
-    t.mutation(internal.users.consumeInviteToken, { token: usedToken }),
+    t.query(internal.users.validateInviteToken, { token: usedToken }),
   ).rejects.toThrow();
 });
 
@@ -562,6 +812,11 @@ test("conta existente pode ser convidada para uma segunda ONG", async () => {
     return null;
   });
   expect(conviteId).toBeNull();
+  // Conta existente e conta com credencial: Carla ja aceitou o convite da OOPA.
+  await t.action(api.users.acceptInvite, {
+    token: tokenDoUltimoConvite("carla@ong.local"),
+    password: "senha-da-carla",
+  });
 
   const carlaId = await t.run(async (ctx) => {
     const user = await ctx.db

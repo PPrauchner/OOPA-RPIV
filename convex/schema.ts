@@ -131,6 +131,12 @@ export default defineSchema({
     // Convite para uma conta que ja existe (segunda ONG): aceitar so efetiva o
     // vinculo, nao cria senha. Ausente nos convites anteriores a essa regra.
     conta_existente: v.optional(v.boolean()),
+    // O que a ONG digitou no convite. Enquanto o vinculo esta pendente, a
+    // ficha da equipe mostra isto, e nao a conta global — que diria se a
+    // pessoa ja usa a plataforma. Ausente nos convites anteriores a essa regra.
+    nome: v.optional(v.string()),
+    organizacao: v.optional(v.string()),
+    telefone: v.optional(v.string()),
     token_hash: v.string(),
     expires_at: v.number(),
     used_at: v.optional(v.number()),
