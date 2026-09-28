@@ -2,7 +2,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { useState } from "react";
 import { BellIcon, ChevronDownIcon, DogIcon, LogOutIcon, UserIcon } from "lucide-react";
-import { NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
 import {
@@ -15,6 +15,7 @@ import {
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";
+import { PermissionDenied } from "@/components/PermissionDenied";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -218,7 +219,26 @@ export function AppLayout() {
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
 
   if (user?.platform_admin) {
-    return <Navigate replace to="/platform" />;
+    return (
+      <div className="flex min-h-svh flex-col bg-background text-foreground">
+        <header className="border-b border-border bg-card/80 px-6 py-4">
+          <div className="mx-auto flex max-w-5xl items-center justify-between">
+            <span className="font-heading text-lg font-bold">oopa</span>
+            <Button asChild size="sm" variant="ghost">
+              <Link to="/platform">Console da Plataforma</Link>
+            </Button>
+          </div>
+        </header>
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-12 sm:px-6">
+          <PermissionDenied message="Administradores da plataforma não possuem acesso aos dados de organizações." />
+          <div className="mt-6 flex justify-center">
+            <Button asChild>
+              <Link to="/platform">Voltar para o Console da Plataforma</Link>
+            </Button>
+          </div>
+        </main>
+      </div>
+    );
   }
 
   const organizationKey = activeOrganization?._id ?? "sem-ong";

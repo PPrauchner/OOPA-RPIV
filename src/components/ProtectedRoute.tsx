@@ -25,7 +25,9 @@ export function ProtectedRoute({ children, require }: ProtectedRouteProps) {
   }
 
   if (user.platform_admin) {
-    return <Navigate replace to="/platform" />;
+    return (
+      <PermissionDenied message="Administradores da plataforma não possuem acesso aos dados de organizações." />
+    );
   }
 
   if (require && !require(user.permissions)) {

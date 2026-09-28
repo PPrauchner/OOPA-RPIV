@@ -70,6 +70,45 @@ export const getUserByEmail = internalQuery({
   },
 });
 
+export const inspectUser = internalQuery({
+  args: { email: v.string() },
+  handler: async (ctx, args) => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", args.email))
+      .unique();
+    if (!user) return null;
+    const memberships = await ctx.db
+      .query("memberships")
+      .withIndex("by_user", (q) => q.eq("user_id", user._id))
+      .collect();
+    return {
+      _id: user._id,
+      email: user.email,
+      platform_admin: user.platform_admin,
+      organizacao: user.organizacao,
+      memberships,
+    };
+  },
+});
+
+export const resetDevAdminToOrgOnly = internalMutation({
+  args: { email: v.string() },
+  handler: async (ctx, args) => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", args.email))
+      .unique();
+    if (!user) throw new Error("Usuário não encontrado");
+    await ctx.db.patch(user._id, {
+      platform_admin: false,
+      ativo: true,
+      atualizado_em: Date.now(),
+    });
+    return { success: true, email: args.email, platform_admin: false };
+  },
+});
+
 /**
  * Realinha o admin de desenvolvimento com o template "Administrador ONG"
  * atual. Sem isso, um admin criado antes de um modulo novo fica sem as
@@ -81,6 +120,7 @@ export const syncBootstrapPermissions = internalMutation({
   handler: async (ctx, args) => {
     await ctx.db.patch(args.userId, {
       ativo: true,
+      platform_admin: false,
       atualizado_em: Date.now(),
     });
     return await ensureBootstrapMembership(ctx, args.userId);
