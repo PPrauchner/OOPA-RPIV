@@ -1342,3 +1342,84 @@ test("listOrganizations so devolve as afiliacoes da propria ONG", async () => {
 
   expect(afiliacoes).toEqual(["ONG OOPA"]);
 });
+
+/**
+ * Issue #76 / ADR 0002: a redefinicao de senha e evento da conta, e nao cai na
+ * trilha de auditoria de ONG nenhuma. Antes ela caia na ONG apontada pelo
+ * seletor — por isso a sessao aqui opera na **segunda** ONG, a que nada tem a
+ * ver com o convite. Se o registro voltasse, apareceria nela (ou na primeira).
+ */
+test(
+  "redefinir a senha nao grava auditoria em ONG nenhuma, qualquer que seja o seletor",
+  async () => {
+    const t = convexTest(schema, modules);
+    const adminId = await seedAdmin(t);
+
+    // Conta de verdade, com senha: o reset passa pelo Convex Auth.
+    await asUser(t, adminId, async (client) => {
+      await client.action(api.users.invite, {
+        nome: "Pessoa do Reset",
+        email: "reset-seletor@ong.local",
+        organizacao: "ONG OOPA",
+        permissions: ["dogs.read"],
+      });
+    });
+    await t.action(api.users.acceptInvite, {
+      token: tokenDoUltimoConvite("reset-seletor@ong.local"),
+      password: "senha-antiga",
+    });
+
+    const rawToken = "token-de-reset-do-teste-76";
+    const { userId, resetId } = await t.run(async (ctx) => {
+      const user = await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", "reset-seletor@ong.local"))
+        .unique();
+      if (!user) {
+        throw new Error("conta convidada nao foi criada");
+      }
+
+      const segundaId = await insertOrganization(ctx, {
+        nome: "Segunda ONG",
+        cidade: "Pelotas",
+        slug: "segunda-ong-reset",
+      });
+      await insertMembership(ctx, {
+        user_id: user._id,
+        organization_id: segundaId,
+        permissions: ["dogs.read"],
+      });
+      // O seletor aponta para a segunda ONG no momento do reset.
+      await ctx.db.patch(user._id, { active_organization_id: segundaId });
+
+      const now = Date.now();
+      const resetId = await ctx.db.insert("password_reset_tokens", {
+        user_id: user._id,
+        email: "reset-seletor@ong.local",
+        token_hash: await hashToken(rawToken),
+        expires_at: now + RESET_TTL_MS,
+        criado_em: now,
+      });
+
+      return { userId: user._id, resetId };
+    });
+
+    await t.action(api.users.resetPasswordWithToken, {
+      token: rawToken,
+      password: "senha-nova-123",
+    });
+
+    const { reset, logsDoReset } = await t.run(async (ctx) => ({
+      reset: await ctx.db.get("password_reset_tokens", resetId),
+      logsDoReset: (await ctx.db.query("audit_logs").collect()).filter(
+        (log) => log.entity_id === userId && log.action.includes("reset"),
+      ),
+    }));
+
+    // Controle positivo: o reset rodou de fato — sem isso, "nenhum log" passaria
+    // tambem se a action tivesse falhado antes de chegar ao fim.
+    expect(reset?.used_at).toBeDefined();
+    expect(logsDoReset).toEqual([]);
+  },
+  30_000,
+);
