@@ -115,7 +115,11 @@ async function toPendingUserSummary(
 
 /**
  * A ficha do usuario e sempre lida de dentro de uma ONG: as permissoes que
- * aparecem sao as do vinculo dele com **aquela** organizacao.
+ * aparecem sao as do vinculo dele com **aquela** organizacao — e, desde a
+ * issue #25, tambem a preferencia de alerta de resgate.
+ *
+ * O que e da conta (nome, telefone, marcacao de veterinario) acompanha a
+ * pessoa entre ONGs e sai de `user`; o que e do vinculo sai de `vinculo`.
  */
 async function toUserSummary(
   ctx: QueryCtx,
@@ -146,7 +150,9 @@ async function toUserSummary(
     ultimo_acesso_em: user.ultimo_acesso_em,
     criado_em: user.criado_em,
     veterinario: user.veterinario ?? false,
-    receber_alertas_resgate: user.receber_alertas_resgate ?? true,
+    // Do vinculo, nao da conta: sem vinculo com esta ONG nao ha preferencia
+    // a mostrar, e o padrao opt-out responde "recebe".
+    receber_alertas_resgate: vinculo?.receber_alertas_resgate ?? true,
     platform_admin: user.platform_admin ?? false,
   };
 }
@@ -763,6 +769,15 @@ export const setVeterinario = orgMutation({
   },
 });
 
+/**
+ * Preferencias da pessoa **nesta** ONG (issue #25).
+ *
+ * O patch e no vinculo, nao na conta: `ctx.membership` e o vinculo com a ONG
+ * ativa da sessao, entao desligar o alerta aqui nao toca no vinculo com
+ * nenhuma outra organizacao. O que for atributo da conta (nome, telefone,
+ * veterinario) segue em outras mutations, porque muda para todas as ONGs de
+ * uma vez.
+ */
 export const updateMyPreferences = orgMutation({
   args: {
     receber_alertas_resgate: v.boolean(),
@@ -771,7 +786,7 @@ export const updateMyPreferences = orgMutation({
   handler: async (ctx, args) => {
     const actor = ctx.user;
 
-    await ctx.db.patch(actor._id, {
+    await ctx.db.patch(ctx.membership._id, {
       receber_alertas_resgate: args.receber_alertas_resgate,
       atualizado_em: Date.now(),
       atualizado_por: actor._id,

@@ -10,8 +10,18 @@ const MAX_FAN_OUT_USERS = 200;
 type NotificationType = Doc<"notifications">["tipo"];
 type EntityType = NonNullable<Doc<"notifications">["entidade_tipo"]>;
 
-/** Conta candidata ao disparo, ja com as permissoes dos vinculos dela. */
-type NotifiableUser = Doc<"users"> & { permissions: Permission[] };
+/**
+ * Conta candidata ao disparo, ja com o vinculo **daquela** ONG.
+ *
+ * Carrega o `membership` inteiro porque parte do que decide o disparo e
+ * preferencia por organizacao, nao da conta (issue #25): o alerta de resgate
+ * e o primeiro caso, e ler `user.receber_alertas_resgate` notificaria pela
+ * escolha feita em outra ONG.
+ */
+type NotifiableUser = Doc<"users"> & {
+  permissions: Permission[];
+  membership: Doc<"memberships">;
+};
 
 export async function insertNotification(
   ctx: MutationCtx,
@@ -60,8 +70,8 @@ export async function fanOutNotification(
   const now = Date.now();
   let count = 0;
 
-  for (const { user, permissions } of members) {
-    if (!args.shouldNotify({ ...user, permissions })) {
+  for (const { user, permissions, membership } of members) {
+    if (!args.shouldNotify({ ...user, permissions, membership })) {
       continue;
     }
 

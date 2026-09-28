@@ -1,11 +1,11 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { assertIsolationContract, type Probe } from "./isolationContract";
-import { seedTwoOrganizations, storeTestImage } from "./testHelpers";
+import { asUser, seedTwoOrganizations, storeTestImage } from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -25,6 +25,15 @@ type DogTarget = {
 const MICROCHIP_ORG_A = "111111111111111";
 const MICROCHIP_ORG_B = "222222222222222";
 const MICROCHIP_MISSING = "999999999999999";
+
+/** Campos obrigatórios de `dogs.create` que os testes abaixo não variam. */
+const baseDogInput = {
+  especie: "cao",
+  sexo: "macho",
+  porte: "medio",
+  castrado: true,
+  vacinas_em_dia: true,
+} as const;
 
 function baseDog(organizationId: Id<"organizations">, microchip: string) {
   return {
@@ -160,7 +169,9 @@ test("dogs respeita o contrato de isolamento entre ONGs", async () => {
 
 test("dogs.microchipExists e findByMicrochip não revelam cão cadastrado em outra ONG", async () => {
   const t = convexTest(schema, modules);
-  const { adminAId, adminBId } = await setUpTwoOrganizations(t);
+  const { a, b } = await seedTwoOrganizations(t);
+  const adminAId = a.adminId;
+  const adminBId = b.adminId;
   const storageId = await storeTestImage(t);
   const microchip = "982000123456789";
   const now = Date.now();
@@ -179,7 +190,7 @@ test("dogs.microchipExists e findByMicrochip não revelam cão cadastrado em out
     client.query(api.dogs.microchipExists, { microchip }),
   );
   expect(existsInOrgA).toEqual({ exists: true, nome: "Rex Secreto" });
-  
+
   // A ONG B recebe exists: false e nome: null (não revela a existência em outra ONG)
   const existsInOrgB = await asUser(t, adminBId, (client) =>
     client.query(api.dogs.microchipExists, { microchip }),
@@ -195,7 +206,9 @@ test("dogs.microchipExists e findByMicrochip não revelam cão cadastrado em out
 
 test("mesmo microchip pode ser cadastrado em ONGs distintas, mas conflita dentro da mesma ONG", async () => {
   const t = convexTest(schema, modules);
-  const { adminAId, adminBId } = await setUpTwoOrganizations(t);
+  const { a, b } = await seedTwoOrganizations(t);
+  const adminAId = a.adminId;
+  const adminBId = b.adminId;
   const storageId = await storeTestImage(t);
   const microchip = "982000123456789";
 

@@ -253,6 +253,38 @@ async function seedPermissionTemplates(
   return SEED_PERMISSION_TEMPLATES.length;
 }
 
+/**
+ * Provisiona os catálogos padrão para uma nova ONG:
+ * - Tipos de ocorrência (16 padrões da plataforma)
+ * - Modelos de permissão (5 templates padrão)
+ *
+ * Bairros nascem intencionalmente vazios (RF37 / Issue #27), pois dependem
+ * da cidade específica de cada organização.
+ */
+export async function provisionNewOrganization(
+  ctx: Pick<MutationCtx, "db">,
+  organizationId: Id<"organizations">,
+) {
+  const occurrenceTypes = await seedOccurrenceTypes(ctx, organizationId);
+  const permissionTemplates = await seedPermissionTemplates(ctx, organizationId);
+
+  return { occurrenceTypes, permissionTemplates };
+}
+
+/**
+ * Mutação interna para provisionar uma organização recém-cadastrada.
+ */
+export const provisionOrganization = internalMutation({
+  args: { organizationId: v.id("organizations") },
+  returns: v.object({
+    occurrenceTypes: v.number(),
+    permissionTemplates: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    return await provisionNewOrganization(ctx, args.organizationId);
+  },
+});
+
 export const runInitialSeeds = internalMutation({
   args: { organizationId: v.id("organizations") },
   returns: v.object({

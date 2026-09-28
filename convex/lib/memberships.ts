@@ -12,6 +12,12 @@ export type NewMembership = {
   ativo?: boolean;
   aceite?: Doc<"memberships">["aceite"];
   criado_por?: Id<"users">;
+  /**
+   * Preferencia de alerta de resgate nesta ONG (issue #25). Omitir e o normal:
+   * vinculo novo nasce recebendo alerta, e so deixa de receber quando a pessoa
+   * desligar — desligar numa ONG nao alcanca as outras.
+   */
+  receber_alertas_resgate?: boolean;
 };
 
 /**
@@ -36,6 +42,7 @@ export async function insertMembership(
     ativo: input.ativo ?? true,
     aceite,
     aceito_em: aceite === "aceito" ? now : undefined,
+    receber_alertas_resgate: input.receber_alertas_resgate,
     criado_em: now,
     criado_por: input.criado_por,
   });
@@ -80,6 +87,13 @@ export async function listActiveMemberships(
 export type OrganizationMember = {
   user: Doc<"users">;
   permissions: Permission[];
+  /**
+   * O vinculo inteiro, e nao so as permissoes: o que e preferencia **desta**
+   * ONG (alerta de resgate, issue #25) mora aqui, e quem dispara notificacao
+   * precisa ler dele. Ja foi carregado para filtrar — devolve-lo nao custa
+   * ida nenhuma ao banco.
+   */
+  membership: Doc<"memberships">;
 };
 
 /**
@@ -106,7 +120,7 @@ export async function listOrganizationMembers(
     }
     const user = await ctx.db.get("users", membership.user_id);
     if (user?.ativo) {
-      members.push({ user, permissions: [...membership.permissions] });
+      members.push({ user, permissions: [...membership.permissions], membership });
     }
     if (limit !== undefined && members.length >= limit) {
       break;
