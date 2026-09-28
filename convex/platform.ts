@@ -5,9 +5,9 @@ import { v } from "convex/values";
 // eslint-disable-next-line no-restricted-imports
 import { mutation, query } from "./_generated/server";
 import { isValidEmail, organizationStatusValidator } from "./domainValidators";
-import { validationError } from "./errors";
+import { notFound, validationError } from "./errors";
 import { requirePlatformAdmin } from "./lib/auth";
-import { insertOrganization } from "./lib/organizations";
+import { insertOrganization, patchOrganization } from "./lib/organizations";
 import { provisionNewOrganization } from "./seeds";
 
 const platformOrganizationValidator = v.object({
@@ -111,5 +111,58 @@ export const createOrganization = mutation({
       organizationId,
       slug: created.slug,
     };
+  },
+});
+
+/**
+ * Suspende uma ONG ativa. A ONG continua existindo com todos os dados
+ * preservados, mas nenhum membro consegue abrir sessao de trabalho enquanto
+ * durar a suspensao (issue #29).
+ * Exclusivo para platform_admin (ADR 0001 / D03).
+ */
+export const suspendOrganization = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requirePlatformAdmin(ctx);
+
+    const org = await ctx.db.get("organizations", args.organizationId);
+    if (!org) {
+      throw notFound("Organização");
+    }
+    if (org.situacao === "suspensa") {
+      throw validationError("A organização já está suspensa.");
+    }
+
+    await patchOrganization(ctx, args.organizationId, { situacao: "suspensa" });
+    return null;
+  },
+});
+
+/**
+ * Reativa uma ONG suspensa, permitindo que os membros voltem a operar
+ * normalmente (issue #29).
+ * Exclusivo para platform_admin (ADR 0001 / D03).
+ */
+export const reactivateOrganization = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requirePlatformAdmin(ctx);
+
+    const org = await ctx.db.get("organizations", args.organizationId);
+    if (!org) {
+      throw notFound("Organização");
+    }
+    if (org.situacao === "ativa") {
+      throw validationError("A organização já está ativa.");
+    }
+
+    await patchOrganization(ctx, args.organizationId, { situacao: "ativa" });
+    return null;
   },
 });

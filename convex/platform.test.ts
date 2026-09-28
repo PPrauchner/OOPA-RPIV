@@ -258,3 +258,76 @@ test("organizações diferentes recebem catálogos provisionados e isolados entr
     expect(bairros2.length).toBe(0);
   });
 });
+
+test("suspender muda situação para suspensa e reativar restaura para ativa", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  const { organizationId } = await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.createOrganization, {
+      nome: "ONG Suspensa",
+      cidade: "Bagé",
+      slug: "ong-suspensa",
+    }),
+  );
+
+  // Verifica que começa ativa
+  const before = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
+  expect(before?.situacao).toBe("ativa");
+
+  // Suspende
+  await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.suspendOrganization, { organizationId }),
+  );
+  const afterSuspend = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
+  expect(afterSuspend?.situacao).toBe("suspensa");
+
+  // Reativa
+  await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.reactivateOrganization, { organizationId }),
+  );
+  const afterReactivate = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
+  expect(afterReactivate?.situacao).toBe("ativa");
+});
+
+test("suspender ONG já suspensa lança erro de validação", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  const { organizationId } = await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.createOrganization, {
+      nome: "ONG Duplo Suspend",
+      cidade: "Bagé",
+      slug: "ong-duplo-suspend",
+    }),
+  );
+
+  await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.suspendOrganization, { organizationId }),
+  );
+
+  await expect(
+    asUser(t, platformAdminId, async (client) =>
+      client.mutation(api.platform.suspendOrganization, { organizationId }),
+    ),
+  ).rejects.toThrow(/já está suspensa/i);
+});
+
+test("reativar ONG já ativa lança erro de validação", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  const { organizationId } = await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.createOrganization, {
+      nome: "ONG Duplo Reativar",
+      cidade: "Bagé",
+      slug: "ong-duplo-reativar",
+    }),
+  );
+
+  await expect(
+    asUser(t, platformAdminId, async (client) =>
+      client.mutation(api.platform.reactivateOrganization, { organizationId }),
+    ),
+  ).rejects.toThrow(/já está ativa/i);
+});
