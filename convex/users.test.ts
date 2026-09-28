@@ -1011,12 +1011,13 @@ test("convite a conta ativa noutra ONG so vale depois do aceite, e sem tocar a s
   expect(pendente.contas).toHaveLength(1);
   expect(pendente.credenciais).toEqual(["hash-da-senha-da-carla"]);
   expect(pendente.permissoesVizinha).toEqual([]);
+  expect(pendente.permissoesOopa).toEqual(["dogs.read"]);
   expect(await ongsDaCarla()).not.toContain("ong-vizinha");
   await expect(
     asUser(t, carlaId, (client) =>
       client.mutation(api.users.setActiveOrganization, { organizationId: vizinhaId }),
     ),
-  ).rejects.toThrow();
+  ).rejects.toThrow(/permissão/i);
 
   // Uma senha que chegue no aceite de quem ja tem conta e ignorada: aceitar
   // um convite nao e caminho para trocar a senha de ninguem.
