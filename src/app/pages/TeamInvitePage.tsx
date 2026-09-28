@@ -129,6 +129,17 @@ export function TeamInvitePage() {
           <PermissionSummary moduleMap={moduleMap} />
         </section>
 
+        {/* Convidar quem já está na equipe não muda nada, e a resposta é a mesma
+            de qualquer convite — dizer outra coisa revelaria de quem é o e-mail.
+            A orientação vem antes, igual para todo e-mail. */}
+        <p className="text-sm text-muted-foreground">
+          As permissões de quem já está na equipe se editam na ficha da pessoa, em{" "}
+          <Link className="underline underline-offset-4" to="/team">
+            Equipe
+          </Link>
+          . O convite só vale para quem ainda não faz parte dela.
+        </p>
+
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">

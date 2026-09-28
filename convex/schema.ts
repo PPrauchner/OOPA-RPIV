@@ -87,6 +87,11 @@ export default defineSchema({
     ativo: v.boolean(),
     aceite: membershipAcceptanceValidator,
     aceito_em: v.optional(v.number()),
+    // Preferencia de alerta de resgate, **por ONG** (issue #25). Fica no
+    // vinculo, e nao na conta: uma organizacao em que a pessoa so tem leitura
+    // nao deveria notifica-la, e desligar o alerta numa nao pode calar a
+    // outra. Ausente significa ligado — quem nunca mexeu recebe.
+    receber_alertas_resgate: v.optional(v.boolean()),
     ...timestampFields,
   })
     .index("by_user", ["user_id"])
@@ -107,8 +112,10 @@ export default defineSchema({
     organizacao: v.string(),
     ativo: v.boolean(),
     ultimo_acesso_em: v.optional(v.number()),
+    // Atributo da **conta** (issue #25): quem e veterinario e veterinario em
+    // qualquer ONG, e nao precisa ser remarcado a cada organizacao. Nome e
+    // telefone seguem a mesma logica — a pessoa e a mesma em todas.
     veterinario: v.optional(v.boolean()),
-    receber_alertas_resgate: v.optional(v.boolean()),
     // Administrador da plataforma (ADR 0001 / D03): opera o console da
     // plataforma fora de qualquer vinculo de ONG.
     platform_admin: v.optional(v.boolean()),
@@ -131,6 +138,12 @@ export default defineSchema({
     // Convite para uma conta que ja existe (segunda ONG): aceitar so efetiva o
     // vinculo, nao cria senha. Ausente nos convites anteriores a essa regra.
     conta_existente: v.optional(v.boolean()),
+    // O que a ONG digitou no convite. Enquanto o vinculo esta pendente, a
+    // ficha da equipe mostra isto, e nao a conta global — que diria se a
+    // pessoa ja usa a plataforma. Ausente nos convites anteriores a essa regra.
+    nome: v.optional(v.string()),
+    organizacao: v.optional(v.string()),
+    telefone: v.optional(v.string()),
     token_hash: v.string(),
     expires_at: v.number(),
     used_at: v.optional(v.number()),

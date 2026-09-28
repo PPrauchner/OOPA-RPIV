@@ -26,6 +26,15 @@ const MICROCHIP_ORG_A = "111111111111111";
 const MICROCHIP_ORG_B = "222222222222222";
 const MICROCHIP_MISSING = "999999999999999";
 
+/** Campos obrigatórios de `dogs.create` que os testes abaixo não variam. */
+const baseDogInput = {
+  especie: "cao",
+  sexo: "macho",
+  porte: "medio",
+  castrado: true,
+  vacinas_em_dia: true,
+} as const;
+
 function baseDog(organizationId: Id<"organizations">, microchip: string) {
   return {
     organization_id: organizationId,
@@ -188,7 +197,7 @@ test("dogs.microchipExists e findByMicrochip não revelam cão cadastrado em out
     client.query(api.dogs.microchipExists, { microchip }),
   );
   expect(existsInOrgA).toEqual({ exists: true, nome: "Rex Secreto" });
-  
+
   // A ONG B recebe exists: false e nome: null (não revela a existência em outra ONG)
   const existsInOrgB = await asUser(t, b.adminId, (client) =>
     client.query(api.dogs.microchipExists, { microchip }),
