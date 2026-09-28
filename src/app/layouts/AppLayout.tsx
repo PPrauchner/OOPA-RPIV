@@ -2,7 +2,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { useState } from "react";
 import { BellIcon, ChevronDownIcon, DogIcon, LogOutIcon, UserIcon } from "lucide-react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
 import {
@@ -206,18 +206,25 @@ function BrandMark({ subtitle }: { subtitle?: string }) {
 export function AppLayout() {
   const { can, canAny, user, isAuthenticated } = usePermissions();
   const { signOut } = useAuthActions();
+  const isOrgUser = Boolean(isAuthenticated && user && !user.platform_admin);
   const unreadCount =
-    useQuery(api.notifications.unreadCount, isAuthenticated ? {} : "skip") ?? 0;
+    useQuery(api.notifications.unreadCount, isOrgUser ? {} : "skip") ?? 0;
   const activeOrganization = useQuery(
     api.users.activeOrganization,
-    isAuthenticated ? {} : "skip",
+    isOrgUser ? {} : "skip",
   );
   const { pathname } = useLocation();
+  // useState deve vir antes de qualquer early return (regra do React Hooks)
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+
+  if (user?.platform_admin) {
+    return <Navigate replace to="/platform" />;
+  }
+
   const organizationKey = activeOrganization?._id ?? "sem-ong";
   const access = { can, canAny };
   const sections = visibleNavSections(access);
   const activeSectionId = sectionIdForPath(pathname);
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
 
   const toggleSection = (id: string) =>
     setCollapsedSections((current) => ({

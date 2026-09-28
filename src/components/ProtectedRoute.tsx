@@ -24,6 +24,10 @@ export function ProtectedRoute({ children, require }: ProtectedRouteProps) {
     return <Navigate replace state={{ from: location.pathname }} to="/login" />;
   }
 
+  if (user.platform_admin) {
+    return <Navigate replace to="/platform" />;
+  }
+
   if (require && !require(user.permissions)) {
     return <PermissionDenied />;
   }
