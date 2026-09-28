@@ -1,6 +1,6 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { forbidden, unauthenticated, userInactive } from "../errors";
 import { hasAnyPermission, hasPermission, type Permission } from "../permissions";
@@ -116,15 +116,6 @@ export function requireOrganization(user: AuthenticatedUser): Doc<"organizations
     throw forbidden();
   }
   return user.organization;
-}
-
-/**
- * A ONG em que toda escrita e toda listagem desta requisicao acontece. E o
- * valor que vai para o campo `organization_id` do documento e para a primeira
- * coluna de todo indice de dominio.
- */
-export function requireOrganizationId(user: AuthenticatedUser): Id<"organizations"> {
-  return requireMembership(user).organization_id;
 }
 
 export function hasTeamAccess(permissions: readonly string[]): boolean {

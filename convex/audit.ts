@@ -3,6 +3,10 @@ import { v, type Infer } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+// Builder interno (ADR 0001, issue #72): `recordAuditInternal` recebe a ONG
+// explícita de quem a chama (actions que já resolveram a organização) e só
+// grava em `audit_logs` com essa `organization_id`.
+// eslint-disable-next-line no-restricted-imports -- ver comentário acima
 import { internalMutation } from "./_generated/server";
 import { orgQuery } from "./lib/orgFunctions";
 import { entityTypeValidator } from "./domainValidators";

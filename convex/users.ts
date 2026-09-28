@@ -16,7 +16,9 @@ import type { Doc, Id } from "./_generated/dataModel";
 // `setActiveOrganization` respondem *qual* é a ONG — são anteriores a uma ONG
 // resolvida. Ficam de fora de `orgQuery`/`orgMutation` de
 // propósito (ver o cabeçalho de convex/lib/orgFunctions.ts para as outras
-// exceções declaradas).
+// exceções declaradas). `internalQuery`/`internalMutation` servem às actions
+// de convite e de reset, que não têm `ctx.db` e resolvem a ONG por token ou
+// pelo ator antes de chamá-las.
 // eslint-disable-next-line no-restricted-imports -- ver comentário acima
 import { action, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
@@ -304,7 +306,8 @@ export const myOrganizations = query({
  *
  * A escolha e gravada em `users.active_organization_id`, e nao no cliente,
  * porque todo o isolamento deriva do que o servidor resolve
- * (`requireOrganizationId`). Uma preferencia guardada so no navegador nao
+ * (`resolveActiveMembership`, via `orgQuery`/`orgMutation`). Uma preferencia
+ * guardada so no navegador nao
  * mudaria contexto nenhum, e seria contornavel.
  *
  * O alvo precisa estar entre as candidatas — vinculo efetivo e ONG operante.

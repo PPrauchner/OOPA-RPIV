@@ -36,7 +36,9 @@ const organizationScopedRule = {
  * Toda tabela de dominio (todo lugar que usa `organizationField` no schema)
  * precisa estar aqui, com uma excecao: `memberships`. `organizations` tem
  * regra propria, por `_id` em vez de `organization_id` — e a raiz do tenant,
- * nao um documento dentro dele.
+ * nao um documento dentro dele. Pelo builder, a ONG le e altera **so a si
+ * mesma**, e nunca cria outra: cadastrar ONG e do console da plataforma
+ * (convex/platform.ts), que roda fora de `orgMutation` (issue #72).
  *
  * De fora, de proposito (mesmo comentario do schema): `users` (a conta e
  * global), `password_reset_tokens` (segue a conta) e `ocr_logs` (telemetria
@@ -61,6 +63,8 @@ const organizationScopedRule = {
 const ORG_RULES: Rules<OrgRuleCtx, DataModel> = {
   organizations: {
     read: (ctx, doc) => Promise.resolve(doc._id === ctx.organizationId),
+    modify: (ctx, doc) => Promise.resolve(doc._id === ctx.organizationId),
+    insert: () => Promise.resolve(false),
   },
   user_invites: organizationScopedRule,
   permission_templates: organizationScopedRule,

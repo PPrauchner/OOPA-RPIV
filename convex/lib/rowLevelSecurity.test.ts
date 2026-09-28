@@ -154,3 +154,44 @@ test("organizations so e legivel pela propria ONG, mesmo por _id", async () => {
     await expect(readerB.get("organizations", orgAId)).resolves.toBeNull();
   });
 });
+
+/**
+ * Issue #72: a regra de `organizations` declarava so leitura, e o comentario do
+ * writer afirmava que a escrita estava coberta. Sem `modify`/`insert`, a
+ * politica padrao ("allow") deixaria uma `orgMutation` alterar outra ONG ou
+ * criar uma nova.
+ */
+test("organizations: a ONG so altera a si mesma e nunca cria outra pelo builder", async () => {
+  const t = convexTest(schema, modules);
+  await t.run(async (ctx) => {
+    const orgAId = await ensureOrganization(ctx, {
+      slug: "rls-org-a",
+      nome: "ONG A",
+      cidade: "Bagé",
+    });
+    const orgBId = await ensureOrganization(ctx, {
+      slug: "rls-org-b",
+      nome: "ONG B",
+      cidade: "Pelotas",
+    });
+
+    const writerB = wrapOrgDatabaseWriter(orgBId, ctx.db);
+
+    // Controle positivo: a propria ONG continua alteravel.
+    await writerB.patch(orgBId, { nome: "ONG B renomeada" });
+    expect((await ctx.db.get(orgBId))?.nome).toBe("ONG B renomeada");
+
+    await expect(writerB.patch(orgAId, { nome: "Sequestrada" })).rejects.toThrow();
+    expect((await ctx.db.get(orgAId))?.nome).toBe("ONG A");
+
+    await expect(
+      writerB.insert("organizations", {
+        nome: "ONG Clandestina",
+        cidade: "Uruguaiana",
+        slug: "rls-org-clandestina",
+        situacao: "ativa",
+        criado_em: Date.now(),
+      }),
+    ).rejects.toThrow();
+  });
+});
