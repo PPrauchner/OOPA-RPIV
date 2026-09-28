@@ -167,16 +167,23 @@ test("dogs respeita o contrato de isolamento entre ONGs", async () => {
   });
 });
 
+const baseDogInput = {
+  nome: "Rex",
+  especie: "cao" as const,
+  sexo: "macho" as const,
+  porte: "medio" as const,
+  castrado: true,
+  vacinas_em_dia: true,
+};
+
 test("dogs.microchipExists e findByMicrochip não revelam cão cadastrado em outra ONG", async () => {
   const t = convexTest(schema, modules);
   const { a, b } = await seedTwoOrganizations(t);
-  const adminAId = a.adminId;
-  const adminBId = b.adminId;
   const storageId = await storeTestImage(t);
   const microchip = "982000123456789";
   const now = Date.now();
 
-  await asUser(t, adminAId, (client) =>
+  await asUser(t, a.adminId, (client) =>
     client.mutation(api.dogs.create, {
       ...baseDogInput,
       nome: "Rex Secreto",
@@ -186,19 +193,19 @@ test("dogs.microchipExists e findByMicrochip não revelam cão cadastrado em out
   );
 
   // A ONG A enxerga que o microchip existe e o nome do animal
-  const existsInOrgA = await asUser(t, adminAId, (client) =>
+  const existsInOrgA = await asUser(t, a.adminId, (client) =>
     client.query(api.dogs.microchipExists, { microchip }),
   );
   expect(existsInOrgA).toEqual({ exists: true, nome: "Rex Secreto" });
 
   // A ONG B recebe exists: false e nome: null (não revela a existência em outra ONG)
-  const existsInOrgB = await asUser(t, adminBId, (client) =>
+  const existsInOrgB = await asUser(t, b.adminId, (client) =>
     client.query(api.dogs.microchipExists, { microchip }),
   );
   expect(existsInOrgB).toEqual({ exists: false, nome: null });
 
   // findByMicrochip da ONG B retorna null
-  const findFromOrgB = await asUser(t, adminBId, (client) =>
+  const findFromOrgB = await asUser(t, b.adminId, (client) =>
     client.query(api.dogs.findByMicrochip, { microchip, now }),
   );
   expect(findFromOrgB).toBeNull();
@@ -207,13 +214,11 @@ test("dogs.microchipExists e findByMicrochip não revelam cão cadastrado em out
 test("mesmo microchip pode ser cadastrado em ONGs distintas, mas conflita dentro da mesma ONG", async () => {
   const t = convexTest(schema, modules);
   const { a, b } = await seedTwoOrganizations(t);
-  const adminAId = a.adminId;
-  const adminBId = b.adminId;
   const storageId = await storeTestImage(t);
   const microchip = "982000123456789";
 
   // Cadastro na ONG A com sucesso
-  const dogA = await asUser(t, adminAId, (client) =>
+  const dogA = await asUser(t, a.adminId, (client) =>
     client.mutation(api.dogs.create, {
       ...baseDogInput,
       nome: "Cão ONG A",
@@ -225,7 +230,7 @@ test("mesmo microchip pode ser cadastrado em ONGs distintas, mas conflita dentro
 
   // Tentativa de duplicar na mesma ONG A falha com conflito
   await expect(
-    asUser(t, adminAId, (client) =>
+    asUser(t, a.adminId, (client) =>
       client.mutation(api.dogs.create, {
         ...baseDogInput,
         nome: "Duplicado ONG A",
@@ -236,7 +241,7 @@ test("mesmo microchip pode ser cadastrado em ONGs distintas, mas conflita dentro
   ).rejects.toThrow(/já existe um animal com este microchip/i);
 
   // ONG B consegue cadastrar o mesmo microchip sem conflito (escopado por tenant)
-  const dogB = await asUser(t, adminBId, (client) =>
+  const dogB = await asUser(t, b.adminId, (client) =>
     client.mutation(api.dogs.create, {
       ...baseDogInput,
       nome: "Cão ONG B",
