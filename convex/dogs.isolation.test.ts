@@ -28,12 +28,13 @@ const MICROCHIP_MISSING = "999999999999999";
 
 /** Campos obrigatórios de `dogs.create` que os testes abaixo não variam. */
 const baseDogInput = {
-  especie: "cao",
-  sexo: "macho",
-  porte: "medio",
+  nome: "Rex",
+  especie: "cao" as const,
+  sexo: "macho" as const,
+  porte: "medio" as const,
   castrado: true,
   vacinas_em_dia: true,
-} as const;
+};
 
 function baseDog(organizationId: Id<"organizations">, microchip: string) {
   return {
@@ -91,7 +92,8 @@ test("dogs respeita o contrato de isolamento entre ONGs", async () => {
     {
       name: "dogs.get",
       form: "does-not-open",
-      call: (client, target) => client.query(api.dogs.get, { dogId: target.dogId, now }),
+      call: (client, target) =>
+        client.query(api.dogs.get, { dogId: target.dogId, now }),
     },
     {
       name: "dogs.findByMicrochip",
@@ -117,7 +119,10 @@ test("dogs respeita o contrato de isolamento entre ONGs", async () => {
       name: "dogs.changeStatus",
       form: "does-not-alter",
       call: (client, target) =>
-        client.mutation(api.dogs.changeStatus, { dogId: target.dogId, status: "adotado" }),
+        client.mutation(api.dogs.changeStatus, {
+          dogId: target.dogId,
+          status: "adotado",
+        }),
     },
     // As duas sondas abaixo são a forma que o ADR 0001 nomeia como a mais
     // fácil de esquecer: a operação é permitida, e é o *resultado* dela que
@@ -166,15 +171,6 @@ test("dogs respeita o contrato de isolamento entre ONGs", async () => {
       }),
   });
 });
-
-const baseDogInput = {
-  nome: "Rex",
-  especie: "cao" as const,
-  sexo: "macho" as const,
-  porte: "medio" as const,
-  castrado: true,
-  vacinas_em_dia: true,
-};
 
 test("dogs.microchipExists e findByMicrochip não revelam cão cadastrado em outra ONG", async () => {
   const t = convexTest(schema, modules);
@@ -252,4 +248,3 @@ test("mesmo microchip pode ser cadastrado em ONGs distintas, mas conflita dentro
   expect(dogB).toBeTruthy();
   expect(dogB).not.toBe(dogA);
 });
-

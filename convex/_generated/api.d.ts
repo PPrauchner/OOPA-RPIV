@@ -31,6 +31,7 @@ import type * as lib_adoptions from "../lib/adoptions.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_csv from "../lib/csv.js";
 import type * as lib_dogs from "../lib/dogs.js";
+import type * as lib_emailConfig from "../lib/emailConfig.js";
 import type * as lib_memberships from "../lib/memberships.js";
 import type * as lib_nfe from "../lib/nfe.js";
 import type * as lib_notifications from "../lib/notifications.js";
@@ -98,6 +99,7 @@ declare const fullApi: ApiFromModules<{
   "lib/auth": typeof lib_auth;
   "lib/csv": typeof lib_csv;
   "lib/dogs": typeof lib_dogs;
+  "lib/emailConfig": typeof lib_emailConfig;
   "lib/memberships": typeof lib_memberships;
   "lib/nfe": typeof lib_nfe;
   "lib/notifications": typeof lib_notifications;

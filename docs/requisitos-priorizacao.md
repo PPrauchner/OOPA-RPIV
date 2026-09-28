@@ -257,8 +257,8 @@ implementação**.
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF15</strong></td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Acompanhamento pós-adoção automático (aos 3 meses e depois a cada 6 meses); animal sem resposta 7 dias após o vencimento do lembrete gera automaticamente uma ocorrência de visita. O job assíncrono que dispara os lembretes herda a ONG do registro de adoção de origem, não do contexto do usuário logado.</td>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#FBE3CC;color:#9C540F;font-weight:600;white-space:nowrap;">🟧 Should</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D6EAF8;color:#1B4F72;font-weight:600;white-space:nowrap;">🔄 Em andamento</td>
-      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado (single-tenant) — o job de lembrete precisa herdar a ONG do registro de origem</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;background:#D4EFDF;color:#196F3D;font-weight:600;white-space:nowrap;">✅ Concluído</td>
+      <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;">Implementado — acompanhamento aos 3 meses e depois a cada 6 meses, escalonamento automático de visita em 7 dias sem resposta e job assíncrono isolado por ONG de origem</td>
     </tr>
     <tr>
       <td style="border:1px solid #D5D8DC;padding:6px 10px;vertical-align:top;"><strong>RF16</strong></td>

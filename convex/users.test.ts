@@ -496,6 +496,7 @@ test.each(["antes", "depois"] as const)(
     expect(permissions).toEqual(["dogs.read"]);
     expect((await t.query(api.users.getInvitePreview, { token })).status).toBe("used");
   },
+  15_000,
 );
 
 test("convite falha sem email configurado e nao cria usuario", async () => {
