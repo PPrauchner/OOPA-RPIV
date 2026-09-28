@@ -133,6 +133,92 @@ test("convite valido cria usuario inativo e token", async () => {
   expect(membership?.permissions).toEqual(["dogs.read"]);
 });
 
+test("convite copia o modelo da ONG com os ajustes feitos antes do envio", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+
+  const templateId = await asUser(t, adminId, async (client) =>
+    client.mutation(api.permissionTemplates.create, {
+      nome: "Cuidador",
+      descricao: "Acesso aos animais",
+      permissions: ["dogs.read"],
+    }),
+  );
+
+  await asUser(t, adminId, async (client) => {
+    await client.action(api.users.invite, {
+      nome: "Nova Cuidadora",
+      email: "cuidadora-modelo@ong.local",
+      organizacao: "ONG OOPA",
+      permissionTemplateId: templateId,
+      // Ajuste feito no formulário depois de selecionar o modelo.
+      permissions: ["dogs.read", "people.read"],
+    });
+
+    // O vínculo guarda uma cópia. Alterar o modelo depois não pode alcançá-lo.
+    await client.mutation(api.permissionTemplates.update, {
+      templateId,
+      nome: "Cuidador",
+      descricao: "Modelo alterado depois do convite",
+      permissions: ["dogs.edit"],
+    });
+  });
+
+  const permissions = await t.run(async (ctx) => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", "cuidadora-modelo@ong.local"))
+      .unique();
+    const membership = await ctx.db
+      .query("memberships")
+      .withIndex("by_user", (q) => q.eq("user_id", user!._id))
+      .unique();
+    return membership?.permissions;
+  });
+
+  expect(permissions).toEqual(["dogs.read", "people.read"]);
+});
+
+test("convite não aceita modelo de permissão de outra ONG", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const foreignTemplateId = await t.run(async (ctx) => {
+    const organizationId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha-modelo",
+    });
+    return await ctx.db.insert("permission_templates", {
+      organization_id: organizationId,
+      nome: "Modelo Vizinho",
+      descricao: "Não pertence à ONG ativa",
+      permissions: ["dogs.read"],
+      ativo: true,
+      criado_em: Date.now(),
+    });
+  });
+
+  await expect(
+    asUser(t, adminId, async (client) =>
+      client.action(api.users.invite, {
+        nome: "Pessoa Teste",
+        email: "modelo-alheio@ong.local",
+        organizacao: "ONG OOPA",
+        permissionTemplateId: foreignTemplateId,
+        permissions: ["dogs.read"],
+      }),
+    ),
+  ).rejects.toThrow(/não encontrad/i);
+
+  const user = await t.run(async (ctx) =>
+    ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", "modelo-alheio@ong.local"))
+      .unique(),
+  );
+  expect(user).toBeNull();
+});
+
 test("convite a quem ja esta na equipe responde igual e nao altera o vinculo", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);

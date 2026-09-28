@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
+import { insertOrganization } from "./lib/organizations";
 import schema from "./schema";
 import { asUser, seedAdmin, seedUser } from "./testHelpers";
 
@@ -91,7 +92,9 @@ test("templates exige templates.manage", async () => {
   });
 
   await expect(
-    asUser(t, readerId, async (client) => client.query(api.permissionTemplates.list, {})),
+    asUser(t, readerId, async (client) =>
+      client.query(api.permissionTemplates.list, {}),
+    ),
   ).rejects.toThrow();
 });
 
@@ -119,4 +122,39 @@ test("admin pode criar e duplicar template", async () => {
 
   expect(templates.some((item) => item._id === templateId)).toBe(true);
   expect(templates.some((item) => item._id === duplicatedId)).toBe(true);
+});
+
+test("convite lista somente modelos ativos da ONG atual", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const ownTemplateId = await asUser(t, adminId, async (client) =>
+    client.mutation(api.permissionTemplates.create, {
+      nome: "Modelo da OOPA",
+      descricao: "Visível no convite",
+      permissions: ["dogs.read"],
+    }),
+  );
+
+  const foreignTemplateId = await t.run(async (ctx) => {
+    const organizationId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha-lista-modelos",
+    });
+    return await ctx.db.insert("permission_templates", {
+      organization_id: organizationId,
+      nome: "Modelo Vizinho",
+      descricao: "Não pode aparecer na OOPA",
+      permissions: ["people.read"],
+      ativo: true,
+      criado_em: Date.now(),
+    });
+  });
+
+  const templates = await asUser(t, adminId, async (client) =>
+    client.query(api.permissionTemplates.listForInvite, {}),
+  );
+
+  expect(templates.map((template) => template._id)).toContain(ownTemplateId);
+  expect(templates.map((template) => template._id)).not.toContain(foreignTemplateId);
 });

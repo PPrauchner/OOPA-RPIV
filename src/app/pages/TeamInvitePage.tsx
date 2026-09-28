@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { PermissionLevelSelector } from "@/components/PermissionLevelSelector";
 import { PermissionSummary } from "@/components/PermissionSummary";
 import { PageHeader } from "@/components/PageHeader";
@@ -25,6 +26,8 @@ export function TeamInvitePage() {
   const [email, setEmail] = useState("");
   const [organizacao, setOrganizacao] = useState("ONG OOPA");
   const [telefone, setTelefone] = useState("");
+  const [permissionTemplateId, setPermissionTemplateId] =
+    useState<Id<"permission_templates"> | null>(null);
   const [moduleMap, setModuleMap] = useState<ModulePermissionMap>(createEmptyModuleMap());
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -35,9 +38,10 @@ export function TeamInvitePage() {
     return <PermissionDenied />;
   }
 
-  const handleTemplateChange = (templateId: string) => {
+  const handleTemplateChange = (templateId: Id<"permission_templates">) => {
     const template = templates?.find((item) => item._id === templateId);
     if (template) {
+      setPermissionTemplateId(template._id);
       setModuleMap(template.moduleMap);
     }
   };
@@ -53,6 +57,7 @@ export function TeamInvitePage() {
         email,
         organizacao,
         telefone: telefone || undefined,
+        ...(permissionTemplateId ? { permissionTemplateId } : {}),
         permissions,
       });
       void navigate("/team");
@@ -66,7 +71,7 @@ export function TeamInvitePage() {
   return (
     <section className="flex flex-col gap-6">
       <PageHeader
-        description="Escolha um template, ajuste os 7 módulos e revise antes de enviar."
+        description="Escolha um modelo, ajuste as permissões e revise antes de enviar."
         title="Convidar usuário"
       />
 
@@ -103,15 +108,17 @@ export function TeamInvitePage() {
 
         {templates && templates.length > 0 ? (
           <div className="flex flex-col gap-2">
-            <Label htmlFor="template">Template de permissão</Label>
+            <Label htmlFor="template">Modelo de permissão</Label>
             <select
               className="h-11 w-full appearance-none rounded-lg border border-input bg-card px-3 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               id="template"
-              onChange={(event) => handleTemplateChange(event.target.value)}
+              onChange={(event) =>
+                handleTemplateChange(event.target.value as Id<"permission_templates">)
+              }
               defaultValue=""
             >
               <option disabled value="">
-                Selecione um template
+                Selecione um modelo
               </option>
               {templates.map((template) => (
                 <option key={template._id} value={template._id}>

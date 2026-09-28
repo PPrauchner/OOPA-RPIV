@@ -185,6 +185,7 @@ const inviteArgs = {
   email: v.string(),
   organizacao: v.string(),
   telefone: v.optional(v.string()),
+  permissionTemplateId: v.optional(v.id("permission_templates")),
   permissions: v.array(permissionValidator),
 };
 
@@ -497,6 +498,22 @@ export const createInvite = internalMutation({
   // `false` quando o convite nao foi criado — e entao nenhum e-mail sai.
   returns: v.boolean(),
   handler: async (ctx, args) => {
+    if (args.permissionTemplateId) {
+      const template = await ctx.db.get(
+        "permission_templates",
+        args.permissionTemplateId,
+      );
+      if (
+        !template ||
+        template.organization_id !== args.organizationId ||
+        !template.ativo
+      ) {
+        // Modelo alheio e modelo inexistente têm a mesma resposta: o convite
+        // não pode revelar o catálogo de outra ONG.
+        throw notFound("Modelo de permissão");
+      }
+    }
+
     const existing = await ctx.db
       .query("users")
       .withIndex("email", (q) => q.eq("email", args.email))
@@ -643,6 +660,7 @@ export const invite = action({
       email,
       organizacao,
       telefone: args.telefone,
+      permissionTemplateId: args.permissionTemplateId,
       permissions,
       token: rawToken,
       actorId: actor.actorId,
