@@ -205,15 +205,17 @@ async function insertUserInOrganization(
     email: args.email,
     organizacao: organization.nome,
     ativo: true,
-    receber_alertas_resgate: args.receber_alertas_resgate,
     veterinario: args.veterinario,
     criado_em: now,
   });
 
+  // `receber_alertas_resgate` desceu para o vinculo (issue #25): e preferencia
+  // por ONG, entao uma fixture que a define esta definindo a desta organizacao.
   await insertMembership(ctx, {
     user_id: userId,
     organization_id: organizationId,
     permissions: args.permissions,
+    receber_alertas_resgate: args.receber_alertas_resgate,
   });
 
   return userId;

@@ -56,7 +56,11 @@ function tokenDoUltimoConvite(email: string): string {
 
 import { api, internal } from "./_generated/api";
 import { hashToken, INVITE_TTL_MS, RESET_TTL_MS } from "./lib/tokens";
-import { insertMembership, resolveMembershipPermissions } from "./lib/memberships";
+import {
+  getMembership,
+  insertMembership,
+  resolveMembershipPermissions,
+} from "./lib/memberships";
 import { insertOrganization } from "./lib/organizations";
 import schema from "./schema";
 import {
@@ -1341,4 +1345,89 @@ test("listOrganizations so devolve as afiliacoes da propria ONG", async () => {
   );
 
   expect(afiliacoes).toEqual(["ONG OOPA"]);
+});
+
+/**
+ * Issue #25: a preferencia de alerta de resgate e do **vinculo**, nao da
+ * conta. Se ela voltasse para `users`, o primeiro `expect` cairia — o patch
+ * teria ido para o documento da conta e o vinculo continuaria sem valor.
+ */
+test("preferencia de alerta e por ONG: desligar numa nao alcanca a outra", async () => {
+  const t = convexTest(schema, modules);
+
+  const { userId, primeiraId, segundaId } = await t.run(async (ctx) => {
+    const primeiraId = await insertOrganization(ctx, {
+      nome: "ONG Primeira",
+      cidade: "Alegrete",
+      slug: "ong-primeira",
+    });
+    const segundaId = await insertOrganization(ctx, {
+      nome: "ONG Segunda",
+      cidade: "Pelotas",
+      slug: "ong-segunda",
+    });
+
+    const userId = await ctx.db.insert("users", {
+      nome: "Pessoa de Duas ONGs",
+      name: "Pessoa de Duas ONGs",
+      email: "duas-ongs@ong.local",
+      organizacao: "ONG Primeira",
+      ativo: true,
+      criado_em: Date.now(),
+    });
+
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: primeiraId,
+      permissions: ["rescues.manage"],
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: segundaId,
+      permissions: ["rescues.manage"],
+    });
+
+    // A sessao opera na primeira ONG.
+    await ctx.db.patch(userId, { active_organization_id: primeiraId });
+
+    return { userId, primeiraId, segundaId };
+  });
+
+  await asUser(t, userId, (client) =>
+    client.mutation(api.users.updateMyPreferences, {
+      receber_alertas_resgate: false,
+    }),
+  );
+
+  const depoisDeDesligar = await t.run(async (ctx) => ({
+    primeira: await getMembership(ctx, userId, primeiraId),
+    segunda: await getMembership(ctx, userId, segundaId),
+    conta: await ctx.db.get("users", userId),
+  }));
+
+  expect(depoisDeDesligar.primeira?.receber_alertas_resgate).toBe(false);
+  // A outra continua intocada — ausente significa ligado.
+  expect(depoisDeDesligar.segunda?.receber_alertas_resgate).toBeUndefined();
+
+  // E a conta nao guarda mais a preferencia: ela desceu inteira para o vinculo.
+  expect(depoisDeDesligar.conta).not.toHaveProperty("receber_alertas_resgate");
+
+  // Agora o caminho inverso: mexer na segunda nao religa a primeira.
+  await t.run(async (ctx) => {
+    await ctx.db.patch(userId, { active_organization_id: segundaId });
+  });
+
+  await asUser(t, userId, (client) =>
+    client.mutation(api.users.updateMyPreferences, {
+      receber_alertas_resgate: true,
+    }),
+  );
+
+  const depoisDeReligar = await t.run(async (ctx) => ({
+    primeira: await getMembership(ctx, userId, primeiraId),
+    segunda: await getMembership(ctx, userId, segundaId),
+  }));
+
+  expect(depoisDeReligar.segunda?.receber_alertas_resgate).toBe(true);
+  expect(depoisDeReligar.primeira?.receber_alertas_resgate).toBe(false);
 });
