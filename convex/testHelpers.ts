@@ -73,6 +73,22 @@ export async function seedAdmin(t: ConvexTestClient) {
   });
 }
 
+/** Cria um administrador da plataforma (ADR 0001 / D03): conta sem nenhum vinculo. */
+export async function seedPlatformAdmin(t: ConvexTestClient): Promise<Id<"users">> {
+  const now = Date.now();
+  return await t.run(async (ctx) => {
+    return await ctx.db.insert("users", {
+      nome: "Admin da Plataforma",
+      name: "Admin da Plataforma",
+      email: "platform-admin@sistema.local",
+      organizacao: "Plataforma",
+      ativo: true,
+      platform_admin: true,
+      criado_em: now,
+    });
+  });
+}
+
 export async function asUser<TReturn>(
   t: ConvexTestClient,
   userId: Id<"users">,
@@ -189,15 +205,17 @@ async function insertUserInOrganization(
     email: args.email,
     organizacao: organization.nome,
     ativo: true,
-    receber_alertas_resgate: args.receber_alertas_resgate,
     veterinario: args.veterinario,
     criado_em: now,
   });
 
+  // `receber_alertas_resgate` desceu para o vinculo (issue #25): e preferencia
+  // por ONG, entao uma fixture que a define esta definindo a desta organizacao.
   await insertMembership(ctx, {
     user_id: userId,
     organization_id: organizationId,
     permissions: args.permissions,
+    receber_alertas_resgate: args.receber_alertas_resgate,
   });
 
   return userId;

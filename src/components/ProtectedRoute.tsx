@@ -24,6 +24,12 @@ export function ProtectedRoute({ children, require }: ProtectedRouteProps) {
     return <Navigate replace state={{ from: location.pathname }} to="/login" />;
   }
 
+  if (user.platform_admin) {
+    return (
+      <PermissionDenied message="Administradores da plataforma não possuem acesso aos dados de organizações." />
+    );
+  }
+
   if (require && !require(user.permissions)) {
     return <PermissionDenied />;
   }

@@ -4,36 +4,18 @@ import { v } from "convex/values";
 import { Resend } from "resend";
 
 import { internalAction } from "./_generated/server";
-
-function fromEmail(): string {
-  const value = process.env.RESEND_FROM_EMAIL?.trim();
-  if (!value) {
-    throw new Error("Envio de e-mail não configurado: defina RESEND_FROM_EMAIL.");
-  }
-  return value;
-}
-
-function appBaseUrl(): string {
-  const value = process.env.SITE_URL?.trim();
-  if (!value) {
-    throw new Error("Envio de e-mail não configurado: defina SITE_URL.");
-  }
-  return value.replace(/\/$/, "");
-}
+import { requireEmailConfig } from "./lib/emailConfig";
 
 async function sendEmail(args: {
   to: string;
   subject: string;
   html: string;
 }): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    throw new Error("Envio de e-mail não configurado: defina RESEND_API_KEY.");
-  }
+  const { apiKey, fromEmail } = requireEmailConfig();
 
   const resend = new Resend(apiKey);
   const result = await resend.emails.send({
-    from: fromEmail(),
+    from: fromEmail,
     to: args.to,
     subject: args.subject,
     html: args.html,
@@ -52,7 +34,7 @@ export const sendInviteEmail = internalAction({
   },
   returns: v.null(),
   handler: async (_ctx, args) => {
-    const link = `${appBaseUrl()}/accept-invite/${args.token}`;
+    const link = `${requireEmailConfig().siteUrl}/accept-invite/${args.token}`;
     await sendEmail({
       to: args.email,
       subject: "Convite para acessar o OOPA",
@@ -74,7 +56,7 @@ export const sendPasswordResetEmail = internalAction({
   },
   returns: v.null(),
   handler: async (_ctx, args) => {
-    const link = `${appBaseUrl()}/reset-password/${args.token}`;
+    const link = `${requireEmailConfig().siteUrl}/reset-password/${args.token}`;
     await sendEmail({
       to: args.email,
       subject: "Redefinir senha do OOPA",

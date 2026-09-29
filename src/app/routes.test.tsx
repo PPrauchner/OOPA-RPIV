@@ -20,4 +20,11 @@ describe("routes", () => {
 
     expect(await screen.findByRole("heading", { name: /entrar no oopa/i })).toBeInTheDocument();
   });
+
+  it("redireciona console da plataforma não autenticado para login", async () => {
+    const router = createMemoryRouter(appRoutes, { initialEntries: ["/platform"] });
+    render(<RouterProvider router={router} />);
+
+    expect(await screen.findByRole("heading", { name: /entrar no oopa/i })).toBeInTheDocument();
+  });
 });

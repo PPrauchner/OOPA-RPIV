@@ -1,11 +1,11 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { assertIsolationContract, type Probe } from "./isolationContract";
-import { seedTwoOrganizations, storeTestImage } from "./testHelpers";
+import { asUser, seedTwoOrganizations, storeTestImage } from "./testHelpers";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -25,6 +25,16 @@ type DogTarget = {
 const MICROCHIP_ORG_A = "111111111111111";
 const MICROCHIP_ORG_B = "222222222222222";
 const MICROCHIP_MISSING = "999999999999999";
+
+/** Campos obrigatórios de `dogs.create` que os testes abaixo não variam. */
+const baseDogInput = {
+  nome: "Rex",
+  especie: "cao" as const,
+  sexo: "macho" as const,
+  porte: "medio" as const,
+  castrado: true,
+  vacinas_em_dia: true,
+};
 
 function baseDog(organizationId: Id<"organizations">, microchip: string) {
   return {
@@ -82,7 +92,8 @@ test("dogs respeita o contrato de isolamento entre ONGs", async () => {
     {
       name: "dogs.get",
       form: "does-not-open",
-      call: (client, target) => client.query(api.dogs.get, { dogId: target.dogId, now }),
+      call: (client, target) =>
+        client.query(api.dogs.get, { dogId: target.dogId, now }),
     },
     {
       name: "dogs.findByMicrochip",
@@ -108,7 +119,10 @@ test("dogs respeita o contrato de isolamento entre ONGs", async () => {
       name: "dogs.changeStatus",
       form: "does-not-alter",
       call: (client, target) =>
-        client.mutation(api.dogs.changeStatus, { dogId: target.dogId, status: "adotado" }),
+        client.mutation(api.dogs.changeStatus, {
+          dogId: target.dogId,
+          status: "adotado",
+        }),
     },
     // As duas sondas abaixo são a forma que o ADR 0001 nomeia como a mais
     // fácil de esquecer: a operação é permitida, e é o *resultado* dela que
@@ -156,4 +170,81 @@ test("dogs respeita o contrato de isolamento entre ONGs", async () => {
         return dog ? { nome: dog.nome, status_atual: dog.status_atual } : null;
       }),
   });
+});
+
+test("dogs.microchipExists e findByMicrochip não revelam cão cadastrado em outra ONG", async () => {
+  const t = convexTest(schema, modules);
+  const { a, b } = await seedTwoOrganizations(t);
+  const storageId = await storeTestImage(t);
+  const microchip = "982000123456789";
+  const now = Date.now();
+
+  await asUser(t, a.adminId, (client) =>
+    client.mutation(api.dogs.create, {
+      ...baseDogInput,
+      nome: "Rex Secreto",
+      microchip,
+      foto_perfil_storage_id: storageId,
+    }),
+  );
+
+  // A ONG A enxerga que o microchip existe e o nome do animal
+  const existsInOrgA = await asUser(t, a.adminId, (client) =>
+    client.query(api.dogs.microchipExists, { microchip }),
+  );
+  expect(existsInOrgA).toEqual({ exists: true, nome: "Rex Secreto" });
+
+  // A ONG B recebe exists: false e nome: null (não revela a existência em outra ONG)
+  const existsInOrgB = await asUser(t, b.adminId, (client) =>
+    client.query(api.dogs.microchipExists, { microchip }),
+  );
+  expect(existsInOrgB).toEqual({ exists: false, nome: null });
+
+  // findByMicrochip da ONG B retorna null
+  const findFromOrgB = await asUser(t, b.adminId, (client) =>
+    client.query(api.dogs.findByMicrochip, { microchip, now }),
+  );
+  expect(findFromOrgB).toBeNull();
+});
+
+test("mesmo microchip pode ser cadastrado em ONGs distintas, mas conflita dentro da mesma ONG", async () => {
+  const t = convexTest(schema, modules);
+  const { a, b } = await seedTwoOrganizations(t);
+  const storageId = await storeTestImage(t);
+  const microchip = "982000123456789";
+
+  // Cadastro na ONG A com sucesso
+  const dogA = await asUser(t, a.adminId, (client) =>
+    client.mutation(api.dogs.create, {
+      ...baseDogInput,
+      nome: "Cão ONG A",
+      microchip,
+      foto_perfil_storage_id: storageId,
+    }),
+  );
+  expect(dogA).toBeTruthy();
+
+  // Tentativa de duplicar na mesma ONG A falha com conflito
+  await expect(
+    asUser(t, a.adminId, (client) =>
+      client.mutation(api.dogs.create, {
+        ...baseDogInput,
+        nome: "Duplicado ONG A",
+        microchip,
+        foto_perfil_storage_id: storageId,
+      }),
+    ),
+  ).rejects.toThrow(/já existe um animal com este microchip/i);
+
+  // ONG B consegue cadastrar o mesmo microchip sem conflito (escopado por tenant)
+  const dogB = await asUser(t, b.adminId, (client) =>
+    client.mutation(api.dogs.create, {
+      ...baseDogInput,
+      nome: "Cão ONG B",
+      microchip,
+      foto_perfil_storage_id: storageId,
+    }),
+  );
+  expect(dogB).toBeTruthy();
+  expect(dogB).not.toBe(dogA);
 });

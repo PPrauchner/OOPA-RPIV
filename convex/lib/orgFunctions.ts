@@ -41,6 +41,12 @@
  * - **Console da plataforma**: ainda não existe como código — é a issue #26
  *   (cadastro de ONG pelo time da plataforma, sem vínculo de domínio). Quando
  *   for implementado, o arquivo correspondente se declara aqui também.
+ *   formulário de denúncia em `/denuncia` não exige login — `createUploadUrl`,
+ *   `create` e `listPublicOptions` resolvem a ONG pela única organização
+ *   ativa (`resolvePublicOrganization`, ver `convex/lib/organizations.ts`),
+ * - **Console da plataforma** (`convex/platform.ts`): cadastro e
+ *   gerenciamento de ONGs pelo administrador da plataforma, que opera sem
+ *   vínculo de domínio (issue #26).
  */
 import { customCtx, customMutation, customQuery } from "convex-helpers/server/customFunctions";
 import type { CustomCtx } from "convex-helpers/server/customFunctions";

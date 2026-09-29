@@ -6,6 +6,7 @@ export const VALIDATION_MESSAGES = {
   phone: "Telefone deve ter 10 ou 11 dígitos.",
   email: "Email inválido.",
   cep: "CEP deve ter 8 dígitos.",
+  slug: "Slug inválido: use de 3 a 40 caracteres com letras minúsculas, números e hífen.",
   required: "Campo obrigatório.",
 } as const;
 
@@ -107,6 +108,17 @@ export function validateCep(value: string): string | null {
 export function validateRequired(value: string): string | null {
   if (!value.trim()) {
     return VALIDATION_MESSAGES.required;
+  }
+  return null;
+}
+
+export function validateSlug(value: string): string | null {
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) {
+    return VALIDATION_MESSAGES.required;
+  }
+  if (!/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/.test(normalized)) {
+    return VALIDATION_MESSAGES.slug;
   }
   return null;
 }
