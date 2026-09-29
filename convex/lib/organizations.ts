@@ -2,7 +2,6 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { conflict, notFound, validationError } from "../errors";
 import { isValidCnpj, normalizeCnpj } from "../domainValidators";
-import { conflict, validationError } from "../errors";
 
 type OrganizationCtx = QueryCtx | MutationCtx;
 

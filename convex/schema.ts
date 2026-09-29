@@ -123,7 +123,6 @@ export default defineSchema({
     // resolucao so a honra se o vinculo ainda for efetivo e a ONG estiver
     // operante (ver `lib/memberships.ts`). Ausente enquanto ninguem escolheu.
     active_organization_id: v.optional(v.id("organizations")),
-    platform_admin: v.optional(v.boolean()),
     ...timestampFields,
   })
     .index("email", ["email"])
