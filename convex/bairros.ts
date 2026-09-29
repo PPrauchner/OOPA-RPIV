@@ -119,14 +119,16 @@ export const search = orgQuery({
 
 /**
  * Lista de bairros ativos para formulários públicos (sem autenticação),
- * como a denúncia externa em `/denuncia`. Não aceita busca por prefixo:
+ * como a denúncia externa em `/o/{slug}/denuncia`. Não aceita busca por prefixo:
  * o volume de bairros é pequeno o suficiente para um select simples.
  */
 export const listPublicOptions = query({
-  args: {},
+  args: {
+    slug: v.string(),
+  },
   returns: v.array(bairroOptionValidator),
-  handler: async (ctx) => {
-    const organization = await resolvePublicOrganization(ctx);
+  handler: async (ctx, args) => {
+    const organization = await resolvePublicOrganization(ctx, args.slug);
     const bairros = await listBairros(ctx, organization._id);
 
     return bairros

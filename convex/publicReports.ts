@@ -11,8 +11,8 @@ import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { MAX_PUBLIC_REPORT_PHOTOS, validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
 // Portal público (ADR 0001): `createUploadUrl` e `create` são o formulário de
-// denúncia em `/denuncia`, usado por visitantes não logados — resolvem a ONG
-// por `resolvePublicOrganization`, não por um vínculo autenticado. Ficam de
+// denúncia em `/o/{slug}/denuncia`, usado por visitantes não logados — resolvem a ONG
+// por `resolvePublicOrganization` com o slug da URL, não por um vínculo autenticado. Ficam de
 // fora de `orgMutation` de propósito (ver o cabeçalho de
 // convex/lib/orgFunctions.ts para as outras exceções declaradas).
 // eslint-disable-next-line no-restricted-imports -- ver comentário acima
@@ -41,7 +41,7 @@ const publicReportSummaryValidator = v.object({
 
 /**
  * URL assinada de upload sem autenticação: o portal público de denúncia
- * (`/denuncia`) é usado por visitantes não logados. Decisão confirmada
+ * (`/o/{slug}/denuncia`) é usado por visitantes não logados. Decisão confirmada
  * (docs/sistema/ajustes-cliente-modulos.md secao 4.1): sem protecao anti-spam na v1.
  */
 export const createUploadUrl = mutation({
@@ -54,6 +54,7 @@ export const createUploadUrl = mutation({
 
 export const create = mutation({
   args: {
+    slug: v.string(),
     nome_denunciante: v.optional(v.string()),
     contato: v.optional(v.string()),
     tipo_denuncia: v.string(),
@@ -64,7 +65,7 @@ export const create = mutation({
   },
   returns: v.id("public_reports"),
   handler: async (ctx, args) => {
-    const organizationId = (await resolvePublicOrganization(ctx))._id;
+    const organizationId = (await resolvePublicOrganization(ctx, args.slug))._id;
     const descricao = args.descricao.trim();
     if (!descricao) {
       throw validationError("Descrição obrigatória.");
@@ -101,7 +102,7 @@ export const create = mutation({
 
     if (args.bairro_id) {
       const bairro = await ctx.db.get("bairros", args.bairro_id);
-      if (!bairro?.ativo) {
+      if (!bairro?.ativo || bairro.organization_id !== organizationId) {
         throw validationError("Bairro inválido ou inativo.");
       }
     }

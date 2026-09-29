@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import {
   AlertTriangleIcon,
   ClockIcon,
@@ -85,7 +85,8 @@ function FormSection({
 
 export function PublicReportPage() {
   const navigate = useNavigate();
-  const bairros = useQuery(api.bairros.listPublicOptions, {});
+  const { slug } = useParams<{ slug: string }>();
+  const bairros = useQuery(api.bairros.listPublicOptions, slug ? { slug } : "skip");
   const createReport = useMutation(api.publicReports.create);
 
   const [nomeDenunciante, setNomeDenunciante] = useState("");
@@ -104,6 +105,11 @@ export function PublicReportPage() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!slug) {
+      setError("Organização não identificada na rota.");
+      return;
+    }
+
     const descricaoError = validateRequired(descricao);
     if (descricaoError) {
       setError(descricaoError);
@@ -114,6 +120,7 @@ export function PublicReportPage() {
     setSubmitting(true);
     try {
       const reportId = await createReport({
+        slug,
         nome_denunciante: nomeDenunciante.trim() || undefined,
         contato: contato.trim() || undefined,
         tipo_denuncia: tipoDenuncia,
@@ -122,7 +129,7 @@ export function PublicReportPage() {
         local_descricao: localDescricao.trim() || undefined,
         photo_storage_ids: photos.map((photo) => photo.storageId),
       });
-      void navigate(`/denuncia/${reportId}/confirmacao`);
+      void navigate(`/o/${slug}/denuncia/${reportId}/confirmacao`);
     } catch (submitError) {
       setError(getErrorMessage(submitError, "Não foi possível enviar a denúncia."));
     } finally {

@@ -7,12 +7,12 @@ describe("PublicReportConfirmationPage", () => {
   it("mostra confirmação e o protocolo da denúncia", () => {
     render(
       <MemoryRouter
-        initialEntries={["/denuncia/n57bp98yrnnj8rr9h188bygs4n8dew89/confirmacao"]}
+        initialEntries={["/o/opaa/denuncia/n57bp98yrnnj8rr9h188bygs4n8dew89/confirmacao"]}
       >
         <Routes>
           <Route
             element={<PublicReportConfirmationPage />}
-            path="/denuncia/:id/confirmacao"
+            path="/o/:slug/denuncia/:id/confirmacao"
           />
         </Routes>
       </MemoryRouter>,
@@ -24,5 +24,10 @@ describe("PublicReportConfirmationPage", () => {
     expect(
       screen.queryByText("n57bp98yrnnj8rr9h188bygs4n8dew89"),
     ).not.toBeInTheDocument();
+
+    expect(screen.getByRole("link", { name: /enviar outra denúncia/i })).toHaveAttribute(
+      "href",
+      "/o/opaa/denuncia",
+    );
   });
 });
