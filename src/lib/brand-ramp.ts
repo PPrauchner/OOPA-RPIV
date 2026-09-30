@@ -112,13 +112,29 @@ const settle = (color: Oklch): Oklch => parseOklch(formatOklch(color));
 
 const contrast = (a: Oklch, b: Oklch) => contrastRatio(formatOklch(a), formatOklch(b));
 
-/** Mesma luminosidade e matiz, croma reduzida ate caber no sRGB. */
+/**
+ * Mesma luminosidade e matiz, a maior croma (na precisao do token) que cabe
+ * no sRGB. Busca binaria: numa luminosidade e matiz fixos, o que cabe e um
+ * intervalo que comeca no cinza (croma 0, sempre dentro), entao a resposta e a
+ * mesma de descer passo a passo, em log(croma) passos.
+ */
 function fitToGamut(color: Oklch): Oklch {
-  let fitted = settle(color);
-  while (!isInSrgbGamut(fitted) && fitted.c > 0) {
-    fitted = settle({ ...fitted, c: Math.max(0, fitted.c - CHROMA_STEP) });
+  const settled = settle(color);
+  if (isInSrgbGamut(settled)) {
+    return settled;
   }
-  return fitted;
+  const withSteps = (steps: number) => settle({ ...settled, c: steps * CHROMA_STEP });
+  let inside = 0;
+  let outside = Math.round(settled.c / CHROMA_STEP);
+  while (outside - inside > 1) {
+    const middle = Math.floor((inside + outside) / 2);
+    if (isInSrgbGamut(withSteps(middle))) {
+      inside = middle;
+    } else {
+      outside = middle;
+    }
+  }
+  return withSteps(inside);
 }
 
 /** `null` quando nenhuma luminosidade em [0, 1] devolve o contraste do tema base. */
@@ -135,23 +151,30 @@ function resolveToken(
     return rotated;
   }
 
+  // Vizinhos nao mudam durante o laco: escritos uma vez so.
   const targets = partners.map((partner) => ({
-    color: resolved.get(partner) ?? defaults[partner],
+    value: formatOklch(resolved.get(partner) ?? defaults[partner]),
     minimum: contrast(original, defaults[partner]),
   }));
   const partnersLightness =
     partners.reduce((sum, partner) => sum + defaults[partner].l, 0) / partners.length;
   const direction = original.l >= partnersLightness ? 1 : -1;
 
-  let color = rotated;
-  const isLegible = () =>
-    targets.every(({ color: partner, minimum }) => contrast(color, partner) >= minimum);
+  const isLegible = (candidate: Oklch) => {
+    const value = formatOklch(candidate);
+    return targets.every(
+      (target) => contrastRatio(value, target.value) >= target.minimum,
+    );
+  };
 
-  while (!isLegible() && color.l > 0 && color.l < 1) {
+  let color = rotated;
+  let legible = isLegible(color);
+  while (!legible && color.l > 0 && color.l < 1) {
     const l = Math.min(1, Math.max(0, color.l + direction * LIGHTNESS_STEP));
     color = fitToGamut({ ...color, l, c: original.c });
+    legible = isLegible(color);
   }
-  return isLegible() ? color : null;
+  return legible ? color : null;
 }
 
 /** `null` se algum token nao alcanca o contraste: o tema inteiro nao serve. */
