@@ -7,7 +7,7 @@ import { fanOutNotification } from "./lib/notifications";
 import { createAdoptionFollowupVisit } from "./lib/adoptions";
 import { addCalendarMonths } from "./lib/adoptionFollowups";
 import { requirePermission } from "./lib/auth";
-import { listOrganizationUsers } from "./lib/memberships";
+import { isActiveOrganizationMember, listOrganizationUsers } from "./lib/memberships";
 import { recordAudit } from "./audit";
 import {
   adoptionFollowupStatusValidator,
@@ -135,8 +135,12 @@ async function buildFollowupItem(
 
 /**
  * Quem "assina" o que a rotina diaria faz. Preferencia para quem registrou a
- * adocao; se essa conta saiu, qualquer conta ativa da **mesma ONG** do
- * acompanhamento — nunca de outra.
+ * adocao, enquanto ainda for da equipe; se essa pessoa saiu, qualquer membro
+ * da **mesma ONG** do acompanhamento — nunca de outra.
+ *
+ * "Ainda e da equipe" e o vinculo efetivo com a ONG do acompanhamento, nao
+ * `users.ativo`: desativar um membro desativa so o vinculo (issue #22), e a
+ * conta de quem saiu segue ativa.
  */
 async function getAutomationActor(
   ctx: MutationCtx,
@@ -148,12 +152,12 @@ async function getAutomationActor(
   }
 
   const registeredBy = await ctx.db.get("users", adoption.registrado_por);
-  if (registeredBy?.ativo) {
-    return registeredBy;
-  }
-
   if (!registeredBy) {
     return null;
+  }
+
+  if (await isActiveOrganizationMember(ctx, registeredBy, followup.organization_id)) {
+    return registeredBy;
   }
 
   const colegas = await listOrganizationUsers(ctx, followup.organization_id);

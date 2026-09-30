@@ -272,3 +272,57 @@ test("somente gestão pode registrar contato", async () => {
     ),
   ).rejects.toThrow();
 });
+
+test("automação não assina em nome de quem registrou a adoção e saiu da ONG", async () => {
+  const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+  const registrarId = await seedUser(t, {
+    nome: "Voluntária que Saiu",
+    email: "saiu.followup@ong.local",
+    permissions: ["dogs.create", "people.create", "adoptions.create"],
+  });
+  const { dogId, occurrenceId } = await createAdoption(
+    t,
+    registrarId,
+    Date.UTC(2026, 0, 31),
+  );
+  await asUser(t, adminId, async (client) =>
+    client.mutation(api.users.deactivate, { userId: registrarId }),
+  );
+  const initial = await t.run(async (ctx) =>
+    ctx.db
+      .query("adoption_followups")
+      .withIndex("by_organization_and_adoption_occurrence", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("occurrence_id_adocao", occurrenceId),
+      )
+      .unique(),
+  );
+  if (!initial) {
+    throw new Error("Acompanhamento inicial não encontrado");
+  }
+
+  const registrar = await t.run(async (ctx) => ctx.db.get("users", registrarId));
+  expect(registrar?.ativo).toBe(true);
+
+  const run = await t.mutation(internal.adoptionFollowups.runDaily, {
+    agora: initial.data_prevista + 7 * 24 * 60 * 60 * 1000,
+  });
+  expect(run.automaticVisits).toBe(1);
+
+  const updated = await t.run(async (ctx) =>
+    ctx.db.get("adoption_followups", initial._id),
+  );
+  const visitId = updated?.ocorrencia_visita_id;
+  if (!visitId) {
+    throw new Error("Visita automática não criada");
+  }
+  const visit = await t.run(async (ctx) => ctx.db.get("occurrences", visitId));
+  expect(visit?.dog_id).toBe(dogId);
+  expect(visit?.registrado_por).toBeDefined();
+  expect(visit?.registrado_por).not.toBe(registrarId);
+  expect(updated?.atualizado_por).not.toBe(registrarId);
+});
