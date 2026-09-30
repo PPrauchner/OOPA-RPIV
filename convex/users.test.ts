@@ -1703,14 +1703,21 @@ test("aceitar liga a conta que nasceu do convite", async () => {
 });
 
 /**
- * A conta que o `deactivate` antigo derrubou: senha feita, `ativo` falso, e
- * vinculo com a ONG — `ativo` do vinculo dado, `aceite` sempre aceito, que e o
- * estado em que o cascade a deixava ou em que o reconvite a deixa hoje.
+ * Conta com `ativo` falso. O `deactivate` antigo deixava a conta assim **e** o
+ * vinculo inativo (derrubava a conta so depois de desativar o ultimo vinculo);
+ * o reconvite aceito hoje deixa o vinculo efetivo. As duas tem senha — e a
+ * senha que separa a conta derrubada da que ainda espera o proprio convite.
  */
 async function insertInactiveAccount(
   ctx: MutationCtx,
   email: string,
-  vinculo: { ativo: boolean; aceite?: "aceito" | "pendente" } | null,
+  {
+    senha,
+    vinculo,
+  }: {
+    senha: boolean;
+    vinculo: { ativo: boolean; aceite?: "aceito" | "pendente" } | null;
+  },
 ): Promise<Id<"users">> {
   const organizationId = await ensureTestOrganization(ctx);
   const userId = await ctx.db.insert("users", {
@@ -1721,6 +1728,14 @@ async function insertInactiveAccount(
     ativo: false,
     criado_em: Date.now(),
   });
+  if (senha) {
+    await ctx.db.insert("authAccounts", {
+      userId,
+      provider: "password",
+      providerAccountId: email,
+      secret: `hash-da-senha-de-${email}`,
+    });
+  }
   if (vinculo) {
     await insertMembership(ctx, {
       user_id: userId,
@@ -1733,17 +1748,26 @@ async function insertInactiveAccount(
   return userId;
 }
 
-test("migracao religa so a conta inativa que tem vinculo efetivo", async () => {
+test("migracao religa so a conta inativa que ja tem senha", async () => {
   const t = convexTest(schema, modules);
   const ids = await t.run(async (ctx) => ({
-    derrubada: await insertInactiveAccount(ctx, "derrubada@ong.local", { ativo: true }),
-    semVinculo: await insertInactiveAccount(ctx, "sem-vinculo@ong.local", null),
-    vinculoDesativado: await insertInactiveAccount(ctx, "saiu@ong.local", {
-      ativo: false,
+    // O estado exato em que o cascade antigo deixava quem saia da ultima ONG.
+    derrubada: await insertInactiveAccount(ctx, "derrubada@ong.local", {
+      senha: true,
+      vinculo: { ativo: false },
+    }),
+    // A mesma conta, depois de aceitar um reconvite com o aceite novo.
+    reconvidada: await insertInactiveAccount(ctx, "reconvidada@ong.local", {
+      senha: true,
+      vinculo: { ativo: true },
     }),
     conviteAberto: await insertInactiveAccount(ctx, "convidada@ong.local", {
-      ativo: true,
-      aceite: "pendente",
+      senha: false,
+      vinculo: { ativo: true, aceite: "pendente" },
+    }),
+    semSenhaSemVinculo: await insertInactiveAccount(ctx, "sem-senha@ong.local", {
+      senha: false,
+      vinculo: null,
     }),
   }));
 
@@ -1751,7 +1775,7 @@ test("migracao religa so a conta inativa que tem vinculo efetivo", async () => {
     internal.users.reactivateLegacyDeactivatedAccounts,
     {},
   );
-  expect(primeira).toEqual({ reativadas: 1, isDone: true });
+  expect(primeira).toEqual({ reativadas: 2, isDone: true });
 
   const ativoDe = async () =>
     await t.run(async (ctx) => {
@@ -1764,9 +1788,9 @@ test("migracao religa so a conta inativa que tem vinculo efetivo", async () => {
   const depoisDaPrimeira = await ativoDe();
   expect(depoisDaPrimeira).toEqual({
     derrubada: true,
-    semVinculo: false,
-    vinculoDesativado: false,
+    reconvidada: true,
     conviteAberto: false,
+    semSenhaSemVinculo: false,
   });
 
   // Idempotente: a segunda rodada nao acha ninguem e nao muda nada.
@@ -1782,13 +1806,19 @@ test("migracao segue nos lotes agendados ate o fim do indice", async () => {
   vi.useFakeTimers();
   try {
     const t = convexTest(schema, modules);
-    // Um lote inteiro de contas sem vinculo na frente: a unica a religar so
+    // Um lote inteiro de convites em aberto na frente: a unica a religar so
     // aparece no segundo lote, que roda agendado.
     const ultima = await t.run(async (ctx) => {
       for (let i = 0; i < 100; i += 1) {
-        await insertInactiveAccount(ctx, `sem-vinculo-${i}@ong.local`, null);
+        await insertInactiveAccount(ctx, `convidada-${i}@ong.local`, {
+          senha: false,
+          vinculo: { ativo: true, aceite: "pendente" },
+        });
       }
-      return await insertInactiveAccount(ctx, "ultima@ong.local", { ativo: true });
+      return await insertInactiveAccount(ctx, "ultima@ong.local", {
+        senha: true,
+        vinculo: { ativo: false },
+      });
     });
 
     const primeiroLote = await t.mutation(

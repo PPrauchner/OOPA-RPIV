@@ -42,7 +42,6 @@ import {
   getMembership,
   insertMembership,
   isMembershipEffective,
-  listActiveMemberships,
   listEligibleMemberships,
   listOrganizationUsers,
   resolveDefaultMembership,
@@ -1257,11 +1256,15 @@ const LEGACY_REACTIVATION_BATCH = 100;
  * e foi reconvidado aceita o vinculo, continua sem entrar e aparece como
  * "Vinculo inativo" mesmo com vinculo efetivo.
  *
- * O criterio e conta inativa **com** pelo menos um vinculo efetivo: nenhum
- * caminho atual produz esse estado (a conta nascida do convite so tem vinculo
- * pendente ate aceitar, e o aceite a liga), entao ele so pode ter vindo do
- * cascade antigo. Conta inativa sem vinculo efetivo fica como esta. Idempotente:
- * rodar de novo nao encontra mais ninguem a religar.
+ * O criterio e conta inativa **que ja tem senha**. O cascade desativava o
+ * vinculo antes de derrubar a conta, entao a conta legada costuma estar com o
+ * vinculo tambem inativo — filtrar por vinculo efetivo a deixaria de fora. E a
+ * senha basta para separa-la: o cadastro aberto e recusado, a conta nascida do
+ * convite so ganha senha no aceite, que ja a cria ativa, e a plataforma ainda
+ * nao desativa conta. Conta inativa sem senha e convite em aberto e fica como
+ * esta. Idempotente: rodar de novo nao encontra mais ninguem a religar —
+ * enquanto a plataforma nao desativar contas; depois disso, rodar de novo
+ * religaria as que ela desligou.
  *
  * Percorre `by_active` em lotes e agenda o proximo ate o fim. Rodar uma vez
  * por deployment, depois do deploy desta versao:
@@ -1283,8 +1286,7 @@ export const reactivateLegacyDeactivatedAccounts = internalMutation({
     const now = Date.now();
     let reativadas = 0;
     for (const user of lote.page) {
-      const vinculos = await listActiveMemberships(ctx, user._id);
-      if (vinculos.length === 0) {
+      if (!user.email || !(await hasPasswordCredential(ctx, user.email))) {
         continue;
       }
       await ctx.db.patch(user._id, { ativo: true, atualizado_em: now });
