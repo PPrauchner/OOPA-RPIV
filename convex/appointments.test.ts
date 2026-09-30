@@ -7,6 +7,7 @@ import {
   asUser,
   seedAdmin,
   seedOrganization,
+  seedTwoOrganizations,
   seedUser,
   storeTestImage,
   storeTestXml,
@@ -257,4 +258,37 @@ test("parseNotaFiscal preenche NFe válida e não bloqueia XML inválido", async
   );
   expect(invalid.sucesso).toBe(false);
   expect(invalid.numero).toBeNull();
+});
+
+test("create recusa veterinario que saiu da ONG ou e de outra", async () => {
+  const t = convexTest(schema, modules);
+  const { a, b } = await seedTwoOrganizations(t);
+  const [exVetId, otherOrgVetId] = await t.run(async (ctx) => {
+    // Veterinaria e marcacao da conta: vale nas duas ONGs, entao so o vinculo
+    // separa quem e da equipe.
+    await ctx.db.patch(a.volunteerId, { veterinario: true });
+    await ctx.db.patch(b.volunteerId, { veterinario: true });
+    return [a.volunteerId, b.volunteerId];
+  });
+  await asUser(t, a.adminId, (client) =>
+    client.mutation(api.users.deactivate, { userId: exVetId }),
+  );
+  const dogId = await createDog(t, a.adminId);
+  const serviceId = await createService(t, a.adminId);
+
+  for (const veterinarioUserId of [exVetId, otherOrgVetId]) {
+    await expect(
+      asUser(t, a.adminId, (client) =>
+        client.mutation(api.appointments.create, {
+          dogId,
+          veterinarioUserId,
+          tipoAtendimento: "consulta",
+          dataAtendimento: Date.UTC(2026, 7, 30, 13),
+          historico: "Avaliação clínica inicial.",
+          servicos: [{ service_id: serviceId, quantidade: 1, valor_unitario: 80 }],
+          insumos: [],
+        }),
+      ),
+    ).rejects.toThrow(/veterinário ativo da organização/);
+  }
 });

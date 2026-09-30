@@ -15,7 +15,7 @@ import {
 } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
 import { getCurrentUser, requireAnyPermission, requirePermission } from "./lib/auth";
-import { listOrganizationUsers } from "./lib/memberships";
+import { isActiveOrganizationMember, listOrganizationUsers } from "./lib/memberships";
 import { validateNotaFiscalStorage } from "./lib/storage";
 import { fanOutNotification } from "./lib/notifications";
 import { normalizePaginationOpts } from "./lib/pagination";
@@ -563,11 +563,13 @@ export const create = orgMutation({
       throw notFound("Pessoa solicitante");
     }
 
+    // Da equipe **desta** ONG, pelo vinculo — o mesmo criterio da lista de
+    // veterinarios. A conta segue ativa em quem saiu daqui, e o texto livre de
+    // `users.organizacao` nao diz de qual ONG a pessoa e.
     const veterinarian = await ctx.db.get("users", args.veterinarioUserId);
     if (
       !veterinarian ||
-      !veterinarian.ativo ||
-      veterinarian.organizacao !== actor.organizacao
+      !(await isActiveOrganizationMember(ctx, veterinarian, organizationId))
     ) {
       throw validationError("Selecione um veterinário ativo da organização.");
     }
