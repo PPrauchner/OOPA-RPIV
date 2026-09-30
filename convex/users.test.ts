@@ -55,6 +55,8 @@ function tokenDoUltimoConvite(email: string): string {
 }
 
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
 import { hashToken, INVITE_TTL_MS, RESET_TTL_MS } from "./lib/tokens";
 import {
   getMembership,
@@ -1698,4 +1700,108 @@ test("aceitar liga a conta que nasceu do convite", async () => {
 
   const conta = await t.run(async (ctx) => ctx.db.get("users", userId));
   expect(conta?.ativo).toBe(true);
+});
+
+/**
+ * A conta que o `deactivate` antigo derrubou: senha feita, `ativo` falso, e
+ * vinculo com a ONG — `ativo` do vinculo dado, `aceite` sempre aceito, que e o
+ * estado em que o cascade a deixava ou em que o reconvite a deixa hoje.
+ */
+async function insertInactiveAccount(
+  ctx: MutationCtx,
+  email: string,
+  vinculo: { ativo: boolean; aceite?: "aceito" | "pendente" } | null,
+): Promise<Id<"users">> {
+  const organizationId = await ensureTestOrganization(ctx);
+  const userId = await ctx.db.insert("users", {
+    nome: email,
+    name: email,
+    email,
+    organizacao: "ONG OOPA",
+    ativo: false,
+    criado_em: Date.now(),
+  });
+  if (vinculo) {
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: organizationId,
+      permissions: ["dogs.read"],
+      ativo: vinculo.ativo,
+      aceite: vinculo.aceite,
+    });
+  }
+  return userId;
+}
+
+test("migracao religa so a conta inativa que tem vinculo efetivo", async () => {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async (ctx) => ({
+    derrubada: await insertInactiveAccount(ctx, "derrubada@ong.local", { ativo: true }),
+    semVinculo: await insertInactiveAccount(ctx, "sem-vinculo@ong.local", null),
+    vinculoDesativado: await insertInactiveAccount(ctx, "saiu@ong.local", {
+      ativo: false,
+    }),
+    conviteAberto: await insertInactiveAccount(ctx, "convidada@ong.local", {
+      ativo: true,
+      aceite: "pendente",
+    }),
+  }));
+
+  const primeira = await t.mutation(
+    internal.users.reactivateLegacyDeactivatedAccounts,
+    {},
+  );
+  expect(primeira).toEqual({ reativadas: 1, isDone: true });
+
+  const ativoDe = async () =>
+    await t.run(async (ctx) => {
+      const ativo: Record<string, boolean | undefined> = {};
+      for (const [nome, id] of Object.entries(ids)) {
+        ativo[nome] = (await ctx.db.get("users", id))?.ativo;
+      }
+      return ativo;
+    });
+  const depoisDaPrimeira = await ativoDe();
+  expect(depoisDaPrimeira).toEqual({
+    derrubada: true,
+    semVinculo: false,
+    vinculoDesativado: false,
+    conviteAberto: false,
+  });
+
+  // Idempotente: a segunda rodada nao acha ninguem e nao muda nada.
+  const segunda = await t.mutation(
+    internal.users.reactivateLegacyDeactivatedAccounts,
+    {},
+  );
+  expect(segunda).toEqual({ reativadas: 0, isDone: true });
+  expect(await ativoDe()).toEqual(depoisDaPrimeira);
+});
+
+test("migracao segue nos lotes agendados ate o fim do indice", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = convexTest(schema, modules);
+    // Um lote inteiro de contas sem vinculo na frente: a unica a religar so
+    // aparece no segundo lote, que roda agendado.
+    const ultima = await t.run(async (ctx) => {
+      for (let i = 0; i < 100; i += 1) {
+        await insertInactiveAccount(ctx, `sem-vinculo-${i}@ong.local`, null);
+      }
+      return await insertInactiveAccount(ctx, "ultima@ong.local", { ativo: true });
+    });
+
+    const primeiroLote = await t.mutation(
+      internal.users.reactivateLegacyDeactivatedAccounts,
+      {},
+    );
+    expect(primeiroLote).toEqual({ reativadas: 0, isDone: false });
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const conta = await t.run(async (ctx) => ctx.db.get("users", ultima));
+    expect(conta?.ativo).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

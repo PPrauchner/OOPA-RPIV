@@ -42,6 +42,7 @@ import {
   getMembership,
   insertMembership,
   isMembershipEffective,
+  listActiveMemberships,
   listEligibleMemberships,
   listOrganizationUsers,
   resolveDefaultMembership,
@@ -1240,5 +1241,62 @@ export const getResetPreview = query({
       return { status: "expired" as const };
     }
     return { status: "valid" as const };
+  },
+});
+
+/** Contas por lote na migracao abaixo — cabe folgado nos limites de uma mutation. */
+const LEGACY_REACTIVATION_BATCH = 100;
+
+/**
+ * Migracao unica (issue #22): religa as contas que a regra antiga derrubou.
+ *
+ * Ate a #22, `deactivate` gravava `users.ativo = false` quando a pessoa saia do
+ * ultimo vinculo, e aceitar um convite era o que a religava. Hoje so a
+ * plataforma desativa conta, e o aceite nao religa conta que ja existia
+ * (`completeInviteAcceptance`). Sem esta migracao, quem caiu pela regra antiga
+ * e foi reconvidado aceita o vinculo, continua sem entrar e aparece como
+ * "Vinculo inativo" mesmo com vinculo efetivo.
+ *
+ * O criterio e conta inativa **com** pelo menos um vinculo efetivo: nenhum
+ * caminho atual produz esse estado (a conta nascida do convite so tem vinculo
+ * pendente ate aceitar, e o aceite a liga), entao ele so pode ter vindo do
+ * cascade antigo. Conta inativa sem vinculo efetivo fica como esta. Idempotente:
+ * rodar de novo nao encontra mais ninguem a religar.
+ *
+ * Percorre `by_active` em lotes e agenda o proximo ate o fim. Rodar uma vez
+ * por deployment, depois do deploy desta versao:
+ *
+ *     npx convex run users:reactivateLegacyDeactivatedAccounts '{}'
+ *
+ * (com `--prod` para producao). O retorno e so do primeiro lote; os demais
+ * rodam agendados.
+ */
+export const reactivateLegacyDeactivatedAccounts = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  returns: v.object({ reativadas: v.number(), isDone: v.boolean() }),
+  handler: async (ctx, args) => {
+    const lote = await ctx.db
+      .query("users")
+      .withIndex("by_active", (q) => q.eq("ativo", false))
+      .paginate({ numItems: LEGACY_REACTIVATION_BATCH, cursor: args.cursor ?? null });
+
+    const now = Date.now();
+    let reativadas = 0;
+    for (const user of lote.page) {
+      const vinculos = await listActiveMemberships(ctx, user._id);
+      if (vinculos.length === 0) {
+        continue;
+      }
+      await ctx.db.patch(user._id, { ativo: true, atualizado_em: now });
+      reativadas += 1;
+    }
+
+    if (!lote.isDone) {
+      await ctx.scheduler.runAfter(0, internal.users.reactivateLegacyDeactivatedAccounts, {
+        cursor: lote.continueCursor,
+      });
+    }
+
+    return { reativadas, isDone: lote.isDone };
   },
 });
