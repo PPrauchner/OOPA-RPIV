@@ -91,6 +91,16 @@ describe("TeamUserPage", () => {
     expect(alert).not.toHaveTextContent("Membro não encontrado");
   });
 
+  it("rotula a afiliação da conta como instituição, não como a ONG do vínculo", () => {
+    mockUseQuery.mockReturnValue({ status: "success", data: carla });
+
+    renderPage();
+
+    expect(screen.getByText("Instituição:")).toBeInTheDocument();
+    expect(screen.getByText("Prefeitura")).toBeInTheDocument();
+    expect(screen.queryByText("Organização:")).not.toBeInTheDocument();
+  });
+
   it("nome e telefone são da conta e não se editam aqui", () => {
     mockUseQuery.mockReturnValue({ status: "success", data: carla });
 

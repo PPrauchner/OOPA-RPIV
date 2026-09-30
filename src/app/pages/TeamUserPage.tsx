@@ -144,7 +144,7 @@ export function TeamUserPage() {
 
       <dl className="grid gap-1 text-sm">
         <div>
-          <dt className="inline text-muted-foreground">Organização:</dt>{" "}
+          <dt className="inline text-muted-foreground">Instituição:</dt>{" "}
           <dd className="inline font-medium">{user.organizacao}</dd>
         </div>
         {user.telefone ? (
