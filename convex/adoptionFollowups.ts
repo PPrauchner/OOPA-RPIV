@@ -179,17 +179,11 @@ export const list = orgQuery({
           );
 
     const result = await baseQuery.order("asc").paginate(args.paginationOpts);
-    const visibleFollowups = [] as Doc<"adoption_followups">[];
-
-    for (const followup of result.page) {
-      if (args.dogId && followup.dog_id !== args.dogId) {
-        continue;
-      }
-      if (args.status && followup.status !== args.status) {
-        continue;
-      }
-      visibleFollowups.push(followup);
-    }
+    // O indice ja restringe o animal ou o status; so o status pedido junto
+    // com o animal fica de fora dele e precisa do filtro na pagina.
+    const visibleFollowups = args.status
+      ? result.page.filter((followup) => followup.status === args.status)
+      : result.page;
 
     const page = await Promise.all(
       visibleFollowups.map((followup) =>
