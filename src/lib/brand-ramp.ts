@@ -44,13 +44,16 @@ export type BrandToken =
 /** Tokens fixos que os de marca precisam contrastar. */
 type SurfaceToken = "--background" | "--card" | "--foreground" | "--sidebar";
 
-type ThemeToken = BrandToken | SurfaceToken;
+export type ThemeToken = BrandToken | SurfaceToken;
 
 export type BrandThemeTokens = Readonly<Record<BrandToken, string>>;
 
 export type BrandRamp = Readonly<{ light: BrandThemeTokens; dark: BrandThemeTokens }>;
 
-type ThemeDefaults = Readonly<Record<ThemeToken, Oklch>>;
+export type ThemeDefaults = Readonly<Record<ThemeToken, Oklch>>;
+
+/** O tema de onde a rampa parte e cujos contrastes ela precisa igualar. */
+export type BaseTheme = Readonly<{ light: ThemeDefaults; dark: ThemeDefaults }>;
 
 /** Os tokens como estao em `src/index.css` — o teste confere que nao divergem. */
 const LIGHT_DEFAULTS: ThemeDefaults = {
@@ -82,6 +85,9 @@ const DARK_DEFAULTS: ThemeDefaults = {
   "--foreground": parseOklch("oklch(0.935 0.015 80)"),
   "--sidebar": parseOklch("oklch(0.17 0.015 55)"),
 };
+
+/** O tema padrao, "Caramelo". */
+export const CARAMELO_THEME: BaseTheme = { light: LIGHT_DEFAULTS, dark: DARK_DEFAULTS };
 
 /**
  * Com quem cada token de marca precisa manter contraste, na ordem em que sao
@@ -115,13 +121,14 @@ function fitToGamut(color: Oklch): Oklch {
   return fitted;
 }
 
+/** `null` quando nenhuma luminosidade em [0, 1] devolve o contraste do tema base. */
 function resolveToken(
   token: BrandToken,
   partners: readonly ThemeToken[],
   defaults: ThemeDefaults,
   resolved: ReadonlyMap<ThemeToken, Oklch>,
   hueShift: number,
-): Oklch {
+): Oklch | null {
   const original = defaults[token];
   const rotated = fitToGamut({ ...original, h: original.h + hueShift });
   if (partners.length === 0) {
@@ -144,16 +151,27 @@ function resolveToken(
     const l = Math.min(1, Math.max(0, color.l + direction * LIGHTNESS_STEP));
     color = fitToGamut({ ...color, l, c: original.c });
   }
-  return color;
+  return isLegible() ? color : null;
 }
 
-function deriveTheme(defaults: ThemeDefaults, hue: number): BrandThemeTokens {
+/** `null` se algum token nao alcanca o contraste: o tema inteiro nao serve. */
+function deriveTheme(defaults: ThemeDefaults, hue: number): BrandThemeTokens | null {
   const hueShift = hue - DEFAULT_BRAND_HUE;
   const resolved = new Map<ThemeToken, Oklch>();
   for (const [token, partners] of CONTRAST_PARTNERS) {
-    resolved.set(token, resolveToken(token, partners, defaults, resolved, hueShift));
+    const color = resolveToken(token, partners, defaults, resolved, hueShift);
+    if (!color) {
+      return null;
+    }
+    resolved.set(token, color);
   }
+  return formatTheme(defaults, resolved);
+}
 
+function formatTheme(
+  defaults: ThemeDefaults,
+  resolved: ReadonlyMap<ThemeToken, Oklch> = new Map(),
+): BrandThemeTokens {
   const write = (token: BrandToken) =>
     formatOklch(resolved.get(token) ?? defaults[token]);
   return {
@@ -170,14 +188,26 @@ function deriveTheme(defaults: ThemeDefaults, hue: number): BrandThemeTokens {
 
 /**
  * A rampa de marca para um matiz OKLCH (graus). Qualquer matiz serve: o
- * resultado nunca tem contraste abaixo do tema padrao, e o matiz caramelo
+ * resultado nunca tem contraste abaixo do tema base, e o matiz caramelo
  * devolve exatamente os tokens atuais.
+ *
+ * Se algum token nao alcanca o contraste do base em nenhuma luminosidade, a
+ * rampa inteira volta a ser a do tema base, nos dois temas. Nao lanca erro: a
+ * rampa e aplicada no carregamento do tema, e uma excecao ali derrubaria a
+ * tela por causa de uma preferencia visual. E nao troca so o token que falhou:
+ * os vizinhos ja giraram, e o token padrao nao tem contraste garantido contra
+ * eles. A varredura dos testes mostra que, com o Caramelo, isso nao acontece.
  */
-export function deriveBrandRamp(hue: number): BrandRamp {
-  return {
-    light: deriveTheme(LIGHT_DEFAULTS, hue),
-    dark: deriveTheme(DARK_DEFAULTS, hue),
-  };
+export function deriveBrandRamp(
+  hue: number,
+  base: BaseTheme = CARAMELO_THEME,
+): BrandRamp {
+  const light = deriveTheme(base.light, hue);
+  const dark = deriveTheme(base.dark, hue);
+  if (!light || !dark) {
+    return { light: formatTheme(base.light), dark: formatTheme(base.dark) };
+  }
+  return { light, dark };
 }
 
 /** Abaixo disso a cor e cinza: nao ha matiz de onde derivar a rampa. */

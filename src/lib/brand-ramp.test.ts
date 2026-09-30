@@ -5,8 +5,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   brandHueFromHex,
+  CARAMELO_THEME,
   DEFAULT_BRAND_HUE,
   deriveBrandRamp,
+  type BaseTheme,
   type BrandRamp,
 } from "@/lib/brand-ramp";
 import { contrastRatio, isInSrgbGamut, parseOklch } from "@/lib/oklch";
@@ -79,6 +81,34 @@ describe("contraste preservado", () => {
       for (const { label, derived, baseline } of contrastsOf(deriveBrandRamp(hue))) {
         expect(derived, `matiz ${hue}: ${label}`).toBeGreaterThanOrEqual(baseline);
       }
+    }
+  });
+});
+
+describe("quando nenhuma luminosidade devolve o contraste", () => {
+  /**
+   * O `--primary` fica espremido entre texto quase branco e fundos quase
+   * pretos com exatamente o contraste que tem: fora do matiz base, clarear
+   * perde contraste com o texto e escurecer perde com o fundo.
+   */
+  const squeezed: BaseTheme = {
+    ...CARAMELO_THEME,
+    light: {
+      ...CARAMELO_THEME.light,
+      "--primary": parseOklch("oklch(0.6 0.12 60)"),
+      "--primary-foreground": parseOklch("oklch(0.99 0 0)"),
+      "--background": parseOklch("oklch(0.05 0 0)"),
+      "--card": parseOklch("oklch(0.05 0 0)"),
+    },
+  };
+
+  it("volta a rampa inteira para o tema base, nos dois temas", () => {
+    const ramp = deriveBrandRamp(260, squeezed);
+
+    expect(ramp.light["--primary"]).toBe("oklch(0.6 0.12 60)");
+    expect(ramp.light["--accent"]).toBe(themeTokens(":root")["--accent"]);
+    for (const [token, value] of Object.entries(ramp.dark)) {
+      expect(value, `${token}`).toBe(themeTokens(".dark")[token]);
     }
   });
 });
