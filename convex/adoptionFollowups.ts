@@ -76,18 +76,6 @@ function dueDelayInDays(
   return Math.max(0, Math.floor((now - dueAt) / DAY_IN_MS));
 }
 
-async function getAdoptionOwner(
-  ctx: Pick<QueryCtx, "db">,
-  followup: Doc<"adoption_followups">,
-): Promise<Doc<"users"> | null> {
-  const adoption = await ctx.db.get("occurrences", followup.occurrence_id_adocao);
-  if (!adoption?.registrado_por) {
-    return null;
-  }
-
-  return await ctx.db.get("users", adoption.registrado_por);
-}
-
 async function buildFollowupItem(
   ctx: Pick<QueryCtx, "db">,
   followup: Doc<"adoption_followups">,
@@ -200,11 +188,7 @@ export const list = orgQuery({
       if (args.status && followup.status !== args.status) {
         continue;
       }
-
-      const owner = await getAdoptionOwner(ctx, followup);
-      if (owner?.organizacao === actor.organizacao) {
-        visibleFollowups.push(followup);
-      }
+      visibleFollowups.push(followup);
     }
 
     const page = await Promise.all(
@@ -241,8 +225,9 @@ export const get = orgQuery({
       return null;
     }
 
-    const owner = await getAdoptionOwner(ctx, followup);
-    if (owner?.organizacao !== actor.organizacao) {
+    // O acompanhamento e da ONG que o gravou — nao da afiliacao em texto livre
+    // de quem registrou a adocao, que acompanha a conta entre ONGs.
+    if (followup.organization_id !== ctx.organizationId) {
       throw notFound("Acompanhamento pós-adoção");
     }
 
@@ -271,8 +256,7 @@ export const registerContact = orgMutation({
       throw notFound("Acompanhamento pós-adoção");
     }
 
-    const owner = await getAdoptionOwner(ctx, followup);
-    if (owner?.organizacao !== actor.organizacao) {
+    if (followup.organization_id !== organizationId) {
       throw notFound("Acompanhamento pós-adoção");
     }
     if (followup.status !== "pendente") {

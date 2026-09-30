@@ -326,3 +326,60 @@ test("automação não assina em nome de quem registrou a adoção e saiu da ONG
   expect(visit?.registrado_por).not.toBe(registrarId);
   expect(updated?.atualizado_por).not.toBe(registrarId);
 });
+
+test("a ONG vê o acompanhamento mesmo quando a afiliação textual de quem registrou é outra", async () => {
+  const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+  const registrarId = await seedUser(t, {
+    nome: "Voluntária com Afiliação Própria",
+    email: "afiliacao.followup@ong.local",
+    permissions: ["dogs.create", "people.create", "adoptions.create"],
+  });
+  // `users.organizacao` e texto livre da conta: quem convida digita o que
+  // quiser, e ele acompanha a pessoa entre ONGs. Nao diz de quem e o dado.
+  await t.run(async (ctx) =>
+    ctx.db.patch(registrarId, { organizacao: "Protetora independente" }),
+  );
+  const { occurrenceId } = await createAdoption(t, registrarId, Date.UTC(2026, 0, 10));
+  const initial = await t.run(async (ctx) =>
+    ctx.db
+      .query("adoption_followups")
+      .withIndex("by_organization_and_adoption_occurrence", (q) =>
+        q
+          .eq("organization_id", organizationId)
+          .eq("occurrence_id_adocao", occurrenceId),
+      )
+      .unique(),
+  );
+  if (!initial) {
+    throw new Error("Acompanhamento inicial não encontrado");
+  }
+  const agora = Date.UTC(2026, 0, 11);
+
+  const listed = await asUser(t, adminId, async (client) =>
+    client.query(api.adoptionFollowups.list, {
+      paginationOpts: { numItems: 20, cursor: null },
+      agora,
+    }),
+  );
+  expect(listed.page.map((item) => item._id)).toContain(initial._id);
+
+  const detail = await asUser(t, adminId, async (client) =>
+    client.query(api.adoptionFollowups.get, { followupId: initial._id, agora }),
+  );
+  expect(detail?._id).toBe(initial._id);
+
+  await asUser(t, adminId, async (client) =>
+    client.mutation(api.adoptionFollowups.registerContact, {
+      followupId: initial._id,
+      status: "contatado",
+      resultado: "Tutora confirmou que está tudo bem.",
+    }),
+  );
+  const updated = await t.run(async (ctx) =>
+    ctx.db.get("adoption_followups", initial._id),
+  );
+  expect(updated?.status).toBe("contatado");
+});

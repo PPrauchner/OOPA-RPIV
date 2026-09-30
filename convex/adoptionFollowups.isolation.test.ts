@@ -15,10 +15,9 @@ const modules = import.meta.glob("./**/*.ts");
  * pós-adoção respeita o isolamento entre ONGs: membros de uma ONG não
  * conseguem listar, abrir ou alterar acompanhamentos de outra.
  *
- * A checagem de autorização em `list` e `get` passa por `getAdoptionOwner`,
- * que compara `owner.organizacao === actor.organizacao` — o campo texto-livre
- * herdado do modelo single-tenant. O harness garante que as duas ONGs tenham
- * nomes distintos (ver comentário em `testHelpers.ts` linha 176).
+ * A checagem em `list`, `get` e `registerContact` é a `organization_id` do
+ * próprio acompanhamento — não mais a afiliação em texto livre de quem
+ * registrou a adoção.
  */
 
 type FollowupTarget = {
