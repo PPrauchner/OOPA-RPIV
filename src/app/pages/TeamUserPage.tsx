@@ -1,4 +1,5 @@
 import { useMutation, useQuery_experimental } from "convex/react";
+import { ConvexError } from "convex/values";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
@@ -17,6 +18,19 @@ import { getErrorMessage } from "@/lib/auth-errors";
 import { moduleMapToPermissions } from "@/lib/permission-map";
 import type { ModulePermissionMap } from "@/lib/permissions";
 import { usePermissions } from "@/hooks/usePermissions";
+
+/**
+ * O `notFound` do backend chega como `ConvexError` com `code: "NOT_FOUND"`.
+ * So ele vira "membro nao encontrado"; falha de rede ou de servidor e outra
+ * coisa e nao pode se passar por ausencia do vinculo.
+ */
+function isNotFoundError(error: Error): boolean {
+  if (!(error instanceof ConvexError)) {
+    return false;
+  }
+  const data: unknown = error.data;
+  return typeof data === "object" && data !== null && "code" in data && data.code === "NOT_FOUND";
+}
 
 /**
  * A ficha de um vinculo desta ONG (issue #22). O que se edita aqui e do
@@ -58,11 +72,20 @@ export function TeamUserPage() {
 
   // Membro de outra ONG e membro inexistente chegam aqui do mesmo jeito: o
   // backend nao distingue os dois, e a tela tambem nao.
+  if (ficha.status === "error" && isNotFoundError(ficha.error)) {
+    return (
+      <ErrorState
+        description="Esta pessoa não tem vínculo com esta ONG."
+        title="Membro não encontrado"
+      />
+    );
+  }
+
   if (ficha.status === "error") {
     return (
       <ErrorState
-        description="Esta pessoa não tem vínculo com esta ONG, ou a ficha não pôde ser carregada."
-        title="Membro não encontrado"
+        description="Verifique a conexão e tente de novo em instantes."
+        title="Não foi possível carregar a ficha"
       />
     );
   }

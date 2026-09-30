@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ConvexError } from "convex/values";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { TeamUserPage } from "@/app/pages/TeamUserPage";
@@ -69,12 +70,25 @@ describe("TeamUserPage", () => {
     expect(screen.getByText("Carregando...")).toBeInTheDocument();
   });
 
-  it("ficha fora desta ONG vira estado de erro, sem dizer por quê", () => {
-    mockUseQuery.mockReturnValue({ status: "error", error: new Error("Usuário não encontrado") });
+  it("ficha fora desta ONG vira membro não encontrado, sem dizer por quê", () => {
+    mockUseQuery.mockReturnValue({
+      status: "error",
+      error: new ConvexError({ code: "NOT_FOUND", message: "Usuário não encontrado." }),
+    });
 
     renderPage();
 
     expect(screen.getByRole("alert")).toHaveTextContent("Membro não encontrado");
+  });
+
+  it("falha de carregamento não se passa por membro não encontrado", () => {
+    mockUseQuery.mockReturnValue({ status: "error", error: new Error("Network error") });
+
+    renderPage();
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Não foi possível carregar a ficha");
+    expect(alert).not.toHaveTextContent("Membro não encontrado");
   });
 
   it("nome e telefone são da conta e não se editam aqui", () => {
