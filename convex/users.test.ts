@@ -1541,3 +1541,43 @@ test("preferencia de alerta e por ONG: desligar numa nao alcanca a outra", async
   expect(depoisDeReligar.segunda?.receber_alertas_resgate).toBe(true);
   expect(depoisDeReligar.primeira?.receber_alertas_resgate).toBe(false);
 });
+
+test("editar permissoes numa ONG nao toca o vinculo da mesma conta noutra", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const carlaId = await seedUser(t, {
+    nome: "Carla Agente",
+    email: "carla@ong.local",
+    permissions: ["dogs.read", "dogs.edit"],
+  });
+
+  const vizinhaId = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    await insertMembership(ctx, {
+      user_id: carlaId,
+      organization_id: vizinhaId,
+      permissions: ["dogs.read", "dogs.edit"],
+    });
+    return vizinhaId;
+  });
+
+  const ficha = await asUser(t, adminId, async (client) => {
+    await client.mutation(api.users.updatePermissions, {
+      userId: carlaId,
+      permissions: ["dogs.read"],
+    });
+    return await client.query(api.users.get, { userId: carlaId });
+  });
+
+  // Revogar aqui vale aqui; a ONG Vizinha segue com o que concedeu.
+  expect(ficha.permissions).toEqual(["dogs.read"]);
+  expect(
+    await t.run(
+      async (ctx) => await resolveMembershipPermissions(ctx, carlaId, vizinhaId),
+    ),
+  ).toEqual(["dogs.read", "dogs.edit"]);
+});
