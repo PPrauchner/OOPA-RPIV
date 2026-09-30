@@ -546,9 +546,10 @@ export const createInvite = internalMutation({
       }));
 
     // A pendencia do convite mora no vinculo (`aceite: "pendente"`), e so
-    // nele: `users.ativo` tambem cai quando a pessoa sai do ultimo vinculo, e
-    // usa-lo como sinal daria vinculo valendo a quem foi desativado e
-    // reconvidado, antes de qualquer aceite dela.
+    // nele: `users.ativo` e da conta e nao diz nada sobre esta ONG — ela segue
+    // ativa depois que a pessoa sai da equipe (issue #22). Usa-lo como sinal
+    // daria vinculo valendo a quem foi desativado e reconvidado, antes de
+    // qualquer aceite dela.
     if (vinculoAtual) {
       // Reconvite: inserir outro vinculo deixaria dois com a mesma ONG — e
       // `getMembership` le por `.unique()`. Renovar este reemite o convite e

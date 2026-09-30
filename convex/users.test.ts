@@ -359,8 +359,8 @@ test("reconvidar pessoa desativada so da vinculo depois do aceite, e o aceite a 
     });
   });
 
-  // Sai do ultimo vinculo: a conta fica `ativo: false` sem nunca ter sido
-  // convite pendente.
+  // Sai da equipe: so o vinculo cai, a conta segue ativa (issue #22), e o
+  // reconvite nao pode valer antes do aceite so por isso.
   await asUser(t, adminId, async (client) => {
     await client.mutation(api.users.deactivate, { userId: brunoId });
     await client.action(api.users.invite, {
