@@ -146,7 +146,10 @@ async function toUserSummary(
     ativo: user.ativo && (Boolean(user.platform_admin) || vinculo !== null),
     permissions,
     moduleMap: permissionsToModuleMap(permissions),
-    ultimo_acesso_em: user.ultimo_acesso_em,
+    // O acesso e da conta, e ela entra por qualquer vinculo. Para quem saiu
+    // desta equipe, um acesso novo so pode ter sido noutra ONG — e o vinculo
+    // alheio nao se revela (issue #22).
+    ultimo_acesso_em: vinculo || !organizationId ? user.ultimo_acesso_em : undefined,
     criado_em: user.criado_em,
     veterinario: user.veterinario ?? false,
     // Do vinculo, nao da conta: sem vinculo com esta ONG nao ha preferencia

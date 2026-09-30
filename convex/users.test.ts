@@ -1581,3 +1581,36 @@ test("editar permissoes numa ONG nao toca o vinculo da mesma conta noutra", asyn
     ),
   ).toEqual(["dogs.read", "dogs.edit"]);
 });
+
+test("a ficha de quem saiu da equipe nao mostra o ultimo acesso da conta", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const carlaId = await seedUser(t, {
+    nome: "Carla Agente",
+    email: "carla@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  await asUser(t, adminId, async (client) => {
+    await client.mutation(api.users.deactivate, { userId: carlaId });
+  });
+
+  // Depois de sair, a conta so entra por outro vinculo: o ultimo acesso dela
+  // diria a esta ONG que a pessoa segue atuando noutra.
+  await t.run(async (ctx) => {
+    await ctx.db.patch(carlaId, { ultimo_acesso_em: Date.now() });
+  });
+
+  const { ficha, lista } = await asUser(t, adminId, async (client) => ({
+    ficha: await client.query(api.users.get, { userId: carlaId }),
+    lista: await client.query(api.users.list, {
+      paginationOpts: { numItems: 25, cursor: null },
+    }),
+  }));
+
+  expect(ficha.ativo).toBe(false);
+  expect(ficha).not.toHaveProperty("ultimo_acesso_em");
+  expect(lista.page.find((membro) => membro._id === carlaId)).not.toHaveProperty(
+    "ultimo_acesso_em",
+  );
+});
