@@ -1614,3 +1614,88 @@ test("a ficha de quem saiu da equipe nao mostra o ultimo acesso da conta", async
     "ultimo_acesso_em",
   );
 });
+
+test("conta desativada pela plataforma aceita o convite e continua inativa", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const dianaId = await t.run(async (ctx) => {
+    const dianaId = await ctx.db.insert("users", {
+      nome: "Diana",
+      name: "Diana",
+      email: "diana@ong.local",
+      organizacao: "Outra afiliação",
+      // `users.ativo` e da plataforma: foi ela quem desligou esta conta.
+      ativo: false,
+      criado_em: Date.now(),
+    });
+    await ctx.db.insert("authAccounts", {
+      userId: dianaId,
+      provider: "password",
+      providerAccountId: "diana@ong.local",
+      secret: "hash-da-senha-da-diana",
+    });
+    return dianaId;
+  });
+
+  await asUser(t, adminId, async (client) => {
+    await client.action(api.users.invite, {
+      nome: "Diana",
+      email: "diana@ong.local",
+      organizacao: "ONG OOPA",
+      permissions: ["dogs.read"],
+    });
+  });
+  const token = tokenDoUltimoConvite("diana@ong.local");
+  await t.action(api.users.acceptInvite, { token });
+
+  const depois = await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
+    return {
+      conta: await ctx.db.get("users", dianaId),
+      vinculo: await getMembership(ctx, dianaId, organizationId),
+    };
+  });
+  // O vinculo e da ONG e passa a valer; a conta segue como a plataforma deixou.
+  expect(depois.vinculo?.aceite).toBe("aceito");
+  expect(depois.conta?.ativo).toBe(false);
+});
+
+test("aceitar liga a conta que nasceu do convite", async () => {
+  const t = convexTest(schema, modules);
+  const token = "token-conta-nova";
+  const { userId } = await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
+    const userId = await ctx.db.insert("users", {
+      nome: "Elisa",
+      name: "Elisa",
+      email: "elisa@ong.local",
+      organizacao: "ONG OOPA",
+      ativo: false,
+      criado_em: Date.now(),
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: organizationId,
+      permissions: ["dogs.read"],
+      aceite: "pendente",
+    });
+    await ctx.db.insert("user_invites", {
+      organization_id: organizationId,
+      user_id: userId,
+      email: "elisa@ong.local",
+      conta_existente: false,
+      token_hash: await hashToken(token),
+      expires_at: Date.now() + INVITE_TTL_MS,
+      criado_em: Date.now(),
+      criado_por: userId,
+    });
+    return { userId };
+  });
+
+  // Direto na conclusao: o `createAccount` do Convex Auth tambem liga a conta,
+  // e o que se prova aqui e a regra do aceite, nao a dele.
+  await t.mutation(internal.users.completeInviteAcceptance, { token });
+
+  const conta = await t.run(async (ctx) => ctx.db.get("users", userId));
+  expect(conta?.ativo).toBe(true);
+});

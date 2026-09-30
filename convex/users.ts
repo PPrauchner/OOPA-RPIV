@@ -979,10 +979,10 @@ export const validateInviteToken = internalQuery({
 });
 
 /**
- * O fim do aceite, numa transacao so: a conta volta a valer, o vinculo passa a
- * valer e o token e gasto — os tres juntos ou nenhum. E aqui que `aceite`
- * deixa de ser `"pendente"`; ate entao a pessoa nao ve nada da ONG que
- * convidou.
+ * O fim do aceite, numa transacao so: a conta nascida do convite passa a
+ * valer, o vinculo passa a valer e o token e gasto — juntos ou nenhum. E aqui
+ * que `aceite` deixa de ser `"pendente"`; ate entao a pessoa nao ve nada da
+ * ONG que convidou.
  *
  * O token e conferido de novo porque dois aceites podem correr juntos: o
  * segundo a chegar aqui encontra o `used_at` do primeiro e e recusado.
@@ -999,11 +999,15 @@ export const completeInviteAcceptance = internalMutation({
     }
 
     const now = Date.now();
-    // A conta criada pelo convite nasce inativa, e aceitar e o que a liga.
-    // Tambem para conta que ja tem senha: ate a issue #22, sair do ultimo
-    // vinculo desativava a conta, e aceitar o convite e o que a traz de volta.
+    // A conta criada pelo convite nasce inativa, e aceitar e o que a liga — e
+    // so ela: e a que ainda nao tinha senha quando o convite saiu
+    // (`conta_existente`). Conta que ja existia fica como esta, porque
+    // `users.ativo` e decisao do administrador da plataforma, nunca de uma ONG
+    // (issue #22). Desativada por ele, a conta aceita o vinculo, que passa a
+    // valer, e continua sem entrar ate a plataforma reativa-la.
+    const nasceuDoConvite = invite.conta_existente !== true;
     await ctx.db.patch(user._id, {
-      ativo: true,
+      ...(nasceuDoConvite ? { ativo: true } : {}),
       ultimo_acesso_em: now,
       atualizado_em: now,
     });
