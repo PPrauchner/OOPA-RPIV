@@ -1,9 +1,10 @@
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { usePaginatedQuery_experimental, useQuery_experimental } from "convex/react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
 import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
 import { FilterBar } from "@/components/FilterBar";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import { PageHeader } from "@/components/PageHeader";
@@ -14,6 +15,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { usePermissions } from "@/hooks/usePermissions";
 
+/**
+ * A equipe e a lista de **vinculos** desta ONG, nao de contas: cada ficha mostra
+ * a situacao do vinculo com esta organizacao, e so dela (issue #22).
+ *
+ * As consultas usam a forma de objeto do Convex, que devolve o erro em vez de
+ * lanca-lo — e o que deixa a tela mostrar o estado de erro sem error boundary.
+ */
 export function TeamPage() {
   const { canAny } = usePermissions();
   const [search, setSearch] = useState("");
@@ -22,22 +30,22 @@ export function TeamPage() {
 
   const canView = canAny(["users.invite", "users.manage_permissions"]);
 
-  const organizations = useQuery(
-    api.users.listOrganizations,
-    canView ? {} : "skip",
-  );
+  const organizations = useQuery_experimental({
+    query: api.users.listOrganizations,
+    args: canView ? {} : "skip",
+  });
 
-  const { results, status, loadMore } = usePaginatedQuery(
-    api.users.list,
-    canView
+  const team = usePaginatedQuery_experimental({
+    query: api.users.list,
+    args: canView
       ? {
           search: search || undefined,
           ativo: ativo === "all" ? undefined : ativo === "active",
           organizacao: organizacao || undefined,
         }
       : "skip",
-    { initialNumItems: 25 },
-  );
+    initialNumItems: 25,
+  });
 
   if (!canView) {
     return <PermissionDenied />;
@@ -51,7 +59,7 @@ export function TeamPage() {
             <Link to="/team/invite">Convidar usuário</Link>
           </Button>
         }
-        description="Gerencie convites, permissões e status da equipe."
+        description="Quem tem vínculo com esta ONG: convites, permissões e desativação do vínculo."
         title="Equipe"
       />
 
@@ -87,7 +95,7 @@ export function TeamPage() {
             value={organizacao}
           >
             <option value="">Todas</option>
-            {(organizations ?? []).map((org) => (
+            {(organizations.status === "success" ? organizations.data : []).map((org) => (
               <option key={org} value={org}>
                 {org}
               </option>
@@ -96,16 +104,21 @@ export function TeamPage() {
         </div>
       </FilterBar>
 
-      {results === undefined ? (
+      {team.status === "error" ? (
+        <ErrorState
+          description="Verifique a conexão e tente de novo em instantes."
+          title="Não foi possível carregar a equipe"
+        />
+      ) : team.data === undefined ? (
         <LoadingSkeleton rows={4} />
-      ) : results.length === 0 ? (
+      ) : team.data.length === 0 ? (
         <EmptyState
           description="Ajuste os filtros ou convide o primeiro membro da equipe."
-          title="Nenhum usuário encontrado"
+          title="Nenhum membro encontrado"
         />
       ) : (
         <div className="grid gap-3">
-          {results.map((user) => (
+          {team.data.map((user) => (
             <Link
               className="flex items-start gap-3.5 rounded-xl border bg-card p-4 shadow-xs transition-colors hover:border-ring/40 hover:bg-accent/30"
               key={user._id}
@@ -130,16 +143,16 @@ export function TeamPage() {
                 }
                 variant="secondary"
               >
-                {user.ativo ? "Ativo" : "Inativo"}
+                {user.ativo ? "Vínculo ativo" : "Vínculo inativo"}
               </Badge>
             </Link>
           ))}
-          {status === "CanLoadMore" ? (
-            <Button className="min-h-11 self-start" onClick={() => loadMore(25)} variant="outline">
+          {team.canLoadMore ? (
+            <Button className="min-h-11 self-start" onClick={() => team.loadMore(25)} variant="outline">
               Carregar mais
             </Button>
           ) : null}
-          {status === "LoadingMore" ? <LoadingSkeleton rows={2} /> : null}
+          {team.status === "pending" ? <LoadingSkeleton rows={2} /> : null}
         </div>
       )}
     </section>

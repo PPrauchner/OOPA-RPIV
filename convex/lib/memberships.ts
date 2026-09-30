@@ -61,6 +61,24 @@ export async function getMembership(
     .unique();
 }
 
+/**
+ * A conta conta como membro desta ONG: vinculo efetivo **e** conta ativa — o
+ * mesmo criterio de `listOrganizationMembers`, para uma conta so. Nem
+ * `users.ativo` sozinho nem o texto livre de `users.organizacao` dizem isso: a
+ * conta segue ativa depois que a pessoa sai da ONG (issue #22).
+ */
+export async function isActiveOrganizationMember(
+  ctx: MembershipCtx,
+  user: Doc<"users">,
+  organizationId: Id<"organizations">,
+): Promise<boolean> {
+  if (!user.ativo) {
+    return false;
+  }
+  const membership = await getMembership(ctx, user._id, organizationId);
+  return membership !== null && isMembershipEffective(membership);
+}
+
 export async function listUserMemberships(
   ctx: MembershipCtx,
   userId: Id<"users">,

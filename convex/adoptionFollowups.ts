@@ -7,7 +7,7 @@ import { fanOutNotification } from "./lib/notifications";
 import { createAdoptionFollowupVisit } from "./lib/adoptions";
 import { addCalendarMonths } from "./lib/adoptionFollowups";
 import { requirePermission } from "./lib/auth";
-import { listOrganizationUsers } from "./lib/memberships";
+import { isActiveOrganizationMember, listOrganizationUsers } from "./lib/memberships";
 import { recordAudit } from "./audit";
 import {
   adoptionFollowupStatusValidator,
@@ -76,18 +76,6 @@ function dueDelayInDays(
   return Math.max(0, Math.floor((now - dueAt) / DAY_IN_MS));
 }
 
-async function getAdoptionOwner(
-  ctx: Pick<QueryCtx, "db">,
-  followup: Doc<"adoption_followups">,
-): Promise<Doc<"users"> | null> {
-  const adoption = await ctx.db.get("occurrences", followup.occurrence_id_adocao);
-  if (!adoption?.registrado_por) {
-    return null;
-  }
-
-  return await ctx.db.get("users", adoption.registrado_por);
-}
-
 async function buildFollowupItem(
   ctx: Pick<QueryCtx, "db">,
   followup: Doc<"adoption_followups">,
@@ -135,8 +123,12 @@ async function buildFollowupItem(
 
 /**
  * Quem "assina" o que a rotina diaria faz. Preferencia para quem registrou a
- * adocao; se essa conta saiu, qualquer conta ativa da **mesma ONG** do
- * acompanhamento — nunca de outra.
+ * adocao, enquanto ainda for da equipe; se essa pessoa saiu, qualquer membro
+ * da **mesma ONG** do acompanhamento — nunca de outra.
+ *
+ * "Ainda e da equipe" e o vinculo efetivo com a ONG do acompanhamento, nao
+ * `users.ativo`: desativar um membro desativa so o vinculo (issue #22), e a
+ * conta de quem saiu segue ativa.
  */
 async function getAutomationActor(
   ctx: MutationCtx,
@@ -148,12 +140,12 @@ async function getAutomationActor(
   }
 
   const registeredBy = await ctx.db.get("users", adoption.registrado_por);
-  if (registeredBy?.ativo) {
-    return registeredBy;
-  }
-
   if (!registeredBy) {
     return null;
+  }
+
+  if (await isActiveOrganizationMember(ctx, registeredBy, followup.organization_id)) {
+    return registeredBy;
   }
 
   const colegas = await listOrganizationUsers(ctx, followup.organization_id);
@@ -187,21 +179,11 @@ export const list = orgQuery({
           );
 
     const result = await baseQuery.order("asc").paginate(args.paginationOpts);
-    const visibleFollowups = [] as Doc<"adoption_followups">[];
-
-    for (const followup of result.page) {
-      if (args.dogId && followup.dog_id !== args.dogId) {
-        continue;
-      }
-      if (args.status && followup.status !== args.status) {
-        continue;
-      }
-
-      const owner = await getAdoptionOwner(ctx, followup);
-      if (owner?.organizacao === actor.organizacao) {
-        visibleFollowups.push(followup);
-      }
-    }
+    // O indice ja restringe o animal ou o status; so o status pedido junto
+    // com o animal fica de fora dele e precisa do filtro na pagina.
+    const visibleFollowups = args.status
+      ? result.page.filter((followup) => followup.status === args.status)
+      : result.page;
 
     const page = await Promise.all(
       visibleFollowups.map((followup) =>
@@ -237,8 +219,9 @@ export const get = orgQuery({
       return null;
     }
 
-    const owner = await getAdoptionOwner(ctx, followup);
-    if (owner?.organizacao !== actor.organizacao) {
+    // O acompanhamento e da ONG que o gravou — nao da afiliacao em texto livre
+    // de quem registrou a adocao, que acompanha a conta entre ONGs.
+    if (followup.organization_id !== ctx.organizationId) {
       throw notFound("Acompanhamento pós-adoção");
     }
 
@@ -267,8 +250,7 @@ export const registerContact = orgMutation({
       throw notFound("Acompanhamento pós-adoção");
     }
 
-    const owner = await getAdoptionOwner(ctx, followup);
-    if (owner?.organizacao !== actor.organizacao) {
+    if (followup.organization_id !== organizationId) {
       throw notFound("Acompanhamento pós-adoção");
     }
     if (followup.status !== "pendente") {

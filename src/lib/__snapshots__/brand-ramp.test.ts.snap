@@ -1,0 +1,183 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`amostra para revisao visual > azul #1f5ca8 1`] = `
+{
+  "dark": {
+    "--accent": "oklch(0.337 0.045 261.1)",
+    "--accent-foreground": "oklch(0.93 0.03 274.1)",
+    "--primary": "oklch(0.74 0.115 266.1)",
+    "--primary-foreground": "oklch(0.21 0.028 248.1)",
+    "--ring": "oklch(0.7 0.1 264.1)",
+    "--sidebar-primary": "oklch(0.74 0.115 266.1)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 248.1)",
+    "--sidebar-ring": "oklch(0.74 0.115 266.1)",
+  },
+  "hue": 256.1,
+  "light": {
+    "--accent": "oklch(0.916 0.04 274.1)",
+    "--accent-foreground": "oklch(0.355 0.06 251.1)",
+    "--primary": "oklch(0.552 0.118 256.1)",
+    "--primary-foreground": "oklch(0.985 0.007 280.1)",
+    "--ring": "oklch(0.613 0.11 258.1)",
+    "--sidebar-primary": "oklch(0.72 0.115 264.1)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 248.1)",
+    "--sidebar-ring": "oklch(0.72 0.115 264.1)",
+  },
+}
+`;
+
+exports[`amostra para revisao visual > caramelo padrao 1`] = `
+{
+  "dark": {
+    "--accent": "oklch(0.34 0.045 65)",
+    "--accent-foreground": "oklch(0.93 0.03 78)",
+    "--primary": "oklch(0.74 0.115 70)",
+    "--primary-foreground": "oklch(0.21 0.028 52)",
+    "--ring": "oklch(0.7 0.1 68)",
+    "--sidebar-primary": "oklch(0.74 0.115 70)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 52)",
+    "--sidebar-ring": "oklch(0.74 0.115 70)",
+  },
+  "hue": 60,
+  "light": {
+    "--accent": "oklch(0.915 0.045 78)",
+    "--accent-foreground": "oklch(0.36 0.06 55)",
+    "--primary": "oklch(0.56 0.118 60)",
+    "--primary-foreground": "oklch(0.985 0.012 84)",
+    "--ring": "oklch(0.62 0.11 62)",
+    "--sidebar-primary": "oklch(0.72 0.115 68)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 52)",
+    "--sidebar-ring": "oklch(0.72 0.115 68)",
+  },
+}
+`;
+
+exports[`amostra para revisao visual > muito clara, creme #fff4c2 1`] = `
+{
+  "dark": {
+    "--accent": "oklch(0.336 0.045 102.1)",
+    "--accent-foreground": "oklch(0.93 0.03 115.1)",
+    "--primary": "oklch(0.74 0.115 107.1)",
+    "--primary-foreground": "oklch(0.21 0.028 89.1)",
+    "--ring": "oklch(0.7 0.1 105.1)",
+    "--sidebar-primary": "oklch(0.74 0.115 107.1)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 89.1)",
+    "--sidebar-ring": "oklch(0.74 0.115 107.1)",
+  },
+  "hue": 97.1,
+  "light": {
+    "--accent": "oklch(0.915 0.045 115.1)",
+    "--accent-foreground": "oklch(0.358 0.06 92.1)",
+    "--primary": "oklch(0.55 0.113 97.1)",
+    "--primary-foreground": "oklch(0.985 0.012 121.1)",
+    "--ring": "oklch(0.611 0.11 99.1)",
+    "--sidebar-primary": "oklch(0.72 0.115 105.1)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 89.1)",
+    "--sidebar-ring": "oklch(0.72 0.115 105.1)",
+  },
+}
+`;
+
+exports[`amostra para revisao visual > muito escura, berinjela #1a1033 1`] = `
+{
+  "dark": {
+    "--accent": "oklch(0.34 0.045 298)",
+    "--accent-foreground": "oklch(0.931 0.03 311)",
+    "--primary": "oklch(0.746 0.115 303)",
+    "--primary-foreground": "oklch(0.21 0.028 285)",
+    "--ring": "oklch(0.704 0.1 301)",
+    "--sidebar-primary": "oklch(0.746 0.115 303)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 285)",
+    "--sidebar-ring": "oklch(0.746 0.115 303)",
+  },
+  "hue": 293,
+  "light": {
+    "--accent": "oklch(0.919 0.045 311)",
+    "--accent-foreground": "oklch(0.36 0.06 288)",
+    "--primary": "oklch(0.56 0.118 293)",
+    "--primary-foreground": "oklch(0.985 0.01 317)",
+    "--ring": "oklch(0.62 0.11 295)",
+    "--sidebar-primary": "oklch(0.725 0.115 301)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 285)",
+    "--sidebar-ring": "oklch(0.725 0.115 301)",
+  },
+}
+`;
+
+exports[`amostra para revisao visual > muito saturada, amarelo #ffff00 1`] = `
+{
+  "dark": {
+    "--accent": "oklch(0.335 0.045 114.8)",
+    "--accent-foreground": "oklch(0.93 0.03 127.8)",
+    "--primary": "oklch(0.74 0.115 119.8)",
+    "--primary-foreground": "oklch(0.21 0.028 101.8)",
+    "--ring": "oklch(0.7 0.1 117.8)",
+    "--sidebar-primary": "oklch(0.74 0.115 119.8)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 101.8)",
+    "--sidebar-ring": "oklch(0.74 0.115 119.8)",
+  },
+  "hue": 109.8,
+  "light": {
+    "--accent": "oklch(0.915 0.045 127.8)",
+    "--accent-foreground": "oklch(0.357 0.06 104.8)",
+    "--primary": "oklch(0.547 0.118 109.8)",
+    "--primary-foreground": "oklch(0.985 0.012 133.8)",
+    "--ring": "oklch(0.608 0.11 111.8)",
+    "--sidebar-primary": "oklch(0.72 0.115 117.8)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 101.8)",
+    "--sidebar-ring": "oklch(0.72 0.115 117.8)",
+  },
+}
+`;
+
+exports[`amostra para revisao visual > muito saturada, magenta #ff00ff 1`] = `
+{
+  "dark": {
+    "--accent": "oklch(0.34 0.045 333.4)",
+    "--accent-foreground": "oklch(0.93 0.03 346.4)",
+    "--primary": "oklch(0.75 0.115 338.4)",
+    "--primary-foreground": "oklch(0.21 0.028 320.4)",
+    "--ring": "oklch(0.708 0.1 336.4)",
+    "--sidebar-primary": "oklch(0.75 0.115 338.4)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 320.4)",
+    "--sidebar-ring": "oklch(0.75 0.115 338.4)",
+  },
+  "hue": 328.4,
+  "light": {
+    "--accent": "oklch(0.92 0.045 346.4)",
+    "--accent-foreground": "oklch(0.36 0.06 323.4)",
+    "--primary": "oklch(0.56 0.118 328.4)",
+    "--primary-foreground": "oklch(0.985 0.008 352.4)",
+    "--ring": "oklch(0.62 0.11 330.4)",
+    "--sidebar-primary": "oklch(0.729 0.115 336.4)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 320.4)",
+    "--sidebar-ring": "oklch(0.729 0.115 336.4)",
+  },
+}
+`;
+
+exports[`amostra para revisao visual > muito saturada, verde #00ff00 1`] = `
+{
+  "dark": {
+    "--accent": "oklch(0.332 0.045 147.5)",
+    "--accent-foreground": "oklch(0.93 0.03 160.5)",
+    "--primary": "oklch(0.74 0.115 152.5)",
+    "--primary-foreground": "oklch(0.21 0.028 134.5)",
+    "--ring": "oklch(0.7 0.1 150.5)",
+    "--sidebar-primary": "oklch(0.74 0.115 152.5)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 134.5)",
+    "--sidebar-ring": "oklch(0.74 0.115 152.5)",
+  },
+  "hue": 142.5,
+  "light": {
+    "--accent": "oklch(0.915 0.045 160.5)",
+    "--accent-foreground": "oklch(0.354 0.06 137.5)",
+    "--primary": "oklch(0.539 0.118 142.5)",
+    "--primary-foreground": "oklch(0.985 0.012 166.5)",
+    "--ring": "oklch(0.601 0.11 144.5)",
+    "--sidebar-primary": "oklch(0.72 0.115 150.5)",
+    "--sidebar-primary-foreground": "oklch(0.21 0.028 134.5)",
+    "--sidebar-ring": "oklch(0.72 0.115 150.5)",
+  },
+}
+`;

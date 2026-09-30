@@ -42,7 +42,6 @@ import {
   getMembership,
   insertMembership,
   isMembershipEffective,
-  listActiveMemberships,
   listEligibleMemberships,
   listOrganizationUsers,
   resolveDefaultMembership,
@@ -147,7 +146,10 @@ async function toUserSummary(
     ativo: user.ativo && (Boolean(user.platform_admin) || vinculo !== null),
     permissions,
     moduleMap: permissionsToModuleMap(permissions),
-    ultimo_acesso_em: user.ultimo_acesso_em,
+    // O acesso e da conta, e ela entra por qualquer vinculo. Para quem saiu
+    // desta equipe, um acesso novo so pode ter sido noutra ONG — e o vinculo
+    // alheio nao se revela (issue #22).
+    ultimo_acesso_em: vinculo || !organizationId ? user.ultimo_acesso_em : undefined,
     criado_em: user.criado_em,
     veterinario: user.veterinario ?? false,
     // Do vinculo, nao da conta: sem vinculo com esta ONG nao ha preferencia
@@ -544,9 +546,10 @@ export const createInvite = internalMutation({
       }));
 
     // A pendencia do convite mora no vinculo (`aceite: "pendente"`), e so
-    // nele: `users.ativo` tambem cai quando a pessoa sai do ultimo vinculo, e
-    // usa-lo como sinal daria vinculo valendo a quem foi desativado e
-    // reconvidado, antes de qualquer aceite dela.
+    // nele: `users.ativo` e da conta e nao diz nada sobre esta ONG — ela segue
+    // ativa depois que a pessoa sai da equipe (issue #22). Usa-lo como sinal
+    // daria vinculo valendo a quem foi desativado e reconvidado, antes de
+    // qualquer aceite dela.
     if (vinculoAtual) {
       // Reconvite: inserir outro vinculo deixaria dois com a mesma ONG — e
       // `getMembership` le por `.unique()`. Renovar este reemite o convite e
@@ -812,8 +815,9 @@ export const deactivate = orgMutation({
       throw notFound("Usuário");
     }
 
-    // Sem o vinculo efetivo, a guarda do ultimo gerente passaria trivialmente e
-    // a desativacao atingiria a conta em **todas** as ONGs dela.
+    // So se desativa quem esta na equipe: sem vinculo efetivo com esta ONG nao
+    // ha o que desativar aqui, e a guarda do ultimo gerente abaixo passaria
+    // trivialmente.
     const membership = await getMembership(
       ctx,
       args.userId,
@@ -841,27 +845,15 @@ export const deactivate = orgMutation({
       }
     }
 
-    const now = Date.now();
-
-    // Quem sai e o **vinculo**: a conta e global, e a ONG que desativa nao pode
-    // derrubar o acesso da pessoa nas outras organizacoes dela.
+    // Quem sai e o **vinculo**, e so ele (issue #22): a conta e global, e
+    // nenhuma ONG a desativa — nem quando este era o ultimo vinculo dela. Isso
+    // e do administrador da plataforma. Sem vinculo efetivo, a conta entra e
+    // fica sem ONG ativa, estado que a sessao ja sabe mostrar.
     await ctx.db.patch(membership._id, {
       ativo: false,
-      atualizado_em: now,
+      atualizado_em: Date.now(),
       atualizado_por: actor._id,
     });
-
-    // Sem nenhum vinculo sobrando, a conta autenticaria sem pertencer a ONG
-    // nenhuma — um estado que o dominio nao tem. Ai a desativacao alcanca a
-    // conta, que e exatamente o que ela ja fazia quando so havia uma ONG.
-    const vinculosRestantes = await listActiveMemberships(ctx, args.userId);
-    if (vinculosRestantes.length === 0) {
-      await ctx.db.patch(args.userId, {
-        ativo: false,
-        atualizado_em: now,
-        atualizado_por: actor._id,
-      });
-    }
 
     await recordAudit(ctx, {
       organizationId,
@@ -989,10 +981,10 @@ export const validateInviteToken = internalQuery({
 });
 
 /**
- * O fim do aceite, numa transacao so: a conta volta a valer, o vinculo passa a
- * valer e o token e gasto — os tres juntos ou nenhum. E aqui que `aceite`
- * deixa de ser `"pendente"`; ate entao a pessoa nao ve nada da ONG que
- * convidou.
+ * O fim do aceite, numa transacao so: a conta nascida do convite passa a
+ * valer, o vinculo passa a valer e o token e gasto — juntos ou nenhum. E aqui
+ * que `aceite` deixa de ser `"pendente"`; ate entao a pessoa nao ve nada da
+ * ONG que convidou.
  *
  * O token e conferido de novo porque dois aceites podem correr juntos: o
  * segundo a chegar aqui encontra o `used_at` do primeiro e e recusado.
@@ -1009,10 +1001,15 @@ export const completeInviteAcceptance = internalMutation({
     }
 
     const now = Date.now();
-    // Tambem para conta que ja tem senha: quem saiu do ultimo vinculo teve a
-    // conta desativada, e aceitar o convite e o que a traz de volta.
+    // A conta criada pelo convite nasce inativa, e aceitar e o que a liga — e
+    // so ela: e a que ainda nao tinha senha quando o convite saiu
+    // (`conta_existente`). Conta que ja existia fica como esta, porque
+    // `users.ativo` e decisao do administrador da plataforma, nunca de uma ONG
+    // (issue #22). Desativada por ele, a conta aceita o vinculo, que passa a
+    // valer, e continua sem entrar ate a plataforma reativa-la.
+    const nasceuDoConvite = invite.conta_existente !== true;
     await ctx.db.patch(user._id, {
-      ativo: true,
+      ...(nasceuDoConvite ? { ativo: true } : {}),
       ultimo_acesso_em: now,
       atualizado_em: now,
     });
@@ -1243,5 +1240,65 @@ export const getResetPreview = query({
       return { status: "expired" as const };
     }
     return { status: "valid" as const };
+  },
+});
+
+/** Contas por lote na migracao abaixo — cabe folgado nos limites de uma mutation. */
+const LEGACY_REACTIVATION_BATCH = 100;
+
+/**
+ * Migracao unica (issue #22): religa as contas que a regra antiga derrubou.
+ *
+ * Ate a #22, `deactivate` gravava `users.ativo = false` quando a pessoa saia do
+ * ultimo vinculo, e aceitar um convite era o que a religava. Hoje so a
+ * plataforma desativa conta, e o aceite nao religa conta que ja existia
+ * (`completeInviteAcceptance`). Sem esta migracao, quem caiu pela regra antiga
+ * e foi reconvidado aceita o vinculo, continua sem entrar e aparece como
+ * "Vinculo inativo" mesmo com vinculo efetivo.
+ *
+ * O criterio e conta inativa **que ja tem senha**. O cascade desativava o
+ * vinculo antes de derrubar a conta, entao a conta legada costuma estar com o
+ * vinculo tambem inativo — filtrar por vinculo efetivo a deixaria de fora. E a
+ * senha basta para separa-la: o cadastro aberto e recusado, a conta nascida do
+ * convite so ganha senha no aceite, que ja a cria ativa, e a plataforma ainda
+ * nao desativa conta. Conta inativa sem senha e convite em aberto e fica como
+ * esta. Idempotente: rodar de novo nao encontra mais ninguem a religar —
+ * enquanto a plataforma nao desativar contas; depois disso, rodar de novo
+ * religaria as que ela desligou.
+ *
+ * Percorre `by_active` em lotes e agenda o proximo ate o fim. Rodar uma vez
+ * por deployment, depois do deploy desta versao:
+ *
+ *     npx convex run users:reactivateLegacyDeactivatedAccounts '{}'
+ *
+ * (com `--prod` para producao). O retorno e so do primeiro lote; os demais
+ * rodam agendados.
+ */
+export const reactivateLegacyDeactivatedAccounts = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  returns: v.object({ reativadas: v.number(), isDone: v.boolean() }),
+  handler: async (ctx, args) => {
+    const lote = await ctx.db
+      .query("users")
+      .withIndex("by_active", (q) => q.eq("ativo", false))
+      .paginate({ numItems: LEGACY_REACTIVATION_BATCH, cursor: args.cursor ?? null });
+
+    const now = Date.now();
+    let reativadas = 0;
+    for (const user of lote.page) {
+      if (!user.email || !(await hasPasswordCredential(ctx, user.email))) {
+        continue;
+      }
+      await ctx.db.patch(user._id, { ativo: true, atualizado_em: now });
+      reativadas += 1;
+    }
+
+    if (!lote.isDone) {
+      await ctx.scheduler.runAfter(0, internal.users.reactivateLegacyDeactivatedAccounts, {
+        cursor: lote.continueCursor,
+      });
+    }
+
+    return { reativadas, isDone: lote.isDone };
   },
 });

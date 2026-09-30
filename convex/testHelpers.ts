@@ -174,13 +174,11 @@ async function insertBairroInOrganization(
 }
 
 /**
- * `organizacao` e o campo legado, texto livre, e ainda e comparacao de
- * autorizacao viva em `adoptions`, `appointments` e `adoptionFollowups`
- * (`owner.organizacao === actor.organizacao`). Enquanto essas comparacoes
- * existirem, grava-lo fixo faria os usuarios das duas ONGs do harness
- * compartilha-lo — e qualquer sonda sobre esses dominios cairia no ramo
- * permissivo, recebendo verde falso exatamente onde o isolamento ainda nao
- * existe. Por isso o nome vem da organizacao montada.
+ * `organizacao` e o campo legado, texto livre da conta. Nenhuma autorizacao o
+ * compara mais — quem diz de qual ONG a pessoa e e o vinculo (issue #22) —,
+ * mas ele segue vindo do nome da organizacao montada para a fixture parecer
+ * dado real. Teste que precise da afiliacao divergente a grava por conta
+ * propria.
  */
 async function insertUserInOrganization(
   ctx: MutationCtx,
