@@ -1293,7 +1293,7 @@ test("desativar alcanca so o vinculo com a ONG do ator", async () => {
   ).toEqual(["dogs.read", "dogs.edit"]);
 });
 
-test("desativar o ultimo vinculo desativa tambem a conta", async () => {
+test("desativar o ultimo vinculo nao derruba a conta", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);
   const brunoId = await seedUser(t, {
@@ -1314,9 +1314,15 @@ test("desativar o ultimo vinculo desativa tambem a conta", async () => {
       .collect(),
   }));
 
-  // Conta que nao pertence a ONG nenhuma nao autentica.
-  expect(conta?.ativo).toBe(false);
+  // A ONG desativa o vinculo dela; a conta so o administrador da plataforma
+  // desativa. Sem vinculo efetivo, a conta entra e nao tem ONG ativa.
+  expect(conta?.ativo).toBe(true);
   expect(vinculos.map((vinculo) => vinculo.ativo)).toEqual([false]);
+  expect(
+    await asUser(t, brunoId, async (client) =>
+      client.query(api.users.activeOrganization, {}),
+    ),
+  ).toBeNull();
 });
 
 test("setVeterinario alcanca so quem tem vinculo com a ONG do ator", async () => {

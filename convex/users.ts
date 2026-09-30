@@ -42,7 +42,6 @@ import {
   getMembership,
   insertMembership,
   isMembershipEffective,
-  listActiveMemberships,
   listEligibleMemberships,
   listOrganizationUsers,
   resolveDefaultMembership,
@@ -841,27 +840,15 @@ export const deactivate = orgMutation({
       }
     }
 
-    const now = Date.now();
-
-    // Quem sai e o **vinculo**: a conta e global, e a ONG que desativa nao pode
-    // derrubar o acesso da pessoa nas outras organizacoes dela.
+    // Quem sai e o **vinculo**, e so ele (issue #22): a conta e global, e
+    // nenhuma ONG a desativa — nem quando este era o ultimo vinculo dela. Isso
+    // e do administrador da plataforma. Sem vinculo efetivo, a conta entra e
+    // fica sem ONG ativa, estado que a sessao ja sabe mostrar.
     await ctx.db.patch(membership._id, {
       ativo: false,
-      atualizado_em: now,
+      atualizado_em: Date.now(),
       atualizado_por: actor._id,
     });
-
-    // Sem nenhum vinculo sobrando, a conta autenticaria sem pertencer a ONG
-    // nenhuma — um estado que o dominio nao tem. Ai a desativacao alcanca a
-    // conta, que e exatamente o que ela ja fazia quando so havia uma ONG.
-    const vinculosRestantes = await listActiveMemberships(ctx, args.userId);
-    if (vinculosRestantes.length === 0) {
-      await ctx.db.patch(args.userId, {
-        ativo: false,
-        atualizado_em: now,
-        atualizado_por: actor._id,
-      });
-    }
 
     await recordAudit(ctx, {
       organizationId,
@@ -1009,8 +996,9 @@ export const completeInviteAcceptance = internalMutation({
     }
 
     const now = Date.now();
-    // Tambem para conta que ja tem senha: quem saiu do ultimo vinculo teve a
-    // conta desativada, e aceitar o convite e o que a traz de volta.
+    // A conta criada pelo convite nasce inativa, e aceitar e o que a liga.
+    // Tambem para conta que ja tem senha: ate a issue #22, sair do ultimo
+    // vinculo desativava a conta, e aceitar o convite e o que a traz de volta.
     await ctx.db.patch(user._id, {
       ativo: true,
       ultimo_acesso_em: now,
