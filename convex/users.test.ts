@@ -939,6 +939,109 @@ test("aceitar convite de conta existente efetiva o vinculo sem criar senha", asy
   ).toEqual(["dogs.edit"]);
 });
 
+test("convite a conta ativa noutra ONG so vale depois do aceite, e sem tocar a senha", async () => {
+  const t = convexTest(schema, modules);
+  const carlaId = await seedUser(t, {
+    nome: "Carla Agente",
+    email: "carla@ong.local",
+    permissions: ["dogs.read"],
+  });
+
+  const { oopaId, vizinhaId, gerenteId } = await t.run(async (ctx) => {
+    await ctx.db.insert("authAccounts", {
+      userId: carlaId,
+      provider: "password",
+      providerAccountId: "carla@ong.local",
+      secret: "hash-da-senha-da-carla",
+    });
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    const gerenteId = await ctx.db.insert("users", {
+      nome: "Gerente Vizinha",
+      name: "Gerente Vizinha",
+      email: "gerente@vizinha.local",
+      organizacao: "ONG Vizinha",
+      ativo: true,
+      criado_em: Date.now(),
+    });
+    await insertMembership(ctx, {
+      user_id: gerenteId,
+      organization_id: vizinhaId,
+      permissions: ["users.invite", "users.manage_permissions"],
+    });
+    return { oopaId: await ensureTestOrganization(ctx), vizinhaId, gerenteId };
+  });
+
+  const estado = () =>
+    t.run(async (ctx) => ({
+      contas: await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", "carla@ong.local"))
+        .collect(),
+      credenciais: (
+        await ctx.db
+          .query("authAccounts")
+          .withIndex("providerAndAccountId", (q) =>
+            q.eq("provider", "password").eq("providerAccountId", "carla@ong.local"),
+          )
+          .collect()
+      ).map((credencial) => credencial.secret),
+      permissoesOopa: await resolveMembershipPermissions(ctx, carlaId, oopaId),
+      permissoesVizinha: await resolveMembershipPermissions(ctx, carlaId, vizinhaId),
+    }));
+  const ongsDaCarla = () =>
+    asUser(t, carlaId, async (client) =>
+      (await client.query(api.users.myOrganizations, {})).map((ong) => ong.slug),
+    );
+
+  await asUser(t, gerenteId, async (client) => {
+    await client.action(api.users.invite, {
+      nome: "Carla Agente",
+      email: "carla@ong.local",
+      organizacao: "ONG Vizinha",
+      permissions: ["dogs.read", "dogs.edit"],
+    });
+  });
+
+  // Pendente: a conta e a senha seguem as mesmas, e a ONG Vizinha ainda nao
+  // e porta nenhuma — nem no seletor, nem trocando para ela a forca.
+  const pendente = await estado();
+  expect(pendente.contas).toHaveLength(1);
+  expect(pendente.credenciais).toEqual(["hash-da-senha-da-carla"]);
+  expect(pendente.permissoesVizinha).toEqual([]);
+  expect(pendente.permissoesOopa).toEqual(["dogs.read"]);
+  expect(await ongsDaCarla()).not.toContain("ong-vizinha");
+  await expect(
+    asUser(t, carlaId, (client) =>
+      client.mutation(api.users.setActiveOrganization, { organizationId: vizinhaId }),
+    ),
+  ).rejects.toThrow(/permissão/i);
+
+  // Uma senha que chegue no aceite de quem ja tem conta e ignorada: aceitar
+  // um convite nao e caminho para trocar a senha de ninguem.
+  await t.action(api.users.acceptInvite, {
+    token: tokenDoUltimoConvite("carla@ong.local"),
+    password: "senha-que-nao-deve-valer",
+  });
+
+  const aceito = await estado();
+  expect(aceito.contas).toHaveLength(1);
+  expect(aceito.credenciais).toEqual(["hash-da-senha-da-carla"]);
+  expect(aceito.permissoesVizinha).toEqual(["dogs.read", "dogs.edit"]);
+  expect(aceito.permissoesOopa).toEqual(["dogs.read"]);
+  expect(await ongsDaCarla()).toContain("ong-vizinha");
+  await asUser(t, carlaId, (client) =>
+    client.mutation(api.users.setActiveOrganization, { organizationId: vizinhaId }),
+  );
+  expect(
+    (await asUser(t, carlaId, (client) => client.query(api.users.activeOrganization, {})))
+      ?.slug,
+  ).toBe("ong-vizinha");
+});
+
 test("o log de convite aceito cai na ONG do convite, nao na ONG ativa da conta", async () => {
   const t = convexTest(schema, modules);
   const carlaId = await seedUser(t, {
