@@ -98,10 +98,18 @@ export async function asUser<TReturn>(
   return await run(client);
 }
 
-export async function storeTestImage(t: ConvexTestClient): Promise<Id<"_storage">> {
+/**
+ * `marker` distingue arquivos entre si: a URL do storage no convex-test e o
+ * sha256 do conteudo, entao dois PNGs identicos respondem a mesma URL e um
+ * teste de isolamento nao conseguiria afirmar que cada ONG recebeu o seu.
+ */
+export async function storeTestImage(
+  t: ConvexTestClient,
+  marker = 0,
+): Promise<Id<"_storage">> {
   return await t.run(async (ctx) => {
     const file = new File(
-      [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])],
+      [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, marker])],
       "test.png",
       {
         type: "image/png",
