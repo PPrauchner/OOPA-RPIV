@@ -815,8 +815,9 @@ export const deactivate = orgMutation({
       throw notFound("Usuário");
     }
 
-    // Sem o vinculo efetivo, a guarda do ultimo gerente passaria trivialmente e
-    // a desativacao atingiria a conta em **todas** as ONGs dela.
+    // So se desativa quem esta na equipe: sem vinculo efetivo com esta ONG nao
+    // ha o que desativar aqui, e a guarda do ultimo gerente abaixo passaria
+    // trivialmente.
     const membership = await getMembership(
       ctx,
       args.userId,
