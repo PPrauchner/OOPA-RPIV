@@ -10,6 +10,7 @@ import {
   ensureSeeds,
   seedAdmin,
   seedOrganization,
+  seedTwoOrganizations,
   seedUser,
   storeTestImage,
 } from "./testHelpers";
@@ -382,4 +383,49 @@ test("a ONG vê o acompanhamento mesmo quando a afiliação textual de quem regi
     ctx.db.get("adoption_followups", initial._id),
   );
   expect(updated?.status).toBe("contatado");
+});
+
+test("automação não assina em nome de quem registrou a adoção e só é de outra ONG", async () => {
+  const t = convexTest(schema, modules);
+  const { a, b } = await seedTwoOrganizations(t);
+  await ensureSeeds(t);
+  const { dogId, occurrenceId } = await createAdoption(
+    t,
+    a.adminId,
+    Date.UTC(2026, 0, 31),
+  );
+  // A conta que consta como autora da adoção tem vínculo só com a ONG B, e
+  // ativo lá: `users.ativo` e o vínculo de B não dizem nada sobre a ONG A.
+  const initial = await t.run(async (ctx) => {
+    await ctx.db.patch(occurrenceId, { registrado_por: b.volunteerId });
+    return await ctx.db
+      .query("adoption_followups")
+      .withIndex("by_organization_and_adoption_occurrence", (q) =>
+        q
+          .eq("organization_id", a.organizationId)
+          .eq("occurrence_id_adocao", occurrenceId),
+      )
+      .unique();
+  });
+  if (!initial) {
+    throw new Error("Acompanhamento inicial não encontrado");
+  }
+
+  const run = await t.mutation(internal.adoptionFollowups.runDaily, {
+    agora: initial.data_prevista + 7 * 24 * 60 * 60 * 1000,
+  });
+  expect(run.automaticVisits).toBe(1);
+
+  const updated = await t.run(async (ctx) =>
+    ctx.db.get("adoption_followups", initial._id),
+  );
+  const visitId = updated?.ocorrencia_visita_id;
+  if (!visitId) {
+    throw new Error("Visita automática não criada");
+  }
+  const visit = await t.run(async (ctx) => ctx.db.get("occurrences", visitId));
+  expect(visit?.dog_id).toBe(dogId);
+  expect(visit?.registrado_por).toBeDefined();
+  expect(visit?.registrado_por).not.toBe(b.volunteerId);
+  expect(updated?.atualizado_por).not.toBe(b.volunteerId);
 });
