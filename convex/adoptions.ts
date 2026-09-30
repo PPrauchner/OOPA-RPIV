@@ -90,12 +90,13 @@ export const evaluatePerson = orgQuery({
     }
 
     const dog = await ctx.db.get("dogs", args.dogId);
-    if (!dog) {
+    // Recusa da mesma forma que "não existe" para não revelar recursos alheios
+    if (!dog || dog.organization_id !== organizationId) {
       throw notFound("Cão");
     }
 
     const person = await ctx.db.get("people", args.personId);
-    if (!person) {
+    if (!person || person.organization_id !== organizationId) {
       throw notFound("Pessoa");
     }
 
@@ -144,6 +145,10 @@ export const create = orgMutation({
       throw notFound("Cão");
     }
 
+    if (dog.organization_id !== organizationId) {
+      throw forbidden();
+    }
+
     if (dog.status_atual !== "na_ong") {
       throw validationError("Animal não está disponível para adoção.");
     }
@@ -151,6 +156,10 @@ export const create = orgMutation({
     const person = await ctx.db.get("people", args.personId);
     if (!person) {
       throw notFound("Pessoa");
+    }
+
+    if (person.organization_id !== organizationId) {
+      throw forbidden();
     }
 
     const responsavel = await ctx.db.get("users", args.responsavel_ong_user_id);
@@ -295,7 +304,7 @@ export const transferTutor = orgMutation({
     requirePermission(actor, "occurrences.create_adocao");
 
     const dog = await ctx.db.get("dogs", args.dogId);
-    if (!dog) {
+    if (!dog || dog.organization_id !== organizationId) {
       throw notFound("Cão");
     }
 
@@ -304,7 +313,7 @@ export const transferTutor = orgMutation({
     }
 
     const newPerson = await ctx.db.get("people", args.newPersonId);
-    if (!newPerson) {
+    if (!newPerson || newPerson.organization_id !== organizationId) {
       throw notFound("Pessoa");
     }
 

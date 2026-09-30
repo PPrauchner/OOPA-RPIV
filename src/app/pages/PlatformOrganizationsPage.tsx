@@ -1,12 +1,24 @@
-import { useQuery } from "convex/react";
-import { Building2Icon, PlusIcon } from "lucide-react";
+import { useMutation, useQuery } from "convex/react";
+import { Building2Icon, PauseIcon, PlayIcon, PlusIcon } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import { PageHeader } from "@/components/PageHeader";
 import { PermissionDenied } from "@/components/PermissionDenied";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -21,6 +33,9 @@ export function PlatformOrganizationsPage() {
     api.platform.listOrganizations,
     isPlatformAdmin ? {} : "skip",
   );
+
+  const suspend = useMutation(api.platform.suspendOrganization);
+  const reactivate = useMutation(api.platform.reactivateOrganization);
 
   if (!userLoading && !isPlatformAdmin) {
     return (
@@ -38,6 +53,14 @@ export function PlatformOrganizationsPage() {
         <LoadingSkeleton rows={5} />
       </section>
     );
+  }
+
+  async function handleSuspend(organizationId: Id<"organizations">) {
+    await suspend({ organizationId });
+  }
+
+  async function handleReactivate(organizationId: Id<"organizations">) {
+    await reactivate({ organizationId });
   }
 
   return (
@@ -84,6 +107,9 @@ export function PlatformOrganizationsPage() {
                   <th className="px-4 py-3 sm:px-6" scope="col">
                     Situação
                   </th>
+                  <th className="px-4 py-3 sm:px-6" scope="col">
+                    Ação
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -122,6 +148,66 @@ export function PlatformOrganizationsPage() {
                       >
                         {org.situacao === "ativa" ? "Ativa" : "Suspensa"}
                       </Badge>
+                    </td>
+                    <td className="px-4 py-4 sm:px-6">
+                      {org.situacao === "ativa" ? (
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button
+                              className="gap-1.5 text-destructive hover:text-destructive"
+                              size="sm"
+                              variant="ghost"
+                            >
+                              <PauseIcon aria-hidden="true" className="size-3.5" />
+                              Suspender
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Suspender {org.nome}?</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                Os membros não conseguirão acessar a plataforma enquanto a
+                                organização estiver suspensa. Os dados são preservados e a ONG pode
+                                ser reativada a qualquer momento.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                              <AlertDialogAction
+                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                onClick={() => void handleSuspend(org._id)}
+                              >
+                                Suspender
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      ) : (
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button className="gap-1.5 text-success hover:text-success" size="sm" variant="ghost">
+                              <PlayIcon aria-hidden="true" className="size-3.5" />
+                              Reativar
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Reativar {org.nome}?</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                Os membros voltarão a conseguir acessar a plataforma normalmente.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                              <AlertDialogAction
+                                onClick={() => void handleReactivate(org._id)}
+                              >
+                                Reativar
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      )}
                     </td>
                   </tr>
                 ))}

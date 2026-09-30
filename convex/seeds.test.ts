@@ -197,3 +197,32 @@ test("schema indexes support lookups used by the domain", async () => {
   expect(summary.occurrenceTypeCount).toBe(16);
   expect(bairroId).toBeDefined();
 });
+
+test("provisionNewOrganization popula ocorrências e templates deixando bairros vazios", async () => {
+  const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
+
+  const result = await t.mutation(internal.seeds.provisionOrganization, { organizationId });
+  expect(result).toEqual({
+    occurrenceTypes: 16,
+    permissionTemplates: 5,
+  });
+
+  // Re-execução é idempotente
+  const secondRun = await t.mutation(internal.seeds.provisionOrganization, { organizationId });
+  expect(secondRun).toEqual({
+    occurrenceTypes: 0,
+    permissionTemplates: 0,
+  });
+
+  // Confirma que nenhum bairro foi inserido pelo provisionamento
+  const bairrosCount = await t.run(async (ctx) => {
+    return (
+      await ctx.db
+        .query("bairros")
+        .withIndex("by_organization_and_nome", (q) => q.eq("organization_id", organizationId))
+        .collect()
+    ).length;
+  });
+  expect(bairrosCount).toBe(0);
+});
