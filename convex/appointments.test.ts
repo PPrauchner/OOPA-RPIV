@@ -292,3 +292,60 @@ test("create recusa veterinario que saiu da ONG ou e de outra", async () => {
     ).rejects.toThrow(/veterinário ativo da organização/);
   }
 });
+
+/** A mensagem com que a chamada falhou; falha o teste se ela nao falhar. */
+async function rejectionMessage(run: () => Promise<unknown>): Promise<string> {
+  try {
+    await run();
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  throw new Error("a chamada deveria ter sido recusada");
+}
+
+test("create recusa solicitante de outra ONG como se ele nao existisse", async () => {
+  const t = convexTest(schema, modules);
+  const { a, b } = await seedTwoOrganizations(t);
+  const [otherOrgPersonId, missingPersonId] = await t.run(async (ctx) => {
+    await ctx.db.patch(a.volunteerId, { veterinario: true });
+    const otherOrgPerson = await ctx.db.insert("people", {
+      organization_id: b.organizationId,
+      nome_completo: "Tutora da Outra ONG",
+      papeis: ["tutor"],
+      criado_em: Date.now(),
+    });
+    // Id bem formado que nunca existiu: o termo de comparacao da recusa.
+    const missing = await ctx.db.insert("people", {
+      organization_id: a.organizationId,
+      nome_completo: "Temporaria",
+      papeis: [],
+      criado_em: Date.now(),
+    });
+    await ctx.db.delete(missing);
+    return [otherOrgPerson, missing];
+  });
+  const dogId = await createDog(t, a.adminId);
+  const serviceId = await createService(t, a.adminId);
+
+  const createWithRequester = (solicitanteId: typeof otherOrgPersonId) =>
+    rejectionMessage(() =>
+      asUser(t, a.adminId, (client) =>
+        client.mutation(api.appointments.create, {
+          dogId,
+          solicitanteId,
+          veterinarioUserId: a.volunteerId,
+          tipoAtendimento: "consulta",
+          dataAtendimento: Date.UTC(2026, 7, 30, 13),
+          historico: "Avaliação clínica inicial.",
+          servicos: [{ service_id: serviceId, quantidade: 1, valor_unitario: 80 }],
+          insumos: [],
+        }),
+      ),
+    );
+
+  const otherOrgMessage = await createWithRequester(otherOrgPersonId);
+  const missingMessage = await createWithRequester(missingPersonId);
+
+  expect(otherOrgMessage).toMatch(/Pessoa solicitante não encontrado/);
+  expect(otherOrgMessage).toBe(missingMessage);
+});
