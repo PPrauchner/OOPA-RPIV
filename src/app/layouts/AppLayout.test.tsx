@@ -396,4 +396,15 @@ describe("AppLayout e a marca da ONG ativa", () => {
     }
   });
 
+  it("nomeia a aba do navegador com a ONG ativa", () => {
+    const { rerender, unmount } = renderLayout(ALL);
+    expect(document.title).toBe("Patas do Pampa");
+
+    ongAtiva = SEGUNDA;
+    rerenderLayout(rerender);
+    expect(document.title).toBe("Abrigo Segunda");
+
+    unmount();
+    expect(document.title).not.toBe("Abrigo Segunda");
+  });
 });
