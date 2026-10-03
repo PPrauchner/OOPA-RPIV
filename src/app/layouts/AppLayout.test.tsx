@@ -397,6 +397,7 @@ describe("AppLayout e a marca da ONG ativa", () => {
   });
 
   it("nomeia a aba do navegador com a ONG ativa", () => {
+    const original = document.title;
     const { rerender, unmount } = renderLayout(ALL);
     expect(document.title).toBe("Patas do Pampa");
 
@@ -404,7 +405,8 @@ describe("AppLayout e a marca da ONG ativa", () => {
     rerenderLayout(rerender);
     expect(document.title).toBe("Abrigo Segunda");
 
+    // Restaurar o titulo da ONG anterior seria marca alheia na aba.
     unmount();
-    expect(document.title).not.toBe("Abrigo Segunda");
+    expect(document.title).toBe(original);
   });
 });
