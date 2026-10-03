@@ -20,6 +20,7 @@ import { PermissionDenied } from "@/components/PermissionDenied";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { Button } from "@/components/ui/button";
 import { useBrandTheme } from "@/hooks/useBrandTheme";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 
@@ -204,6 +205,7 @@ export function AppLayout() {
   );
   const brand = useQuery(api.organization.brand, isOrgUser ? {} : "skip");
   useBrandTheme(brand?.cor_marca);
+  useDocumentTitle(brand?.nome_exibido);
   const { pathname } = useLocation();
   // useState deve vir antes de qualquer early return (regra do React Hooks)
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
