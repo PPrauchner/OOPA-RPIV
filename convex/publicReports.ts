@@ -10,6 +10,7 @@ import { normalizePaginationOpts } from "./lib/pagination";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { MAX_PUBLIC_REPORT_PHOTOS, validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
+import { privateFilePath, registerPrivateFile } from "./lib/privateFiles";
 // Portal público (ADR 0001): `createUploadUrl` e `create` são o formulário de
 // denúncia em `/o/{slug}/denuncia`, usado por visitantes não logados — resolvem a ONG
 // por `resolvePublicOrganization` com o slug da URL, não por um vínculo autenticado. Ficam de
@@ -109,6 +110,7 @@ export const create = mutation({
 
     for (const storageId of args.photo_storage_ids) {
       await validateImageStorage(ctx, storageId);
+      await registerPrivateFile(ctx, organizationId, storageId, "public_report_photo");
     }
 
     return await ctx.db.insert("public_reports", {
@@ -163,11 +165,9 @@ export const list = orgQuery({
         const bairro = report.bairro_id
           ? await ctx.db.get("bairros", report.bairro_id)
           : null;
-        const photoUrls = (
-          await Promise.all(
-            report.fotos.map((storageId) => ctx.storage.getUrl(storageId)),
-          )
-        ).filter((url): url is string => url !== null);
+        const photoUrls = (await Promise.all(
+          report.fotos.map((storageId) => privateFilePath(ctx, organizationId, storageId, "public_report_photo")),
+        )).filter((url): url is string => url !== null);
 
         return {
           _id: report._id,
@@ -297,6 +297,7 @@ export const convertToOccurrence = orgMutation({
         organization_id: organizationId,
         occurrence_id: occurrenceId,
         storage_id: storageId,
+        occurrence_type_id: type._id,
         criado_em: now,
         criado_por: actor._id,
       });
