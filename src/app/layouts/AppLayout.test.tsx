@@ -16,9 +16,22 @@ const PRIMEIRA = { _id: "org_1", nome: "ONG Primeira", slug: "primeira" };
 const SEGUNDA = { _id: "org_2", nome: "ONG Segunda", slug: "segunda" };
 let ongAtiva: typeof PRIMEIRA | null | undefined = PRIMEIRA;
 
+type Marca = { nome_exibido: string; logo_url: string | null; cor_marca: string | null };
+
+/** A marca acompanha a ONG ativa, como `organization.brand` faz no backend. */
+let marcas: Record<string, Marca> = {};
+
 vi.mock("convex/react", () => ({
-  useQuery: (reference: Parameters<typeof getFunctionName>[0]) =>
-    getFunctionName(reference).includes("activeOrganization") ? ongAtiva : 0,
+  useQuery: (reference: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(reference);
+    if (name.includes("activeOrganization")) {
+      return ongAtiva;
+    }
+    if (name.includes("organization:brand")) {
+      return ongAtiva ? marcas[ongAtiva._id] : undefined;
+    }
+    return 0;
+  },
 }));
 
 vi.mock("@/components/OrganizationSwitcher", () => ({
@@ -89,6 +102,7 @@ const ALL = [
 beforeEach(() => {
   mockUsePermissions.mockReset();
   ongAtiva = PRIMEIRA;
+  marcas = {};
 });
 
 describe("AppLayout", () => {
@@ -310,5 +324,89 @@ describe("AppLayout e a ONG ativa", () => {
     // carregamento do app.
     expect(screen.queryByRole("textbox", { name: "Rascunho" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toBeInTheDocument();
+  });
+});
+
+describe("AppLayout e a marca da ONG ativa", () => {
+  const TOKENS_DE_MARCA = ["--primary", "--ring", "--sidebar-primary", "--sidebar-ring"];
+  const raiz = () => document.documentElement;
+
+  function rerenderLayout(rerender: ReturnType<typeof render>["rerender"]) {
+    rerender(
+      <MemoryRouter initialEntries={["/"]}>
+        <AppLayout />
+      </MemoryRouter>,
+    );
+  }
+
+  beforeEach(() => {
+    marcas = {
+      org_1: {
+        nome_exibido: "Patas do Pampa",
+        logo_url: "https://cdn.example/patas.png",
+        cor_marca: "#1f6fa8",
+      },
+      org_2: { nome_exibido: "Abrigo Segunda", logo_url: null, cor_marca: "#2f8f3a" },
+    };
+  });
+
+  afterEach(() => {
+    for (const token of TOKENS_DE_MARCA) {
+      raiz().style.removeProperty(token);
+    }
+  });
+
+  it("apresenta a casca com o nome, o logo e a cor da ONG ativa", () => {
+    renderLayout(ALL);
+
+    // Sidebar e cabecalho movel: a marca esta nas duas barras.
+    expect(screen.getAllByRole("img", { name: "Patas do Pampa" })).toHaveLength(2);
+    expect(screen.getAllByRole("img", { name: "Patas do Pampa" })[0]).toHaveAttribute(
+      "src",
+      "https://cdn.example/patas.png",
+    );
+    for (const token of TOKENS_DE_MARCA) {
+      expect(raiz().style.getPropertyValue(token)).toMatch(/^oklch\(/);
+    }
+  });
+
+  it("troca logo, nome e cor junto com a ONG ativa", () => {
+    const { rerender } = renderLayout(ALL);
+    const corDaPrimeira = raiz().style.getPropertyValue("--primary");
+
+    ongAtiva = SEGUNDA;
+    rerenderLayout(rerender);
+
+    expect(screen.queryByRole("img", { name: "Patas do Pampa" })).not.toBeInTheDocument();
+    expect(screen.getAllByText("Abrigo Segunda")).toHaveLength(2);
+    expect(raiz().style.getPropertyValue("--primary")).toMatch(/^oklch\(/);
+    expect(raiz().style.getPropertyValue("--primary")).not.toBe(corDaPrimeira);
+  });
+
+  it("volta ao tema padrao quando a nova ONG ativa nao tem cor de marca", () => {
+    marcas.org_2 = { nome_exibido: "Abrigo Segunda", logo_url: null, cor_marca: null };
+    const { rerender } = renderLayout(ALL);
+
+    ongAtiva = SEGUNDA;
+    rerenderLayout(rerender);
+
+    // Token que sobrasse da ONG anterior seria a marca dela na tela da outra.
+    for (const token of TOKENS_DE_MARCA) {
+      expect(raiz().style.getPropertyValue(token)).toBe("");
+    }
+  });
+
+  it("nomeia a aba do navegador com a ONG ativa", () => {
+    const original = document.title;
+    const { rerender, unmount } = renderLayout(ALL);
+    expect(document.title).toBe("Patas do Pampa");
+
+    ongAtiva = SEGUNDA;
+    rerenderLayout(rerender);
+    expect(document.title).toBe("Abrigo Segunda");
+
+    // Restaurar o titulo da ONG anterior seria marca alheia na aba.
+    unmount();
+    expect(document.title).toBe(original);
   });
 });

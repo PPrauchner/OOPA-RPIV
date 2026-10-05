@@ -1,8 +1,8 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { useState } from "react";
-import { BellIcon, ChevronDownIcon, DogIcon, LogOutIcon, UserIcon } from "lucide-react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { BellIcon, ChevronDownIcon, LogOutIcon, UserIcon } from "lucide-react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
 import {
@@ -12,11 +12,15 @@ import {
   type NavIcon,
   type NavSection,
 } from "@/app/layouts/navigation";
+import { BrandMark } from "@/components/BrandMark";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";
+import { PermissionDenied } from "@/components/PermissionDenied";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { Button } from "@/components/ui/button";
+import { useBrandTheme } from "@/hooks/useBrandTheme";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 
@@ -189,35 +193,50 @@ function SidebarSection({
   );
 }
 
-function BrandMark({ subtitle }: { subtitle?: string }) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-        <DogIcon aria-hidden="true" className="size-5" />
-      </span>
-      <div className="min-w-0 leading-tight">
-        <p className="font-heading text-lg font-bold tracking-tight">oopa</p>
-        {subtitle ? <p className="truncate text-xs opacity-70">{subtitle}</p> : null}
-      </div>
-    </div>
-  );
-}
-
 export function AppLayout() {
   const { can, canAny, user, isAuthenticated } = usePermissions();
   const { signOut } = useAuthActions();
+  const isOrgUser = Boolean(isAuthenticated && user && !user.platform_admin);
   const unreadCount =
-    useQuery(api.notifications.unreadCount, isAuthenticated ? {} : "skip") ?? 0;
+    useQuery(api.notifications.unreadCount, isOrgUser ? {} : "skip") ?? 0;
   const activeOrganization = useQuery(
     api.users.activeOrganization,
-    isAuthenticated ? {} : "skip",
+    isOrgUser ? {} : "skip",
   );
+  const brand = useQuery(api.organization.brand, isOrgUser ? {} : "skip");
+  useBrandTheme(brand?.cor_marca);
+  useDocumentTitle(brand?.nome_exibido);
   const { pathname } = useLocation();
+  // useState deve vir antes de qualquer early return (regra do React Hooks)
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+
+  if (user?.platform_admin) {
+    return (
+      <div className="flex min-h-svh flex-col bg-background text-foreground">
+        <header className="border-b border-border bg-card/80 px-6 py-4">
+          <div className="mx-auto flex max-w-5xl items-center justify-between">
+            <span className="font-heading text-lg font-bold">oopa</span>
+            <Button asChild size="sm" variant="ghost">
+              <Link to="/platform">Console da Plataforma</Link>
+            </Button>
+          </div>
+        </header>
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-12 sm:px-6">
+          <PermissionDenied message="Administradores da plataforma não possuem acesso aos dados de organizações." />
+          <div className="mt-6 flex justify-center">
+            <Button asChild>
+              <Link to="/platform">Voltar para o Console da Plataforma</Link>
+            </Button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   const organizationKey = activeOrganization?._id ?? "sem-ong";
   const access = { can, canAny };
   const sections = visibleNavSections(access);
   const activeSectionId = sectionIdForPath(pathname);
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
 
   const toggleSection = (id: string) =>
     setCollapsedSections((current) => ({
@@ -232,7 +251,7 @@ export function AppLayout() {
         <aside className="sticky top-0 hidden h-svh w-64 shrink-0 flex-col bg-sidebar text-sidebar-foreground lg:flex">
           <div className="flex flex-col gap-4 px-5 pt-6 pb-4">
             <NavLink className="inline-block rounded-lg" to="/">
-              <BrandMark subtitle="Gestão da ONG" />
+              <BrandMark brand={brand} subtitle="Gestão da ONG" />
             </NavLink>
             <OrganizationSwitcher />
             <GlobalSearch key={organizationKey} variant="sidebar" />
@@ -284,7 +303,7 @@ export function AppLayout() {
           <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur lg:hidden">
             <div className="flex h-14 items-center justify-between px-4">
               <NavLink className="rounded-lg" to="/">
-                <BrandMark />
+                <BrandMark brand={brand} />
               </NavLink>
               <div className="flex items-center gap-1">
                 <Button asChild className="relative size-11" size="icon" variant="ghost">

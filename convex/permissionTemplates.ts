@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
-import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import { orgMutation, orgQuery, type OrgMutationCtx } from "./lib/orgFunctions";
 import { recordAudit } from "./audit";
 import { conflict, notFound, validationError } from "./errors";
 import { requirePermission } from "./lib/auth";
@@ -22,6 +22,28 @@ const templateValidator = v.object({
   ativo: v.boolean(),
   criado_em: v.number(),
 });
+
+async function validateName(
+  ctx: OrgMutationCtx,
+  value: string,
+  templateId?: Id<"permission_templates">,
+) {
+  const nome = value.trim();
+  if (!nome) throw validationError("Nome obrigatório.");
+
+  const templates = ctx.db
+    .query("permission_templates")
+    .withIndex("by_organization", (q) => q.eq("organization_id", ctx.organizationId));
+  for await (const template of templates) {
+    if (
+      template._id !== templateId &&
+      template.nome.toLowerCase() === nome.toLowerCase()
+    ) {
+      throw conflict("Já existe um template com este nome.");
+    }
+  }
+  return nome;
+}
 
 function validatePermissions(permissions: string[]): Permission[] {
   const allowed = new Set<string>(PERMISSION_CATALOG);
@@ -143,20 +165,7 @@ export const create = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "templates.manage");
 
-    const nome = args.nome.trim();
-    if (!nome) {
-      throw validationError("Nome obrigatório.");
-    }
-
-    const existing = await ctx.db
-      .query("permission_templates")
-      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
-      .collect();
-    if (
-      existing.some((template) => template.nome.toLowerCase() === nome.toLowerCase())
-    ) {
-      throw conflict("Já existe um template com este nome.");
-    }
+    const nome = await validateName(ctx, args.nome);
 
     const now = Date.now();
     const permissions = validatePermissions(args.permissions);
@@ -200,7 +209,7 @@ export const update = orgMutation({
       throw notFound("Template de permissão");
     }
 
-    const nome = args.nome.trim();
+    const nome = await validateName(ctx, args.nome, args.templateId);
     const permissions = validatePermissions(args.permissions);
 
     await ctx.db.patch(args.templateId, {

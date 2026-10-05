@@ -12,6 +12,7 @@ import {
 } from "./lib/adoptions";
 import { createInitialAdoptionFollowup } from "./lib/adoptionFollowups";
 import { requireAnyPermission, requirePermission } from "./lib/auth";
+import { isActiveOrganizationMember, listOrganizationMembers } from "./lib/memberships";
 import { validatePdfStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
@@ -56,15 +57,15 @@ export const listOngStaff = orgQuery({
   args: {},
   returns: v.array(ongStaffValidator),
   handler: async (ctx) => {
-    const actor = ctx.user;
+    const { user: actor, organizationId } = ctx;
     requireAnyPermission(actor, ["occurrences.create_adocao", "adoptions.create"]);
 
-    const users = await ctx.db
-      .query("users")
-      .withIndex("by_active", (q) => q.eq("ativo", true))
-      .take(200);
-    return users
-      .filter((user) => user.ativo && user.organizacao === actor.organizacao)
+    // A equipe e quem tem vinculo efetivo com esta ONG: quem saiu dela segue
+    // com a conta ativa, e o texto livre de `users.organizacao` nao diz de
+    // qual ONG a pessoa e.
+    const members = await listOrganizationMembers(ctx, organizationId, 200);
+    return members
+      .map((member) => member.user)
       .sort((left, right) => left.nome.localeCompare(right.nome, "pt-BR"))
       .map((user) => ({
         _id: user._id,
@@ -90,12 +91,13 @@ export const evaluatePerson = orgQuery({
     }
 
     const dog = await ctx.db.get("dogs", args.dogId);
-    if (!dog) {
+    // Recusa da mesma forma que "não existe" para não revelar recursos alheios
+    if (!dog || dog.organization_id !== organizationId) {
       throw notFound("Cão");
     }
 
     const person = await ctx.db.get("people", args.personId);
-    if (!person) {
+    if (!person || person.organization_id !== organizationId) {
       throw notFound("Pessoa");
     }
 
@@ -144,6 +146,10 @@ export const create = orgMutation({
       throw notFound("Cão");
     }
 
+    if (dog.organization_id !== organizationId) {
+      throw forbidden();
+    }
+
     if (dog.status_atual !== "na_ong") {
       throw validationError("Animal não está disponível para adoção.");
     }
@@ -153,8 +159,17 @@ export const create = orgMutation({
       throw notFound("Pessoa");
     }
 
+    if (person.organization_id !== organizationId) {
+      throw forbidden();
+    }
+
+    // Responsavel e alguem da equipe **desta** ONG: conta ativa nao basta, ela
+    // continua ativa em quem ja saiu daqui ou e de outra organizacao.
     const responsavel = await ctx.db.get("users", args.responsavel_ong_user_id);
-    if (!responsavel?.ativo) {
+    if (
+      !responsavel ||
+      !(await isActiveOrganizationMember(ctx, responsavel, organizationId))
+    ) {
       throw validationError("Responsavel ONG inválido.");
     }
 
@@ -295,7 +310,7 @@ export const transferTutor = orgMutation({
     requirePermission(actor, "occurrences.create_adocao");
 
     const dog = await ctx.db.get("dogs", args.dogId);
-    if (!dog) {
+    if (!dog || dog.organization_id !== organizationId) {
       throw notFound("Cão");
     }
 
@@ -304,7 +319,7 @@ export const transferTutor = orgMutation({
     }
 
     const newPerson = await ctx.db.get("people", args.newPersonId);
-    if (!newPerson) {
+    if (!newPerson || newPerson.organization_id !== organizationId) {
       throw notFound("Pessoa");
     }
 

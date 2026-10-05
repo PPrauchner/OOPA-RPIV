@@ -1,18 +1,21 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
 import { TeamInvitePage } from "@/app/pages/TeamInvitePage";
+import { moduleMapToPermissions } from "@/lib/permission-map";
+import { createEmptyModuleMap } from "@/lib/permissions";
 
 const mockUsePermissions = vi.fn();
 const mockInvite = vi.fn();
+const mockUseQuery = vi.fn();
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: (): ReturnType<typeof mockUsePermissions> => mockUsePermissions(),
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: () => [],
+  useQuery: (): ReturnType<typeof mockUseQuery> => mockUseQuery(),
   useAction: (): typeof mockInvite => mockInvite,
 }));
 
@@ -27,6 +30,7 @@ function renderPage() {
 describe("TeamInvitePage", () => {
   beforeEach(() => {
     mockInvite.mockReset().mockResolvedValue(null);
+    mockUseQuery.mockReset().mockReturnValue([]);
     mockUsePermissions.mockReturnValue({ can: () => true });
   });
 
@@ -56,5 +60,39 @@ describe("TeamInvitePage", () => {
 
     expect(screen.getByText(/já está na equipe/i).textContent).toBe(antes);
     expect(antes).not.toContain("alguem@ong.local");
+  });
+
+  it("aplica um modelo, permite ajustes e envia as permissões finais", async () => {
+    const user = userEvent.setup();
+    const moduleMap = { ...createEmptyModuleMap(), dogs: "read" as const };
+    const templateId = "template-cuidador";
+    mockUseQuery.mockReturnValue([
+      {
+        _id: templateId,
+        nome: "Cuidador",
+        descricao: "Cuidados diários",
+        moduleMap,
+      },
+    ]);
+    renderPage();
+
+    await user.type(screen.getByLabelText("Nome"), "Nova Cuidadora");
+    await user.type(screen.getByLabelText("Email"), "cuidadora@ong.local");
+    await user.selectOptions(screen.getByLabelText("Modelo de permissão"), templateId);
+
+    await user.click(screen.getAllByRole("button", { name: "Gestão" })[0]);
+    await user.click(screen.getByRole("button", { name: "Enviar convite" }));
+
+    const adjustedModuleMap = { ...moduleMap, dogs: "manage" as const };
+    await waitFor(() =>
+      expect(mockInvite).toHaveBeenCalledWith({
+        nome: "Nova Cuidadora",
+        email: "cuidadora@ong.local",
+        organizacao: "ONG OOPA",
+        telefone: undefined,
+        permissionTemplateId: templateId,
+        permissions: moduleMapToPermissions(adjustedModuleMap),
+      }),
+    );
   });
 });

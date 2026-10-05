@@ -5,6 +5,7 @@ import { PlatformOrganizationsPage } from "@/app/pages/PlatformOrganizationsPage
 
 const mockUseCurrentUser = vi.fn();
 const mockUseQuery = vi.fn();
+const mockUseMutation = vi.fn();
 
 vi.mock("@/hooks/useCurrentUser", () => ({
   useCurrentUser: (): ReturnType<typeof mockUseCurrentUser> => mockUseCurrentUser(),
@@ -12,6 +13,7 @@ vi.mock("@/hooks/useCurrentUser", () => ({
 
 vi.mock("convex/react", () => ({
   useQuery: (): ReturnType<typeof mockUseQuery> => mockUseQuery(),
+  useMutation: (): ReturnType<typeof mockUseMutation> => mockUseMutation(),
 }));
 
 function renderPage() {
@@ -24,6 +26,8 @@ function renderPage() {
 describe("PlatformOrganizationsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // useMutation retorna uma função; sem isso o componente lança ao tentar chamar a mutation
+    mockUseMutation.mockReturnValue(vi.fn());
   });
 
   it("mostra permissão negada para quem não é platform_admin", () => {

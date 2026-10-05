@@ -162,3 +162,172 @@ test("administrador da plataforma não possui vínculo e não consegue acessar d
     }),
   ).rejects.toThrow();
 });
+
+test("cadastro de organização provisiona tipos de ocorrência e modelos de permissão, deixando bairros vazios (RF37)", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  const result = await asUser(t, platformAdminId, async (client) => {
+    return await client.mutation(api.platform.createOrganization, {
+      nome: "Associação Nova Esperança",
+      cidade: "Santa Maria",
+      slug: "nova-esperanca",
+      cnpj: VALID_CNPJ,
+    });
+  });
+
+  expect(result.organizationId).toBeDefined();
+  expect(result.slug).toBe("nova-esperanca");
+
+  await t.run(async (ctx) => {
+    const orgId = result.organizationId;
+
+    // Tipos de ocorrência devem ter os 16 padrões copiados para a nova ONG
+    const occurrenceTypes = await ctx.db
+      .query("occurrence_types")
+      .withIndex("by_organization_and_nome", (q) => q.eq("organization_id", orgId))
+      .collect();
+    expect(occurrenceTypes.length).toBe(16);
+    expect(occurrenceTypes.every((ot) => ot.organization_id === orgId)).toBe(true);
+
+    // Modelos de permissão devem ter os 5 templates copiados para a nova ONG
+    const permissionTemplates = await ctx.db
+      .query("permission_templates")
+      .withIndex("by_organization", (q) => q.eq("organization_id", orgId))
+      .collect();
+    expect(permissionTemplates.length).toBe(5);
+    expect(permissionTemplates.every((pt) => pt.organization_id === orgId)).toBe(true);
+
+    // Bairros devem nascer vazios intencionalmente (RF37 / Issue #27)
+    const bairros = await ctx.db
+      .query("bairros")
+      .withIndex("by_organization_and_nome", (q) => q.eq("organization_id", orgId))
+      .collect();
+    expect(bairros.length).toBe(0);
+  });
+});
+
+test("organizações diferentes recebem catálogos provisionados e isolados entre si", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  const org1 = await asUser(t, platformAdminId, async (client) => {
+    return await client.mutation(api.platform.createOrganization, {
+      nome: "ONG Alfa",
+      cidade: "Porto Alegre",
+      slug: "ong-alfa",
+    });
+  });
+
+  const org2 = await asUser(t, platformAdminId, async (client) => {
+    return await client.mutation(api.platform.createOrganization, {
+      nome: "ONG Beta",
+      cidade: "Caxias do Sul",
+      slug: "ong-beta",
+    });
+  });
+
+  await t.run(async (ctx) => {
+    const types1 = await ctx.db
+      .query("occurrence_types")
+      .withIndex("by_organization_and_nome", (q) => q.eq("organization_id", org1.organizationId))
+      .collect();
+    const types2 = await ctx.db
+      .query("occurrence_types")
+      .withIndex("by_organization_and_nome", (q) => q.eq("organization_id", org2.organizationId))
+      .collect();
+
+    expect(types1.length).toBe(16);
+    expect(types2.length).toBe(16);
+
+    // Nenhum tipo de ocorrência da ONG 1 pertence à ONG 2
+    const ids1 = new Set(types1.map((t) => t._id));
+    expect(types2.every((t) => !ids1.has(t._id))).toBe(true);
+
+    // Bairros de ambas continuam vazios
+    const bairros1 = await ctx.db
+      .query("bairros")
+      .withIndex("by_organization_and_nome", (q) => q.eq("organization_id", org1.organizationId))
+      .collect();
+    const bairros2 = await ctx.db
+      .query("bairros")
+      .withIndex("by_organization_and_nome", (q) => q.eq("organization_id", org2.organizationId))
+      .collect();
+
+    expect(bairros1.length).toBe(0);
+    expect(bairros2.length).toBe(0);
+  });
+});
+
+test("suspender muda situação para suspensa e reativar restaura para ativa", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  const { organizationId } = await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.createOrganization, {
+      nome: "ONG Suspensa",
+      cidade: "Bagé",
+      slug: "ong-suspensa",
+    }),
+  );
+
+  // Verifica que começa ativa
+  const before = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
+  expect(before?.situacao).toBe("ativa");
+
+  // Suspende
+  await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.suspendOrganization, { organizationId }),
+  );
+  const afterSuspend = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
+  expect(afterSuspend?.situacao).toBe("suspensa");
+
+  // Reativa
+  await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.reactivateOrganization, { organizationId }),
+  );
+  const afterReactivate = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
+  expect(afterReactivate?.situacao).toBe("ativa");
+});
+
+test("suspender ONG já suspensa lança erro de validação", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  const { organizationId } = await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.createOrganization, {
+      nome: "ONG Duplo Suspend",
+      cidade: "Bagé",
+      slug: "ong-duplo-suspend",
+    }),
+  );
+
+  await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.suspendOrganization, { organizationId }),
+  );
+
+  await expect(
+    asUser(t, platformAdminId, async (client) =>
+      client.mutation(api.platform.suspendOrganization, { organizationId }),
+    ),
+  ).rejects.toThrow(/já está suspensa/i);
+});
+
+test("reativar ONG já ativa lança erro de validação", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  const { organizationId } = await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.createOrganization, {
+      nome: "ONG Duplo Reativar",
+      cidade: "Bagé",
+      slug: "ong-duplo-reativar",
+    }),
+  );
+
+  await expect(
+    asUser(t, platformAdminId, async (client) =>
+      client.mutation(api.platform.reactivateOrganization, { organizationId }),
+    ),
+  ).rejects.toThrow(/já está ativa/i);
+});

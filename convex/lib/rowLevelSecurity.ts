@@ -48,15 +48,14 @@ const organizationScopedRule = {
  * a tabela que **liga** uma conta a varias ONGs, entao codigo legitimo
  * precisa ler os vinculos de uma conta **atraves** de organizacoes — e o que
  * `listActiveMemberships`/`listUserMemberships` (convex/lib/memberships.ts)
- * fazem, chamadas por `users.deactivate` para decidir se ainda sobra vinculo
- * em outra ONG antes de desativar a conta inteira. Escopar `memberships` pela
- * ONG do ator faria essa consulta enxergar so os vinculos daquela ONG e
- * concluir, errado, que a conta nao tem mais vinculo nenhum — foi exatamente
- * isso que o teste "desativar alcanca so o vinculo com a ONG do ator"
- * (convex/users.test.ts) pegou ao rodar contra este arquivo. O isolamento de
- * `memberships` continua garantido do jeito que ja era: toda consulta usa um
- * indice que comeca em `organization_id` ou em `user_id` explicito, nunca um
- * `_id` de vinculo vindo direto do cliente.
+ * fazem para a resolucao da ONG ativa e para o seletor de ONG
+ * (`listEligibleMemberships`), que precisam de todos os vinculos efetivos da
+ * conta. Uma regra que escopasse `memberships` pela ONG do ator faria qualquer
+ * leitura dessas, feita de dentro de uma funcao de ONG, enxergar so os vinculos
+ * daquela ONG e responder, errado, que a pessoa nao pertence a outra. O
+ * isolamento de `memberships` continua garantido do jeito que ja era: toda
+ * consulta usa um indice que comeca em `organization_id` ou em `user_id`
+ * explicito, nunca um `_id` de vinculo vindo direto do cliente.
  */
 const ORG_RULES: Rules<OrgRuleCtx, DataModel> = {
   organizations: {

@@ -265,6 +265,20 @@ export function normalizeCnpj(value: string): string {
   return value.replace(/\D/g, "");
 }
 
+/**
+ * A cor de marca da ONG e um **matiz**, nao uma paleta: o sistema deriva dela a
+ * rampa de tokens preservando os contrastes do tema padrao. Guardamos em hex de
+ * seis digitos, minusculo, porque e o formato que o seletor de cor do navegador
+ * entrega e o unico que precisa atravessar a fronteira.
+ */
+export function isValidBrandColor(value: string): boolean {
+  return /^#[0-9a-f]{6}$/i.test(value.trim());
+}
+
+export function normalizeBrandColor(value: string): string {
+  return value.trim().toLowerCase();
+}
+
 export function isValidPhone(value: string): boolean {
   const digits = value.replace(/\D/g, "");
   return digits.length >= 10 && digits.length <= 11;
@@ -307,5 +321,6 @@ export const VALIDATION_MESSAGES = {
   phone: "Telefone deve ter 10 ou 11 dígitos.",
   email: "Email inválido.",
   cep: "CEP deve ter 8 dígitos.",
+  brandColor: "Cor de marca inválida. Use um hexadecimal como #a8651f.",
   required: "Campo obrigatório.",
 } as const;
