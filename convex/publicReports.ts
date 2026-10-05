@@ -17,7 +17,7 @@ import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { MAX_PUBLIC_REPORT_PHOTOS, validateImageStorage } from "./lib/storage";
 import { privateFilePath, registerPrivateFile } from "./lib/privateFiles";
 import { hasPermission } from "./permissions";
-// Portal público (ADR 0001): `createUploadUrl`, `create` e `publicBrand` são o formulário de
+// Portal público (ADR 0001): `createUploadUrl`, `create`, `publicBrand` e `portalStatus` são o formulário de
 // denúncia em `/o/{slug}/denuncia`, usado por visitantes não logados — resolvem a ONG
 // por `resolvePublicOrganization` com o slug da URL, não por um vínculo autenticado. Ficam de
 // fora de `orgMutation`/`orgQuery` de propósito (ver o cabeçalho de
@@ -172,6 +172,67 @@ export const publicBrand = query({
         ? await ctx.storage.getUrl(settings.logo_storage_id)
         : null,
       cor_marca: settings?.cor_marca ?? null,
+    };
+  },
+});
+
+const portalStatusValidator = v.union(
+  v.object({
+    status: v.literal("active"),
+    nome: v.string(),
+    nome_exibido: v.string(),
+  }),
+  v.object({
+    status: v.literal("suspended"),
+    nome: v.string(),
+    nome_exibido: v.string(),
+  }),
+  v.object({
+    status: v.literal("not_found"),
+  }),
+);
+
+/**
+ * Consulta pública do status do canal de denúncias da ONG pelo slug.
+ * Permite ao portal público exibir mensagens de erro adequadas e distintas
+ * para slug inválido/inexistente e para ONG suspensa (Decisão D27),
+ * impedindo a renderização do formulário nessas condições (Issue #46).
+ */
+export const portalStatus = query({
+  args: {
+    slug: v.string(),
+  },
+  returns: portalStatusValidator,
+  handler: async (ctx, args) => {
+    const normalized = normalizeSlug(args.slug);
+    if (!isValidSlug(normalized)) {
+      return { status: "not_found" as const };
+    }
+
+    const organization = await findOrganizationBySlug(ctx, normalized);
+    if (!organization) {
+      return { status: "not_found" as const };
+    }
+
+    const settings = await ctx.db
+      .query("organization_settings")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organization._id))
+      .unique();
+
+    const nomeExibido = settings?.nome_fantasia?.trim() || organization.nome;
+
+    if (organization.situacao === "suspensa") {
+      return {
+        status: "suspended" as const,
+        nome: organization.nome,
+        nome_exibido: nomeExibido,
+      };
+    }
+
+    return {
+      status: "active" as const,
+      nome: organization.nome,
+      nome_exibido: nomeExibido,
     };
   },
 });
