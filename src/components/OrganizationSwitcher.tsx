@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { Select } from "@/components/ui/select";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getErrorMessage } from "@/lib/auth-errors";
 
 /**
@@ -16,11 +17,17 @@ import { getErrorMessage } from "@/lib/auth-errors";
  * do Convex reagem porque o documento de `users` está no read set delas. O que
  * não some sozinho é o estado local dos componentes — quem cuida disso é o
  * `AppLayout`, remontando a aplicação pela ONG ativa.
+ *
+ * As queries só rodam com conta resolvida (`isAuthenticated`, que já é falso
+ * para conta desativada). `activeOrganization` e `myOrganizations` lançam
+ * para conta desativada, e o `useQuery` relança no render: sem o `"skip"`, a
+ * aplicação inteira cairia em vez de o seletor simplesmente sumir.
  */
 export function OrganizationSwitcher() {
   const navigate = useNavigate();
-  const organizations = useQuery(api.users.myOrganizations, {});
-  const active = useQuery(api.users.activeOrganization, {});
+  const { isAuthenticated } = useCurrentUser();
+  const organizations = useQuery(api.users.myOrganizations, isAuthenticated ? {} : "skip");
+  const active = useQuery(api.users.activeOrganization, isAuthenticated ? {} : "skip");
   const setActiveOrganization = useMutation(api.users.setActiveOrganization);
   const [error, setError] = useState<string | null>(null);
 

@@ -25,6 +25,7 @@ import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import {
   conflict,
   forbidden,
+  isUnauthenticated,
   notFound,
   tokenExpired,
   tokenUsed,
@@ -44,7 +45,7 @@ import {
   isMembershipEffective,
   listEligibleMemberships,
   listOrganizationUsers,
-  resolveDefaultMembership,
+  resolveActiveMembership,
   resolveMembershipPermissions,
   setMembershipPermissions,
 } from "./lib/memberships";
@@ -216,6 +217,17 @@ export const me = query({
   },
 });
 
+/*
+ * `activeOrganization` e `myOrganizations` devolvem valor vazio (`null` / `[]`)
+ * so para quem esta sem sessao: a tela de login consulta antes de haver conta
+ * alguma, e recusar ali seria erro onde nao ha nada de errado.
+ *
+ * Conta **desativada** nao entra nesse balde. A query nao mascara conta
+ * desativada como ausencia de ONG: o erro sobe, e quem consumir consegue
+ * distinguir os dois estados. Mostrar "sua conta foi desativada" na tela exige
+ * mexer em `me` tambem, e isso fica para o item 6 da #73, junto da #29.
+ */
+
 const activeOrganizationValidator = v.object({
   _id: v.id("organizations"),
   nome: v.string(),
@@ -261,8 +273,11 @@ export const activeOrganization = query({
         slug: organization.slug,
         situacao: organization.situacao,
       };
-    } catch {
-      return null;
+    } catch (error) {
+      if (isUnauthenticated(error)) {
+        return null;
+      }
+      throw error;
     }
   },
 });
@@ -301,8 +316,13 @@ export const myOrganizations = query({
           slug: organization.slug,
         }))
         .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    } catch {
-      return [];
+    } catch (error) {
+      // Mesmo criterio de `activeOrganization`: lista vazia e "sem sessao",
+      // nao "conta desativada" — a query nao mascara um estado como o outro.
+      if (isUnauthenticated(error)) {
+        return [];
+      }
+      throw error;
     }
   },
 });
@@ -1217,7 +1237,12 @@ export const auditPasswordReset = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const membership = await resolveDefaultMembership(ctx, args.userId);
+    const user = await ctx.db.get("users", args.userId);
+    if (!user) {
+      return null;
+    }
+
+    const membership = (await resolveActiveMembership(ctx, user))?.membership;
     if (!membership) {
       return null;
     }

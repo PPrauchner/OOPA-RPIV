@@ -15,6 +15,13 @@ const modules = import.meta.glob("./**/*.ts");
 
 const PERMISSOES_ADMIN = moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap);
 
+/**
+ * Marcos de `criado_em` para os testes que dependem do desempate por vínculo
+ * mais antigo. Fixos, porque `Date.now()` dentro de um mesmo `t.run` empata.
+ */
+const VINCULO_MAIS_ANTIGO = 1_700_000_000_000;
+const VINCULO_MAIS_NOVO = VINCULO_MAIS_ANTIGO + 60_000;
+
 async function criarOng(
   ctx: MutationCtx,
   slug: string,
@@ -37,6 +44,37 @@ async function criarConta(ctx: MutationCtx, email: string): Promise<Id<"users">>
 function ongAtiva(t: ReturnType<typeof convexTest>, userId: Id<"users">) {
   return asUser(t, userId, (client) => client.query(api.users.activeOrganization, {}));
 }
+
+function minhasOngs(t: ReturnType<typeof convexTest>, userId: Id<"users">) {
+  return asUser(t, userId, (client) => client.query(api.users.myOrganizations, {}));
+}
+
+test("conta desativada recebe erro, e não 'sem ONG ativa'", async () => {
+  const t = convexTest(schema, modules);
+
+  const userId = await t.run(async (ctx) => {
+    const organizationId = await criarOng(ctx, "oopa", "ONG OOPA");
+    const userId = await criarConta(ctx, "desativada@ong.local");
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: organizationId,
+      permissions: PERMISSOES_ADMIN,
+    });
+    // O cenário real: a conta tinha ONG e foi desativada depois.
+    await ctx.db.patch(userId, { ativo: false });
+    return userId;
+  });
+
+  await expect(ongAtiva(t, userId)).rejects.toThrow(/inativa/);
+  await expect(minhasOngs(t, userId)).rejects.toThrow(/inativa/);
+});
+
+test("sem sessão, activeOrganization e myOrganizations não lançam", async () => {
+  const t = convexTest(schema, modules);
+
+  expect(await t.query(api.users.activeOrganization, {})).toBeNull();
+  expect(await t.query(api.users.myOrganizations, {})).toEqual([]);
+});
 
 test("conta com um único vínculo efetivo entra direto na ONG dele", async () => {
   const t = convexTest(schema, modules);
@@ -133,16 +171,24 @@ test("com uma ONG suspensa e outra ativa, a sessão entra na ativa", async () =>
 
     // O vínculo com a ONG suspensa é o mais antigo — sem o filtro de situação
     // ele venceria o desempate e seria escolhido como ONG ativa.
-    await insertMembership(ctx, {
+    //
+    // `criado_em` é cravado, e não deixado por conta do relógio: os dois
+    // `insertMembership` usam `Date.now()` e caem no mesmo milissegundo, o que
+    // empata o desempate e deixa o teste verde por ordem de inserção — verde
+    // até sem o filtro de situação, que é justamente o que ele deveria provar.
+    const suspensaMembershipId = await insertMembership(ctx, {
       user_id: userId,
       organization_id: suspensaId,
       permissions: PERMISSOES_ADMIN,
     });
-    await insertMembership(ctx, {
+    await ctx.db.patch(suspensaMembershipId, { criado_em: VINCULO_MAIS_ANTIGO });
+
+    const ativaMembershipId = await insertMembership(ctx, {
       user_id: userId,
       organization_id: ativaId,
       permissions: PERMISSOES_ADMIN,
     });
+    await ctx.db.patch(ativaMembershipId, { criado_em: VINCULO_MAIS_NOVO });
 
     await patchOrganization(ctx, suspensaId, { situacao: "suspensa" });
     return userId;
@@ -271,10 +317,6 @@ test("escolha apontando para ONG sem vínculo cai no vínculo mais antigo", asyn
 
   expect(ativa?.slug).toBe("propria");
 });
-
-function minhasOngs(t: ReturnType<typeof convexTest>, userId: Id<"users">) {
-  return asUser(t, userId, (client) => client.query(api.users.myOrganizations, {}));
-}
 
 function trocarPara(
   t: ReturnType<typeof convexTest>,
