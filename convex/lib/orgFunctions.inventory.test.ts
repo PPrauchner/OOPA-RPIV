@@ -23,7 +23,13 @@ const EXCECOES_DECLARADAS: Record<string, string[]> = {
   ],
   "publicReports.ts": ["createUploadUrl", "create"],
   "bairros.ts": ["listPublicOptions"],
-  "platform.ts": ["listOrganizations", "createOrganization"],
+  "platform.ts": [
+    "listOrganizations",
+    "createOrganization",
+    "suspendOrganization",
+    "reactivateOrganization",
+  ],
+  "devSeeds.ts": ["seedDev"],
 };
 
 // O Vite normaliza as chaves em relação a este arquivo: `convex/x.ts` vira

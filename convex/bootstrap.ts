@@ -22,6 +22,7 @@ import { findOrganizationBySlug, insertOrganization } from "./lib/organizations"
 import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
 
 const DEFAULT_ADMIN_EMAIL = "admin@ong.local";
+const DEFAULT_PLATFORM_ADMIN_EMAIL = "platform-admin@sistema.local";
 
 const BOOTSTRAP_ORGANIZATION = {
   nome: "ONG OOPA",
@@ -73,6 +74,45 @@ export const getUserByEmail = internalQuery({
   },
 });
 
+export const inspectUser = internalQuery({
+  args: { email: v.string() },
+  handler: async (ctx, args) => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", args.email))
+      .unique();
+    if (!user) return null;
+    const memberships = await ctx.db
+      .query("memberships")
+      .withIndex("by_user", (q) => q.eq("user_id", user._id))
+      .collect();
+    return {
+      _id: user._id,
+      email: user.email,
+      platform_admin: user.platform_admin,
+      organizacao: user.organizacao,
+      memberships,
+    };
+  },
+});
+
+export const resetDevAdminToOrgOnly = internalMutation({
+  args: { email: v.string() },
+  handler: async (ctx, args) => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", args.email))
+      .unique();
+    if (!user) throw new Error("Usuário não encontrado");
+    await ctx.db.patch(user._id, {
+      platform_admin: false,
+      ativo: true,
+      atualizado_em: Date.now(),
+    });
+    return { success: true, email: args.email, platform_admin: false };
+  },
+});
+
 /**
  * Realinha o admin de desenvolvimento com o template "Administrador ONG"
  * atual. Sem isso, um admin criado antes de um modulo novo fica sem as
@@ -84,6 +124,7 @@ export const syncBootstrapPermissions = internalMutation({
   handler: async (ctx, args) => {
     await ctx.db.patch(args.userId, {
       ativo: true,
+      platform_admin: false,
       atualizado_em: Date.now(),
     });
     return await ensureBootstrapMembership(ctx, args.userId);
@@ -111,6 +152,120 @@ export const insertBootstrapUser = internalMutation({
     await ensureBootstrapMembership(ctx, userId);
 
     return userId;
+  },
+});
+
+/* -------------------------------------------------------------------------
+ * Administrador da Plataforma (ADR 0001 / D03 / Issue #30)
+ * ---------------------------------------------------------------------- */
+
+/**
+ * Insere a conta do administrador da plataforma no banco de dados.
+ * SEM NENHUM VÍNCULO na tabela `memberships`: o isolamento estrutural decorre
+ * da ausência de vínculo de tenant.
+ */
+export const insertPlatformAdminUser = internalMutation({
+  args: {
+    email: v.string(),
+    nome: v.string(),
+  },
+  returns: v.id("users"),
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    return await ctx.db.insert("users", {
+      nome: args.nome,
+      name: args.nome,
+      email: args.email,
+      organizacao: "Plataforma",
+      ativo: true,
+      platform_admin: true,
+      criado_em: now,
+      ultimo_acesso_em: now,
+    });
+  },
+});
+
+/**
+ * Sincroniza um administrador da plataforma existente, garantindo status ativo
+ * e marcação platform_admin sem tocar em memberships (permanece sem vínculo).
+ */
+export const syncPlatformAdmin = internalMutation({
+  args: { userId: v.id("users") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.userId, {
+      platform_admin: true,
+      ativo: true,
+      atualizado_em: Date.now(),
+    });
+    return null;
+  },
+});
+
+/**
+ * Bootstrap do Administrador da Plataforma (executado uma vez no deploy).
+ *
+ * Cria a conta com platform_admin: true, SEM NENHUMA LINHA em memberships.
+ * É estritamente idempotente: se a conta já existir, apenas garante a marcação
+ * e o status ativo sem duplicar ou adicionar qualquer vínculo.
+ */
+export const ensurePlatformAdmin = internalAction({
+  args: {
+    email: v.optional(v.string()),
+    password: v.optional(v.string()),
+  },
+  returns: v.object({
+    created: v.boolean(),
+    email: v.string(),
+  }),
+  handler: async (ctx, args) => {
+    const email = (
+      args.email ??
+      process.env.BOOTSTRAP_PLATFORM_ADMIN_EMAIL ??
+      process.env.BOOTSTRAP_ADMIN_EMAIL ??
+      DEFAULT_PLATFORM_ADMIN_EMAIL
+    )
+      .trim()
+      .toLowerCase();
+    const password = args.password ?? process.env.BOOTSTRAP_ADMIN_PASSWORD;
+
+    if (!password || password.length < 8) {
+      throw new Error(
+        "Defina BOOTSTRAP_ADMIN_PASSWORD (min. 8 caracteres) para criar o administrador da plataforma.",
+      );
+    }
+
+    const existingUserId = await ctx.runQuery(internal.bootstrap.getUserByEmail, { email });
+    if (existingUserId) {
+      await ctx.runMutation(internal.bootstrap.syncPlatformAdmin, {
+        userId: existingUserId,
+      });
+      return { created: false, email };
+    }
+
+    await ctx.runMutation(internal.bootstrap.insertPlatformAdminUser, {
+      email,
+      nome: "Administrador da Plataforma",
+    });
+
+    await createAccount(ctx, {
+      provider: "password",
+      account: {
+        id: email,
+        secret: password,
+      },
+      profile: {
+        email,
+        name: "Administrador da Plataforma",
+        nome: "Administrador da Plataforma",
+        organizacao: "Plataforma",
+        ativo: true,
+        platform_admin: true,
+        criado_em: Date.now(),
+      },
+    });
+
+    return { created: true, email };
   },
 });
 

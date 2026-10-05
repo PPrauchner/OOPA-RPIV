@@ -144,9 +144,13 @@ export const create = orgMutation({
     if (args.gravidade === "alta") {
       await fanOutNotification(ctx, {
         organizationId,
+        // A preferencia lida e a do vinculo com **esta** ONG (issue #25):
+        // quem desligou o alerta aqui continua recebendo na outra, e
+        // vice-versa. `!== false` mantem o padrao opt-out — vinculo que
+        // nunca mexeu na preferencia recebe.
         shouldNotify: (user) =>
           hasPermission(user.permissions, "rescues.manage") &&
-          user.receber_alertas_resgate !== false,
+          user.membership.receber_alertas_resgate !== false,
         tipo: "rescue_alert",
         titulo: "Alerta de resgate urgente",
         mensagem: `${actor.nome} registrou um resgate de gravidade alta: ${tipo}.`,

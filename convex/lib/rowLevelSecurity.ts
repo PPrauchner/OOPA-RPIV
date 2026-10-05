@@ -36,9 +36,13 @@ const organizationScopedRule = {
  * Toda tabela de dominio (todo lugar que usa `organizationField` no schema)
  * precisa estar aqui, com uma excecao: `memberships`. `organizations` tem
  * regra propria, por `_id` em vez de `organization_id` — e a raiz do tenant,
- * nao um documento dentro dele. Pelo builder, a ONG le e altera **so a si
- * mesma**, e nunca cria outra: cadastrar ONG e do console da plataforma
- * (convex/platform.ts), que roda fora de `orgMutation` (issue #72).
+ * nao um documento dentro dele. Pelo builder, a ONG **so le a si mesma**, e
+ * nao altera nem cria ONG nenhuma. `situacao` e `slug` sao campos controlados
+ * pela plataforma: uma `orgMutation` com patch descuidado nao pode suspender
+ * ou reativar a propria ONG, nem trocar o slug. Toda escrita em
+ * `organizations` passa pelo console da plataforma (convex/platform.ts), que
+ * roda fora de `orgMutation`. O que a ONG edita de si mesma mora em
+ * `organization_settings` (issue #72).
  *
  * De fora, de proposito (mesmo comentario do schema): `users` (a conta e
  * global), `password_reset_tokens` (segue a conta) e `ocr_logs` (telemetria
@@ -50,20 +54,19 @@ const organizationScopedRule = {
  * a tabela que **liga** uma conta a varias ONGs, entao codigo legitimo
  * precisa ler os vinculos de uma conta **atraves** de organizacoes — e o que
  * `listActiveMemberships`/`listUserMemberships` (convex/lib/memberships.ts)
- * fazem, chamadas por `users.deactivate` para decidir se ainda sobra vinculo
- * em outra ONG antes de desativar a conta inteira. Escopar `memberships` pela
- * ONG do ator faria essa consulta enxergar so os vinculos daquela ONG e
- * concluir, errado, que a conta nao tem mais vinculo nenhum — foi exatamente
- * isso que o teste "desativar alcanca so o vinculo com a ONG do ator"
- * (convex/users.test.ts) pegou ao rodar contra este arquivo. O isolamento de
- * `memberships` continua garantido do jeito que ja era: toda consulta usa um
- * indice que comeca em `organization_id` ou em `user_id` explicito, nunca um
- * `_id` de vinculo vindo direto do cliente.
+ * fazem para a resolucao da ONG ativa e para o seletor de ONG
+ * (`listEligibleMemberships`), que precisam de todos os vinculos efetivos da
+ * conta. Uma regra que escopasse `memberships` pela ONG do ator faria qualquer
+ * leitura dessas, feita de dentro de uma funcao de ONG, enxergar so os vinculos
+ * daquela ONG e responder, errado, que a pessoa nao pertence a outra. O
+ * isolamento de `memberships` continua garantido do jeito que ja era: toda
+ * consulta usa um indice que comeca em `organization_id` ou em `user_id`
+ * explicito, nunca um `_id` de vinculo vindo direto do cliente.
  */
 const ORG_RULES: Rules<OrgRuleCtx, DataModel> = {
   organizations: {
     read: (ctx, doc) => Promise.resolve(doc._id === ctx.organizationId),
-    modify: (ctx, doc) => Promise.resolve(doc._id === ctx.organizationId),
+    modify: () => Promise.resolve(false),
     insert: () => Promise.resolve(false),
   },
   user_invites: organizationScopedRule,

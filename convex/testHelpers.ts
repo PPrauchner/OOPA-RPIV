@@ -98,10 +98,18 @@ export async function asUser<TReturn>(
   return await run(client);
 }
 
-export async function storeTestImage(t: ConvexTestClient): Promise<Id<"_storage">> {
+/**
+ * `marker` distingue arquivos entre si: a URL do storage no convex-test e o
+ * sha256 do conteudo, entao dois PNGs identicos respondem a mesma URL e um
+ * teste de isolamento nao conseguiria afirmar que cada ONG recebeu o seu.
+ */
+export async function storeTestImage(
+  t: ConvexTestClient,
+  marker = 0,
+): Promise<Id<"_storage">> {
   return await t.run(async (ctx) => {
     const file = new File(
-      [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])],
+      [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, marker])],
       "test.png",
       {
         type: "image/png",
@@ -174,13 +182,11 @@ async function insertBairroInOrganization(
 }
 
 /**
- * `organizacao` e o campo legado, texto livre, e ainda e comparacao de
- * autorizacao viva em `adoptions`, `appointments` e `adoptionFollowups`
- * (`owner.organizacao === actor.organizacao`). Enquanto essas comparacoes
- * existirem, grava-lo fixo faria os usuarios das duas ONGs do harness
- * compartilha-lo — e qualquer sonda sobre esses dominios cairia no ramo
- * permissivo, recebendo verde falso exatamente onde o isolamento ainda nao
- * existe. Por isso o nome vem da organizacao montada.
+ * `organizacao` e o campo legado, texto livre da conta. Nenhuma autorizacao o
+ * compara mais — quem diz de qual ONG a pessoa e e o vinculo (issue #22) —,
+ * mas ele segue vindo do nome da organizacao montada para a fixture parecer
+ * dado real. Teste que precise da afiliacao divergente a grava por conta
+ * propria.
  */
 async function insertUserInOrganization(
   ctx: MutationCtx,
@@ -205,15 +211,17 @@ async function insertUserInOrganization(
     email: args.email,
     organizacao: organization.nome,
     ativo: true,
-    receber_alertas_resgate: args.receber_alertas_resgate,
     veterinario: args.veterinario,
     criado_em: now,
   });
 
+  // `receber_alertas_resgate` desceu para o vinculo (issue #25): e preferencia
+  // por ONG, entao uma fixture que a define esta definindo a desta organizacao.
   await insertMembership(ctx, {
     user_id: userId,
     organization_id: organizationId,
     permissions: args.permissions,
+    receber_alertas_resgate: args.receber_alertas_resgate,
   });
 
   return userId;

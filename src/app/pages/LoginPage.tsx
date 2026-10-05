@@ -1,20 +1,32 @@
 import { useAuthActions } from "@convex-dev/auth/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getErrorMessage } from "@/lib/auth-errors";
 
 export function LoginPage() {
   const { signIn } = useAuthActions();
+  const { user, isAuthenticated, isLoading } = useCurrentUser();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isLoading && isAuthenticated && user) {
+      if (user.platform_admin) {
+        void navigate("/platform", { replace: true });
+      } else {
+        void navigate("/", { replace: true });
+      }
+    }
+  }, [isLoading, isAuthenticated, user, navigate]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -27,7 +39,6 @@ export function LoginPage() {
         email: email.trim().toLowerCase(),
         password,
       });
-      void navigate("/");
     } catch (submitError) {
       setError(getErrorMessage(submitError, "Não foi possível entrar. Verifique email e senha."));
     } finally {
@@ -73,15 +84,6 @@ export function LoginPage() {
             Esqueci minha senha
           </Link>
         </form>
-        <div className="mt-6 border-t pt-4 text-center">
-          <p className="text-xs text-muted-foreground">Viu um animal em situação de risco?</p>
-          <Link
-            className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-            to="/denuncia"
-          >
-            Fazer uma denúncia
-          </Link>
-        </div>
       </CardContent>
     </Card>
   );

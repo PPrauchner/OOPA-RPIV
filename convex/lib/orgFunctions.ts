@@ -35,12 +35,16 @@
  *   `setActiveOrganization` (escolhe entre elas). As três são anteriores a uma
  *   ONG resolvida: usar o builder nelas seria circular.
  * - **Portal público** (`convex/publicReports.ts`, `convex/bairros.ts`): o
- *   formulário de denúncia não exige login — `createUploadUrl`, `create` e
- *   `listPublicOptions` resolvem a ONG sem sessão (`resolvePublicOrganization`,
- *   ver `convex/lib/organizations.ts`).
- * - **Console da plataforma** (`convex/platform.ts`): `listOrganizations` e
- *   `createOrganization`, operados pelo administrador da plataforma, que não
- *   tem vínculo de domínio (issue #26).
+ *   formulário de denúncia em `/o/{slug}/denuncia` não exige login —
+ *   `createUploadUrl`, `create` e `listPublicOptions` resolvem a ONG pelo slug
+ *   da rota (`resolvePublicOrganization`, ver `convex/lib/organizations.ts`),
+ *   não por um vínculo autenticado.
+ * - **Console da plataforma** (`convex/platform.ts`): `listOrganizations`,
+ *   `createOrganization`, `suspendOrganization` e `reactivateOrganization`,
+ *   operados pelo administrador da plataforma, que não tem vínculo de domínio
+ *   (issues #26 e #29). Cada uma exige `requirePlatformAdmin`.
+ * - **Seed de desenvolvimento** (`convex/devSeeds.ts`): `seedDev` cria a ONG e
+ *   os bairros de teste manual no navegador, antes de existir conta ou vínculo.
  *
  * ## Builders internos e actions
  *
@@ -48,10 +52,11 @@
  * regra de ESLint os alcança. Os que existem hoje são cross-ONG por desenho ou
  * recebem a ONG explícita de quem os chama, e cada arquivo declara o motivo no
  * import: cron (`adoptionFollowups.runDaily`), provisionamento
- * (`seeds.runInitialSeeds`/`syncBairros`), bootstrap de desenvolvimento
- * (`bootstrap.ts`), auditoria vinda de actions (`audit.recordAuditInternal`),
- * OCR (`ocrInternals.ts`), convite e reset (`users.ts`) e a autorização da
- * leitura de nota fiscal (`appointments.authorizeNotaFiscalParse`).
+ * (`seeds.provisionOrganization`/`runInitialSeeds`/`syncBairros`), bootstrap
+ * de desenvolvimento (`bootstrap.ts`), auditoria vinda de actions
+ * (`audit.recordAuditInternal`), OCR (`ocrInternals.ts`), convite, reset e a
+ * migração de contas legadas (`users.ts`) e a autorização da leitura de nota
+ * fiscal (`appointments.authorizeNotaFiscalParse`).
  *
  * `action`/`internalAction` ficam fora da regra: não têm `ctx.db` e só chegam
  * ao banco por `runQuery`/`runMutation`, que passam pelos builders acima.

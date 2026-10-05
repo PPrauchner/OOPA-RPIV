@@ -12,6 +12,7 @@ import {
   seedAdmin,
   seedBairro,
   seedOrganization,
+  seedTwoOrganizations,
   seedUser,
   storeTestImage,
   storeTestPdf,
@@ -373,4 +374,64 @@ test("create rejeita termo de adocao acima de 8 MB", async () => {
       });
     }),
   ).rejects.toThrow(/8 MB/i);
+});
+
+/**
+ * Desativar um membro desativa so o vinculo (issue #22): a conta segue ativa.
+ * Quem saiu da ONG, e quem e de outra, nao e da equipe que responde pela
+ * adocao — nem na lista, nem na gravacao.
+ */
+async function seedExMemberScenario(t: ReturnType<typeof convexTest>) {
+  await ensureSeeds(t);
+  const { a, b } = await seedTwoOrganizations(t);
+  await asUser(t, a.adminId, async (client) =>
+    client.mutation(api.users.deactivate, { userId: a.volunteerId }),
+  );
+  return { a, b };
+}
+
+test("listOngStaff lista so quem tem vinculo efetivo com a ONG", async () => {
+  const t = convexTest(schema, modules);
+  const { a, b } = await seedExMemberScenario(t);
+
+  const exMember = await t.run(async (ctx) => ctx.db.get("users", a.volunteerId));
+  expect(exMember?.ativo).toBe(true);
+
+  const staff = await asUser(t, a.adminId, async (client) =>
+    client.query(api.adoptions.listOngStaff, {}),
+  );
+  const staffIds = staff.map((member) => member._id);
+
+  expect(staffIds).toContain(a.adminId);
+  expect(staffIds).not.toContain(a.volunteerId);
+  expect(staffIds).not.toContain(b.adminId);
+  expect(staffIds).not.toContain(b.volunteerId);
+});
+
+test("create recusa responsavel que saiu da ONG ou e de outra", async () => {
+  const t = convexTest(schema, modules);
+  const { a, b } = await seedExMemberScenario(t);
+  const dogId = await seedDog(t, a.adminId);
+  const personId = await asUser(t, a.adminId, async (client) =>
+    client.mutation(api.people.create, {
+      nome_completo: "Tutor Responsavel",
+      cpf: "39053344705",
+    }),
+  );
+
+  for (const responsavel of [a.volunteerId, b.adminId]) {
+    await expect(
+      asUser(t, a.adminId, async (client) =>
+        client.mutation(api.adoptions.create, {
+          dogId,
+          personId,
+          responsavel_ong_user_id: responsavel,
+          ...adoptionPayload,
+        }),
+      ),
+    ).rejects.toThrow(/Responsavel ONG inválido/);
+  }
+
+  const dog = await t.run(async (ctx) => ctx.db.get("dogs", dogId));
+  expect(dog?.status_atual).toBe("na_ong");
 });
