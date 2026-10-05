@@ -119,6 +119,9 @@ export default defineSchema({
     // Administrador da plataforma (ADR 0001 / D03): opera o console da
     // plataforma fora de qualquer vinculo de ONG.
     platform_admin: v.optional(v.boolean()),
+    // Legado da issue #25: o atributo desceu para `memberships.receber_alertas_resgate`.
+    // Mantido como opcional no schema para documentos legados da base.
+    receber_alertas_resgate: v.optional(v.boolean()),
     // A ONG que a pessoa escolheu no seletor. E preferencia, nao permissao: a
     // resolucao so a honra se o vinculo ainda for efetivo e a ONG estiver
     // operante (ver `lib/memberships.ts`). Ausente enquanto ninguem escolheu.
