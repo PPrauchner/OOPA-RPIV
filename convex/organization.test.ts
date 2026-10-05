@@ -359,3 +359,71 @@ test("a marca que cada ONG recebe e a sua, logo inclusive", async () => {
   expect(daB.logo_url).toBeTruthy();
   expect(daA.logo_url).not.toBe(daB.logo_url);
 });
+
+test("update grava a cor de superficie normalizada, e get e brand a devolvem", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+
+  await asUser(t, adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG OOPA",
+      cnpj: VALID_CNPJ,
+      cor_marca: "#a8651f",
+      cor_superficie: " #1F5CA8 ",
+    }),
+  );
+
+  const settings = await asUser(t, adminId, async (client) =>
+    client.query(api.organization.get, {}),
+  );
+  const marca = await asUser(t, adminId, async (client) =>
+    client.query(api.organization.brand, {}),
+  );
+  expect(settings?.cor_superficie).toBe("#1f5ca8");
+  expect(marca.cor_superficie).toBe("#1f5ca8");
+});
+
+test("update recusa cor de superficie que nao e hexadecimal de seis digitos", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+
+  for (const invalida of ["azul", "#12345", "1f5ca8"]) {
+    await expect(
+      asUser(t, adminId, async (client) =>
+        client.mutation(api.organization.update, {
+          razao_social: "ONG OOPA",
+          cnpj: VALID_CNPJ,
+          cor_superficie: invalida,
+        }),
+      ),
+    ).rejects.toThrow(/barra lateral/i);
+  }
+});
+
+test("cor de superficie vazia volta a seguir a cor de marca", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+
+  await asUser(t, adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG OOPA",
+      cnpj: VALID_CNPJ,
+      cor_superficie: "#1f5ca8",
+    }),
+  );
+  await asUser(t, adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG OOPA",
+      cnpj: VALID_CNPJ,
+      cor_superficie: "  ",
+    }),
+  );
+
+  const marca = await asUser(t, adminId, async (client) =>
+    client.query(api.organization.brand, {}),
+  );
+  expect(marca.cor_superficie).toBeNull();
+});

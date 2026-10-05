@@ -30,6 +30,7 @@ const organizationValidator = v.object({
   logo_url: v.union(v.string(), v.null()),
   logo_storage_id: v.optional(v.id("_storage")),
   cor_marca: v.union(v.string(), v.null()),
+  cor_superficie: v.union(v.string(), v.null()),
   atualizado_em: v.optional(v.number()),
 });
 
@@ -76,6 +77,7 @@ export const get = orgQuery({
         : null,
       logo_storage_id: settings.logo_storage_id,
       cor_marca: settings.cor_marca ?? null,
+      cor_superficie: settings.cor_superficie ?? null,
       atualizado_em: settings.atualizado_em,
     };
   },
@@ -96,6 +98,7 @@ export const brand = orgQuery({
     nome_exibido: v.string(),
     logo_url: v.union(v.string(), v.null()),
     cor_marca: v.union(v.string(), v.null()),
+    cor_superficie: v.union(v.string(), v.null()),
   }),
   handler: async (ctx) => {
     const { organization, organizationId } = ctx;
@@ -111,6 +114,7 @@ export const brand = orgQuery({
         ? await ctx.storage.getUrl(settings.logo_storage_id)
         : null,
       cor_marca: settings?.cor_marca ?? null,
+      cor_superficie: settings?.cor_superficie ?? null,
     };
   },
 });
@@ -130,6 +134,7 @@ export const update = orgMutation({
     email: v.optional(v.string()),
     logo_storage_id: v.optional(v.id("_storage")),
     cor_marca: v.optional(v.string()),
+    cor_superficie: v.optional(v.string()),
   },
   returns: v.id("organization_settings"),
   handler: async (ctx, args) => {
@@ -160,6 +165,14 @@ export const update = orgMutation({
       throw validationError(VALIDATION_MESSAGES.brandColor);
     }
 
+    // Mesmo formato da cor de marca; vazia, a casca volta a seguir a marca.
+    const corSuperficie = args.cor_superficie?.trim()
+      ? normalizeBrandColor(args.cor_superficie)
+      : undefined;
+    if (corSuperficie && !isValidBrandColor(corSuperficie)) {
+      throw validationError(VALIDATION_MESSAGES.surfaceColor);
+    }
+
     if (args.logo_storage_id) {
       await validateImageStorage(ctx, args.logo_storage_id);
     }
@@ -179,6 +192,7 @@ export const update = orgMutation({
       email: args.email?.trim() || undefined,
       logo_storage_id: args.logo_storage_id,
       cor_marca: corMarca,
+      cor_superficie: corSuperficie,
       atualizado_em: Date.now(),
       atualizado_por: actor._id,
     };
