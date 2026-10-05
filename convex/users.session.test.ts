@@ -45,6 +45,37 @@ function ongAtiva(t: ReturnType<typeof convexTest>, userId: Id<"users">) {
   return asUser(t, userId, (client) => client.query(api.users.activeOrganization, {}));
 }
 
+function minhasOngs(t: ReturnType<typeof convexTest>, userId: Id<"users">) {
+  return asUser(t, userId, (client) => client.query(api.users.myOrganizations, {}));
+}
+
+test("conta desativada recebe erro, e não 'sem ONG ativa'", async () => {
+  const t = convexTest(schema, modules);
+
+  const userId = await t.run(async (ctx) => {
+    const organizationId = await criarOng(ctx, "oopa", "ONG OOPA");
+    const userId = await criarConta(ctx, "desativada@ong.local");
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: organizationId,
+      permissions: PERMISSOES_ADMIN,
+    });
+    // O cenário real: a conta tinha ONG e foi desativada depois.
+    await ctx.db.patch(userId, { ativo: false });
+    return userId;
+  });
+
+  await expect(ongAtiva(t, userId)).rejects.toThrow(/inativa/);
+  await expect(minhasOngs(t, userId)).rejects.toThrow(/inativa/);
+});
+
+test("sem sessão, activeOrganization e myOrganizations não lançam", async () => {
+  const t = convexTest(schema, modules);
+
+  expect(await t.query(api.users.activeOrganization, {})).toBeNull();
+  expect(await t.query(api.users.myOrganizations, {})).toEqual([]);
+});
+
 test("conta com um único vínculo efetivo entra direto na ONG dele", async () => {
   const t = convexTest(schema, modules);
 
@@ -286,10 +317,6 @@ test("escolha apontando para ONG sem vínculo cai no vínculo mais antigo", asyn
 
   expect(ativa?.slug).toBe("propria");
 });
-
-function minhasOngs(t: ReturnType<typeof convexTest>, userId: Id<"users">) {
-  return asUser(t, userId, (client) => client.query(api.users.myOrganizations, {}));
-}
 
 function trocarPara(
   t: ReturnType<typeof convexTest>,

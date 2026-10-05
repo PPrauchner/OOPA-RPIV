@@ -5,7 +5,7 @@ import {
   retrieveAccount,
 } from "@convex-dev/auth/server";
 import { paginationOptsValidator } from "convex/server";
-import { ConvexError, v } from "convex/values";
+import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -24,8 +24,8 @@ import { recordAudit } from "./audit";
 import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import {
   conflict,
-  ERROR_CODES,
   forbidden,
+  isUnauthenticated,
   notFound,
   tokenExpired,
   tokenUsed,
@@ -153,21 +153,16 @@ export const me = query({
   },
 });
 
-/**
- * Sem sessao a query responde `null`: a tela de login consulta antes de haver
- * conta alguma, e recusar ali seria erro onde nao ha nada de errado.
+/*
+ * `activeOrganization` e `myOrganizations` devolvem valor vazio (`null` / `[]`)
+ * so para quem esta sem sessao: a tela de login consulta antes de haver conta
+ * alguma, e recusar ali seria erro onde nao ha nada de errado.
  *
- * Conta **desativada** nao entra nesse mesmo balde. `unauthenticated()` e
- * `userInactive()` sao estados diferentes, e engolir os dois no mesmo `catch`
- * faz a tela dizer "voce nao esta em nenhuma ONG" para quem, na verdade, teve
- * a conta desativada. Por isso so o primeiro vira `null`; o resto sobe.
+ * Conta **desativada** nao entra nesse balde. A query nao mascara conta
+ * desativada como ausencia de ONG: o erro sobe, e quem consumir consegue
+ * distinguir os dois estados. Mostrar "sua conta foi desativada" na tela exige
+ * mexer em `me` tambem, e isso fica para o item 6 da #73, junto da #29.
  */
-function isUnauthenticated(error: unknown): boolean {
-  return (
-    error instanceof ConvexError &&
-    (error.data as { code?: string } | undefined)?.code === ERROR_CODES.UNAUTHENTICATED
-  );
-}
 
 const activeOrganizationValidator = v.object({
   _id: v.id("organizations"),
@@ -259,8 +254,7 @@ export const myOrganizations = query({
         .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     } catch (error) {
       // Mesmo criterio de `activeOrganization`: lista vazia e "sem sessao",
-      // nao "conta desativada". Um seletor vazio para quem foi desativado
-      // esconde o motivo real.
+      // nao "conta desativada" — a query nao mascara um estado como o outro.
       if (isUnauthenticated(error)) {
         return [];
       }
