@@ -1,3 +1,4 @@
+import { FileImage, FileLink } from "@/components/PrivateFile";
 import { useQuery } from "convex/react";
 import { Link, useParams } from "react-router-dom";
 
@@ -143,14 +144,14 @@ export function OccurrenceDetailPage() {
             ) : null}
           </dl>
           {occurrence.adoption_payload.termo_adocao_url ? (
-            <a
+            <FileLink
               className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary underline underline-offset-4"
               href={occurrence.adoption_payload.termo_adocao_url}
               rel="noreferrer"
               target="_blank"
             >
               Ver termo de adoção (PDF)
-            </a>
+            </FileLink>
           ) : (
             <p className="mt-3 text-sm text-muted-foreground">
               Nenhum arquivo de termo foi anexado a esta adoção.
@@ -218,7 +219,7 @@ export function OccurrenceDetailPage() {
           <div className="flex flex-wrap gap-3">
             {occurrence.photos.map((photo) =>
               photo.url ? (
-                <img
+                <FileImage
                   alt="Foto da ocorrência"
                   className="size-32 rounded-xl border object-cover"
                   key={photo._id}

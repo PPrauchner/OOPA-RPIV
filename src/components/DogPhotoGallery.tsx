@@ -1,3 +1,4 @@
+import { FileImage } from "@/components/PrivateFile";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 
@@ -68,7 +69,7 @@ export function DogPhotoGallery({ dogId, canEdit }: DogPhotoGalleryProps) {
           {gallery.photos.map((photo) => (
             <figure className="flex flex-col gap-1.5" key={photo._id}>
               {photo.url ? (
-                <img
+                <FileImage
                   alt={photo.descricao ?? "Foto adicional do animal"}
                   className="aspect-square w-full rounded-xl border object-cover"
                   src={photo.url}

@@ -1,3 +1,4 @@
+import { FileImage } from "@/components/PrivateFile";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -412,7 +413,7 @@ function DogFormContent({ isEdit, dogId, initial, initialMicrochip }: DogFormCon
               {vacinasEmDia ? "Vacinas em dia" : "Vacinas pendentes"}
             </p>
             {fotoPreview ? (
-              <img
+              <FileImage
                 alt="Preview final"
                 className="size-40 min-h-40 min-w-40 rounded-xl border object-cover"
                 src={fotoPreview}
