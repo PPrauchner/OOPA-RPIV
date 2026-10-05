@@ -113,6 +113,47 @@ describe("OrganizationSettingsPage", () => {
     );
   });
 
+  it("salva a cor da barra lateral escolhida", async () => {
+    const user = userEvent.setup();
+    mockUsePermissions.mockReturnValue({ can: () => true });
+
+    renderPage();
+
+    await user.type(screen.getByLabelText(/razão social/i), "ONG OOPA");
+    await user.type(screen.getByLabelText(/^cnpj/i), "11444777000161");
+    fireEvent.input(screen.getByLabelText(/cor da barra lateral/i), {
+      target: { value: "#2f7d3a" },
+    });
+    await user.click(screen.getByRole("button", { name: /salvar dados da ong/i }));
+
+    expect(mockUpdateOrganization).toHaveBeenCalledWith(
+      expect.objectContaining({ cor_superficie: "#2f7d3a" }),
+    );
+  });
+
+  it("a barra lateral volta a seguir a cor de marca", async () => {
+    const user = userEvent.setup();
+    mockUsePermissions.mockReturnValue({ can: () => true });
+    mockUseQuery.mockReturnValue({
+      _id: "settings1",
+      razao_social: "ONG OOPA",
+      cnpj: "11444777000161",
+      bairro_nome: null,
+      logo_url: null,
+      cor_marca: "#1f5ca8",
+      cor_superficie: "#2f7d3a",
+    });
+
+    renderPage();
+
+    await user.click(screen.getByRole("button", { name: /seguir a cor de marca/i }));
+    await user.click(screen.getByRole("button", { name: /salvar dados da ong/i }));
+
+    expect(mockUpdateOrganization).toHaveBeenCalledWith(
+      expect.objectContaining({ cor_marca: "#1f5ca8", cor_superficie: undefined }),
+    );
+  });
+
   it("salvar a ficha sem reenviar o logo mantem o logo da ONG", async () => {
     const user = userEvent.setup();
     mockUsePermissions.mockReturnValue({ can: () => true });

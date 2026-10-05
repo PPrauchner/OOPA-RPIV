@@ -204,7 +204,7 @@ export function AppLayout() {
     isOrgUser ? {} : "skip",
   );
   const brand = useQuery(api.organization.brand, isOrgUser ? {} : "skip");
-  useBrandTheme(brand?.cor_marca);
+  useBrandTheme(brand?.cor_marca, brand?.cor_superficie);
   useDocumentTitle(brand?.nome_exibido);
   const { pathname } = useLocation();
   // useState deve vir antes de qualquer early return (regra do React Hooks)

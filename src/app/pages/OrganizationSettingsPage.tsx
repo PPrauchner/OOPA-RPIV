@@ -79,6 +79,7 @@ type OrganizationSettingsFormProps = {
     logo_url: string | null;
     logo_storage_id?: Id<"_storage">;
     cor_marca: string | null;
+    cor_superficie?: string | null;
   } | null;
 };
 
@@ -106,6 +107,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
     initial?.logo_storage_id,
   );
   const [corMarca, setCorMarca] = useState(initial?.cor_marca ?? "");
+  const [corSuperficie, setCorSuperficie] = useState(initial?.cor_superficie ?? "");
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(initial?.logo_url ?? null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -210,6 +212,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
         email: email || undefined,
         logo_storage_id: logoStorageId ?? undefined,
         cor_marca: corMarca || undefined,
+        cor_superficie: corSuperficie || undefined,
       });
       setIsDirty(false);
       allowNavigation();
@@ -375,6 +378,27 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
               variant="ghost"
             >
               Usar o tema padrão
+            </Button>
+          ) : null}
+          <Field
+            hint="Vazia, a barra lateral segue a cor de marca. Cinza deixa a barra neutra."
+            id="cor-superficie"
+            label="Cor da barra lateral"
+            onChange={setCorSuperficie}
+            type="color"
+            value={corSuperficie || corMarca || COR_DO_TEMA_PADRAO}
+          />
+          {corSuperficie ? (
+            <Button
+              className="min-h-11 self-start"
+              onClick={() => {
+                setCorSuperficie("");
+                setIsDirty(true);
+              }}
+              type="button"
+              variant="ghost"
+            >
+              Seguir a cor de marca
             </Button>
           ) : null}
         </Section>
