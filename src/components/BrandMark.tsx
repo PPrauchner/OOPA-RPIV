@@ -11,7 +11,7 @@ export type Brand = {
  * simbolo aparece: mostrar um nome provisorio faria a ONG piscar com a
  * identidade errada a cada carregamento.
  */
-export function BrandMark({ brand, subtitle }: { brand?: Brand; subtitle?: string }) {
+export function BrandMark({ brand, subtitle }: { brand?: Brand | null; subtitle?: string }) {
   return (
     <div className="flex items-center gap-2.5">
       {brand?.logo_url ? (
