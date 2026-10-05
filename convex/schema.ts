@@ -274,6 +274,7 @@ export default defineSchema({
     .index("by_organization_and_type", ["organization_id", "occurrence_type_id"])
     .index("by_organization_and_gravity", ["organization_id", "gravidade"])
     .index("by_organization_and_bairro", ["organization_id", "bairro_id"])
+    .index("by_organization_and_original", ["organization_id", "original_id"])
     .index("by_organization_and_date", ["organization_id", "data_ocorrencia"]),
 
   occurrence_photos: defineTable({

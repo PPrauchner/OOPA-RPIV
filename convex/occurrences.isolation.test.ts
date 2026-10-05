@@ -22,6 +22,16 @@ async function seedOccurrenceType(
   ctx: MutationCtx,
   organizationId: Id<"organizations">,
 ): Promise<Id<"occurrence_types">> {
+  await ctx.db.insert("occurrence_types", {
+    organization_id: organizationId,
+    nome: "Correção/Retificação",
+    categoria: "outro",
+    requer_foto: false,
+    gravidade_padrao: "info",
+    ativo: true,
+    criado_em: Date.now(),
+  });
+
   return await ctx.db.insert("occurrence_types", {
     organization_id: organizationId,
     nome: "Consulta/Visualização",
@@ -169,6 +179,49 @@ test("occurrences.rectify de outra ONG é recusado com o mesmo erro de ID inexis
   );
   expect(stillThere?._id).toBe(occurrenceId);
   expect(stillThere?.descricao).toBe("Ocorrência de teste");
+});
+
+test("cadeia de retificações fica visível somente para a ONG dona", async () => {
+  const t = convexTest(schema, modules);
+  const { a, b } = await setUpTwoOrgs(t);
+  const { occurrenceId } = a.extra;
+
+  const rectificationId = await asUser(t, a.adminId, (client) =>
+    client.mutation(api.occurrences.rectify, {
+      originalId: occurrenceId,
+      descricao: "Correção registrada dentro da ONG A",
+    }),
+  );
+
+  const originalFromOrgA = await asUser(t, a.adminId, (client) =>
+    client.query(api.occurrences.get, { occurrenceId }),
+  );
+  expect(originalFromOrgA?.rectifications.map((item) => item._id)).toEqual([
+    rectificationId,
+  ]);
+
+  const rectificationFromOrgA = await asUser(t, a.adminId, (client) =>
+    client.query(api.occurrences.get, { occurrenceId: rectificationId }),
+  );
+  expect(rectificationFromOrgA?.original_id).toBe(occurrenceId);
+
+  const originalFromOrgB = await asUser(t, b.adminId, (client) =>
+    client.query(api.occurrences.get, { occurrenceId }),
+  );
+  const rectificationFromOrgB = await asUser(t, b.adminId, (client) =>
+    client.query(api.occurrences.get, { occurrenceId: rectificationId }),
+  );
+  expect(originalFromOrgB).toBeNull();
+  expect(rectificationFromOrgB).toBeNull();
+
+  const listFromOrgB = await asUser(t, b.adminId, (client) =>
+    client.query(api.occurrences.listAll, {
+      paginationOpts: { numItems: 50, cursor: null },
+    }),
+  );
+  expect(listFromOrgB.page.map((occurrence) => occurrence._id)).not.toContain(
+    rectificationId,
+  );
 });
 
 test("occurrences.create registra na ONG ativa sem o front informar organization_id", async () => {
