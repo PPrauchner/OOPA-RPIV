@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { assertIsolationContract, type Probe } from "./isolationContract";
+import { insertMembership } from "./lib/memberships";
 import { asUser, seedTwoOrganizations, storeTestImage } from "./testHelpers";
 import schema from "./schema";
 
@@ -84,6 +85,18 @@ test("dogs respeita o contrato de isolamento entre ONGs", async () => {
       call: (client) =>
         client.query(api.dogs.list, {
           paginationOpts: { numItems: 50, cursor: null },
+          now,
+        }),
+      resultIds: (result) =>
+        (result as { page: { _id: string }[] }).page.map((dog) => dog._id),
+    },
+    {
+      name: "dogs.list (busca por microchip)",
+      form: "does-not-list",
+      call: (client, target) =>
+        client.query(api.dogs.list, {
+          paginationOpts: { numItems: 50, cursor: null },
+          search: target.microchip,
           now,
         }),
       resultIds: (result) =>
@@ -247,4 +260,40 @@ test("mesmo microchip pode ser cadastrado em ONGs distintas, mas conflita dentro
   );
   expect(dogB).toBeTruthy();
   expect(dogB).not.toBe(dogA);
+
+  for (const [adminId, dogId] of [
+    [a.adminId, dogA],
+    [b.adminId, dogB],
+  ] as const) {
+    const encontrado = await asUser(t, adminId, (client) =>
+      client.query(api.dogs.findByMicrochip, { microchip, now: Date.now() }),
+    );
+    expect(encontrado?._id).toBe(dogId);
+  }
+});
+
+test("busca pelo mesmo microchip acompanha a troca da ONG ativa", async () => {
+  const t = convexTest(schema, modules);
+  const { a, b } = await seedTwoOrganizations(t, (ctx, organizationId) =>
+    ctx.db.insert("dogs", baseDog(organizationId, MICROCHIP_ORG_A)),
+  );
+  await t.run((ctx) =>
+    insertMembership(ctx, {
+      user_id: a.adminId,
+      organization_id: b.organizationId,
+      permissions: ["dogs.read"],
+    }),
+  );
+  await asUser(t, a.adminId, async (client) => {
+    for (const ong of [a, b, a]) {
+      await client.mutation(api.users.setActiveOrganization, {
+        organizationId: ong.organizationId,
+      });
+      const encontrado = await client.query(api.dogs.findByMicrochip, {
+        microchip: MICROCHIP_ORG_A,
+        now: Date.now(),
+      });
+      expect(encontrado?._id).toBe(ong.extra);
+    }
+  });
 });

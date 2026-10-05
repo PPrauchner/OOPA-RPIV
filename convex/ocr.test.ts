@@ -43,6 +43,7 @@ test("extractMicrochip retorna candidato e registra log tecnico", async () => {
   expect(logs).toHaveLength(1);
   expect(logs[0]?.user_id).toBe(adminId);
   expect(logs[0]?.candidate).toBe("956000013141707");
+  expect(logs[0]).not.toHaveProperty("organization_id");
 });
 
 test("extractMicrochip rejeita imagem invalida", async () => {
