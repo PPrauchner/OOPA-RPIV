@@ -537,3 +537,63 @@ test("publicBrand retorna null para slug inexistente ou invalido", async () => {
   });
   expect(brandInvalido).toBeNull();
 });
+
+test("portalStatus retorna active para ONG ativa com nome e nome_exibido", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+
+  const status = await t.query(api.publicReports.portalStatus, {
+    slug: TEST_ORGANIZATION_SLUG,
+  });
+
+  expect(status).toEqual({
+    status: "active",
+    nome: "ONG OOPA",
+    nome_exibido: "ONG OOPA",
+  });
+});
+
+test("portalStatus retorna suspended com nome e nome_exibido para ONG suspensa", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+
+  await t.run(async (ctx) => {
+    const orgId = await insertOrganization(ctx, {
+      nome: "ONG Temporariamente Fechada",
+      cidade: "Alegrete",
+      slug: "ong-suspensa",
+    });
+    await ctx.db.patch(orgId, { situacao: "suspensa" });
+  });
+
+  const status = await t.query(api.publicReports.portalStatus, {
+    slug: "ong-suspensa",
+  });
+
+  expect(status).toEqual({
+    status: "suspended",
+    nome: "ONG Temporariamente Fechada",
+    nome_exibido: "ONG Temporariamente Fechada",
+  });
+});
+
+test("portalStatus retorna not_found para slug inexistente ou formato invalido", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+
+  const statusInexistente = await t.query(api.publicReports.portalStatus, {
+    slug: "slug-que-nunca-existiu",
+  });
+  expect(statusInexistente).toEqual({ status: "not_found" });
+
+  const statusInvalido = await t.query(api.publicReports.portalStatus, {
+    slug: "ab",
+  });
+  expect(statusInvalido).toEqual({ status: "not_found" });
+
+  const statusCaracteresInvalidos = await t.query(api.publicReports.portalStatus, {
+    slug: "slug_invalido!",
+  });
+  expect(statusCaracteresInvalidos).toEqual({ status: "not_found" });
+});
+
