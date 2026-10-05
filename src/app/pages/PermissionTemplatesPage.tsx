@@ -61,7 +61,7 @@ export function PermissionTemplatesPage() {
       }
       resetForm();
     } catch (submitError) {
-      setError(getErrorMessage(submitError, "Não foi possível salvar o template."));
+      setError(getErrorMessage(submitError, "Não foi possível salvar o modelo."));
     } finally {
       setLoading(false);
     }
@@ -77,12 +77,12 @@ export function PermissionTemplatesPage() {
   return (
     <section className="flex flex-col gap-6">
       <PageHeader
-        description="Crie, edite, duplique e ative templates reutilizaveis nos convites."
-        title="Templates de permissão"
+        description="Crie e edite modelos de permissão da sua ONG para reutilizar nos convites. Alterar um modelo não modifica os acessos de membros já cadastrados."
+        title="Modelos de permissão"
       />
 
       <form className="flex flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
-        <h2 className="font-semibold">{editingId ? "Editar template" : "Novo template"}</h2>
+        <h2 className="font-semibold">{editingId ? "Editar modelo" : "Novo modelo"}</h2>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="flex flex-col gap-2">
             <Label htmlFor="nome">Nome</Label>
@@ -102,7 +102,7 @@ export function PermissionTemplatesPage() {
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <div className="flex gap-2">
           <Button className="min-h-11" disabled={loading} type="submit">
-            {loading ? "Salvando..." : editingId ? "Atualizar template" : "Criar template"}
+            {loading ? "Salvando..." : editingId ? "Atualizar modelo" : "Criar modelo"}
           </Button>
           {editingId ? (
             <Button className="min-h-11" onClick={resetForm} type="button" variant="outline">
@@ -112,14 +112,14 @@ export function PermissionTemplatesPage() {
         </div>
       </form>
 
-      <h2 className="border-t pt-5 font-semibold">Templates existentes</h2>
+      <h2 className="border-t pt-5 font-semibold">Modelos existentes</h2>
 
       {templates === undefined ? (
         <LoadingSkeleton rows={4} />
       ) : templates.length === 0 ? (
         <EmptyState
-          description="Crie o primeiro template para acelerar convites da equipe."
-          title="Nenhum template cadastrado"
+          description="Crie o primeiro modelo para acelerar convites da equipe."
+          title="Nenhum modelo cadastrado"
         />
       ) : (
         <div className="grid gap-3">
