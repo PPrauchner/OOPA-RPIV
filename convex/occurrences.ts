@@ -59,6 +59,14 @@ const occurrenceSummaryValidator = v.object({
   bairro_nome: v.union(v.string(), v.null()),
 });
 
+const rectificationSummaryValidator = v.object({
+  _id: v.id("occurrences"),
+  data_ocorrencia: v.number(),
+  descricao: v.string(),
+  registrado_por: v.id("users"),
+  criado_em: v.number(),
+});
+
 const occurrenceDetailValidator = v.object({
   _id: v.id("occurrences"),
   dog_id: v.optional(v.id("dogs")),
@@ -81,6 +89,7 @@ const occurrenceDetailValidator = v.object({
   criado_em: v.number(),
   photos: v.array(occurrencePhotoValidator),
   can_rectify: v.boolean(),
+  rectifications: v.array(rectificationSummaryValidator),
   adoption_payload: v.optional(adoptionPayloadOutputValidator),
 });
 
@@ -382,6 +391,14 @@ export const get = orgQuery({
       }
     }
 
+    const rectifications = await ctx.db
+      .query("occurrences")
+      .withIndex("by_organization_and_original", (q) =>
+        q.eq("organization_id", organizationId).eq("original_id", loaded._id),
+      )
+      .order("desc")
+      .take(20);
+
     const can_rectify =
       loaded.type.nome !== "Correção/Retificação" &&
       canCreateOccurrenceCategory(actor.permissions, "outro");
@@ -423,6 +440,13 @@ export const get = orgQuery({
       criado_em: loaded.criado_em,
       photos: enrichedPhotos,
       can_rectify,
+      rectifications: rectifications.map((rectification) => ({
+        _id: rectification._id,
+        data_ocorrencia: rectification.data_ocorrencia,
+        descricao: rectification.descricao,
+        registrado_por: rectification.registrado_por,
+        criado_em: rectification.criado_em,
+      })),
       adoption_payload,
     };
   },

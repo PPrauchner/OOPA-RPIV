@@ -8,8 +8,10 @@ import { insertOrganization } from "./lib/organizations";
 import {
   asUser,
   ensureSeeds,
+  SECOND_TEST_ORGANIZATION_SLUG,
   seedAdmin,
   seedBairro,
+  seedTwoOrganizations,
   seedUser,
   storeTestImage,
   TEST_ORGANIZATION_SLUG,
@@ -428,4 +430,110 @@ test("listPublicOptions de bairros resolve apenas os bairros da ONG do slug", as
   });
   expect(bairrosVizinha.some((b) => b.nome === "Centro da OPAA")).toBe(false);
   expect(bairrosVizinha.some((b) => b.nome === "Bairro da Vizinha")).toBe(true);
+});
+
+test("publicBrand resolve a marca sem autenticacao e exibe tema padrao quando sem personalizacao", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+
+  const brand = await t.query(api.publicReports.publicBrand, {
+    slug: TEST_ORGANIZATION_SLUG,
+  });
+
+  expect(brand).toEqual({
+    nome_exibido: "ONG OOPA",
+    logo_url: null,
+    cor_marca: null,
+  });
+});
+
+test("publicBrand exibe logo, nome fantasia e cor da ONG configurada sem expor dados privados", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+  const logoId = await storeTestImage(t);
+
+  await asUser(t, adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "Associacao OOPA de Protecao Animal",
+      nome_fantasia: "OOPA Oficial",
+      cnpj: "11444777000161",
+      cor_marca: "#1f6fa8",
+      logo_storage_id: logoId,
+      email: "contato-privado@ong.local",
+      telefone: "5599999999",
+    }),
+  );
+
+  const brand = await t.query(api.publicReports.publicBrand, {
+    slug: TEST_ORGANIZATION_SLUG,
+  });
+
+  expect(brand).not.toBeNull();
+  expect(brand?.nome_exibido).toBe("OOPA Oficial");
+  expect(brand?.cor_marca).toBe("#1f6fa8");
+  expect(brand?.logo_url).toBeTruthy();
+
+  // Nenhum dado alem da identidade visual e do nome e exposto publicamente
+  expect(Object.keys(brand!).sort()).toEqual(["cor_marca", "logo_url", "nome_exibido"]);
+  expect((brand as Record<string, unknown> | null)?.cnpj).toBeUndefined();
+  expect((brand as Record<string, unknown> | null)?.email).toBeUndefined();
+  expect((brand as Record<string, unknown> | null)?.telefone).toBeUndefined();
+  expect((brand as Record<string, unknown> | null)?.razao_social).toBeUndefined();
+});
+
+test("publicBrand isola a marca de cada ONG pelo respectivo slug", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const { a, b } = await seedTwoOrganizations(t);
+  const logoA = await storeTestImage(t, 1);
+  const logoB = await storeTestImage(t, 2);
+
+  await asUser(t, a.adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG Alfa",
+      nome_fantasia: "Marca Alfa",
+      cnpj: "11444777000161",
+      cor_marca: "#a8651f",
+      logo_storage_id: logoA,
+    }),
+  );
+
+  await asUser(t, b.adminId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "ONG Beta",
+      nome_fantasia: "Marca Beta",
+      cnpj: "11222333000181",
+      cor_marca: "#1f5ca8",
+      logo_storage_id: logoB,
+    }),
+  );
+
+  const brandA = await t.query(api.publicReports.publicBrand, {
+    slug: TEST_ORGANIZATION_SLUG,
+  });
+  const brandB = await t.query(api.publicReports.publicBrand, {
+    slug: SECOND_TEST_ORGANIZATION_SLUG,
+  });
+
+  expect(brandA?.nome_exibido).toBe("Marca Alfa");
+  expect(brandA?.cor_marca).toBe("#a8651f");
+  expect(brandB?.nome_exibido).toBe("Marca Beta");
+  expect(brandB?.cor_marca).toBe("#1f5ca8");
+  expect(brandA?.logo_url).not.toBe(brandB?.logo_url);
+});
+
+test("publicBrand retorna null para slug inexistente ou invalido", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+
+  const brandInexistente = await t.query(api.publicReports.publicBrand, {
+    slug: "ong-que-nao-existe",
+  });
+  expect(brandInexistente).toBeNull();
+
+  const brandInvalido = await t.query(api.publicReports.publicBrand, {
+    slug: "ab",
+  });
+  expect(brandInvalido).toBeNull();
 });

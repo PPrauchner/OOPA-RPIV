@@ -1,6 +1,9 @@
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useRef, useState } from "react";
 
+import { ArrowLeftIcon } from "lucide-react";
+import { Link } from "react-router-dom";
+
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { BairroAutocomplete } from "@/components/BairroAutocomplete";
@@ -220,6 +223,15 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
 
   return (
     <section className="flex flex-col gap-6">
+      <div className="flex items-center gap-2">
+        <Button asChild size="sm" variant="ghost">
+          <Link to="/settings">
+            <ArrowLeftIcon aria-hidden="true" className="size-4" />
+            Voltar para Configurações
+          </Link>
+        </Button>
+      </div>
+
       <PageHeader
         description="Dados institucionais usados em comprovantes e documentos da ONG."
         title="Dados da ONG"
@@ -370,9 +382,14 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         {saved ? <p className="text-sm text-success">Dados da ONG salvos.</p> : null}
 
-        <Button className="min-h-11 self-start" disabled={submitting} type="submit">
-          {submitting ? "Salvando..." : "Salvar dados da ONG"}
-        </Button>
+        <div className="flex items-center gap-3">
+          <Button className="min-h-11 self-start" disabled={submitting} type="submit">
+            {submitting ? "Salvando..." : "Salvar dados da ONG"}
+          </Button>
+          <Button asChild className="min-h-11" type="button" variant="outline">
+            <Link to="/settings">Cancelar</Link>
+          </Button>
+        </div>
       </form>
       <UnsavedChangesDialog blocker={blocker} />
     </section>

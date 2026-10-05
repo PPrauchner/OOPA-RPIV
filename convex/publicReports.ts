@@ -4,19 +4,25 @@ import { v } from "convex/values";
 import { recordAudit } from "./audit";
 import { publicReportStatusValidator } from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
-import { resolvePublicOrganization } from "./lib/organizations";
+import {
+  findOrganizationBySlug,
+  isOrganizationOperational,
+  isValidSlug,
+  normalizeSlug,
+  resolvePublicOrganization,
+} from "./lib/organizations";
 import { requireOccurrenceTypeByName } from "./lib/occurrences";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { MAX_PUBLIC_REPORT_PHOTOS, validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
-// Portal público (ADR 0001): `createUploadUrl` e `create` são o formulário de
+// Portal público (ADR 0001): `createUploadUrl`, `create` e `publicBrand` são o formulário de
 // denúncia em `/o/{slug}/denuncia`, usado por visitantes não logados — resolvem a ONG
 // por `resolvePublicOrganization` com o slug da URL, não por um vínculo autenticado. Ficam de
-// fora de `orgMutation` de propósito (ver o cabeçalho de
+// fora de `orgMutation`/`orgQuery` de propósito (ver o cabeçalho de
 // convex/lib/orgFunctions.ts para as outras exceções declaradas).
 // eslint-disable-next-line no-restricted-imports -- ver comentário acima
-import { mutation } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 
 /** Teto do contador da fila de triagem; acima disso a UI mostra "99+". */
 const PENDING_COUNT_CAP = 99;
@@ -123,6 +129,48 @@ export const create = mutation({
       status: "novo",
       criado_em: Date.now(),
     });
+  },
+});
+
+const publicBrandValidator = v.object({
+  nome_exibido: v.string(),
+  logo_url: v.union(v.string(), v.null()),
+  cor_marca: v.union(v.string(), v.null()),
+});
+
+/**
+ * A marca da ONG no portal público (/o/{slug}/denuncia).
+ * Resolvida pelo slug da URL, sem autenticação, expondo estritamente
+ * a identidade visual e o nome público da organização.
+ */
+export const publicBrand = query({
+  args: {
+    slug: v.string(),
+  },
+  returns: v.union(publicBrandValidator, v.null()),
+  handler: async (ctx, args) => {
+    const normalized = normalizeSlug(args.slug);
+    if (!isValidSlug(normalized)) {
+      return null;
+    }
+
+    const organization = await findOrganizationBySlug(ctx, normalized);
+    if (!organization || !isOrganizationOperational(organization)) {
+      return null;
+    }
+
+    const settings = await ctx.db
+      .query("organization_settings")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organization._id))
+      .unique();
+
+    return {
+      nome_exibido: settings?.nome_fantasia?.trim() || organization.nome,
+      logo_url: settings?.logo_storage_id
+        ? await ctx.storage.getUrl(settings.logo_storage_id)
+        : null,
+      cor_marca: settings?.cor_marca ?? null,
+    };
   },
 });
 
