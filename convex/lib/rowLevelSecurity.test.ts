@@ -154,3 +154,49 @@ test("organizations so e legivel pela propria ONG, mesmo por _id", async () => {
     await expect(readerB.get("organizations", orgAId)).resolves.toBeNull();
   });
 });
+
+/**
+ * Issue #72: pelo builder, `organizations` e somente leitura. Sem `modify`/
+ * `insert`, a politica padrao ("allow") deixaria uma `orgMutation` alterar
+ * outra ONG ou criar uma nova; e com `modify` liberado para a propria ONG, ela
+ * poderia trocar `situacao` ou `slug`, que sao da plataforma.
+ */
+test("organizations: o builder le a propria ONG e nao altera nem cria ONG nenhuma", async () => {
+  const t = convexTest(schema, modules);
+  await t.run(async (ctx) => {
+    const orgAId = await ensureOrganization(ctx, {
+      slug: "rls-org-a",
+      nome: "ONG A",
+      cidade: "Bagé",
+    });
+    const orgBId = await ensureOrganization(ctx, {
+      slug: "rls-org-b",
+      nome: "ONG B",
+      cidade: "Pelotas",
+    });
+
+    const writerB = wrapOrgDatabaseWriter(orgBId, ctx.db);
+
+    // Controle positivo: a propria ONG continua legivel pelo writer.
+    await expect(writerB.get("organizations", orgBId)).resolves.toMatchObject({
+      _id: orgBId,
+    });
+
+    // Nem a propria ONG e alteravel: situacao e slug sao da plataforma.
+    await expect(writerB.patch(orgBId, { situacao: "suspensa" })).rejects.toThrow();
+    expect((await ctx.db.get(orgBId))?.situacao).toBe("ativa");
+
+    await expect(writerB.patch(orgAId, { nome: "Sequestrada" })).rejects.toThrow();
+    expect((await ctx.db.get(orgAId))?.nome).toBe("ONG A");
+
+    await expect(
+      writerB.insert("organizations", {
+        nome: "ONG Clandestina",
+        cidade: "Uruguaiana",
+        slug: "rls-org-clandestina",
+        situacao: "ativa",
+        criado_em: Date.now(),
+      }),
+    ).rejects.toThrow();
+  });
+});

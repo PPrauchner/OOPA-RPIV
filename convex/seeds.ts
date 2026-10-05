@@ -2,6 +2,10 @@ import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
+// Builder interno (ADR 0001, issue #72): `runInitialSeeds` e `syncBairros`
+// recebem a ONG explícita do provisionamento, que roda fora de qualquer
+// sessão de ONG. `seedAll` e as queries seguem em `orgQuery`/`orgMutation`.
+// eslint-disable-next-line no-restricted-imports -- ver comentário acima
 import { internalMutation } from "./_generated/server";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { requirePermission } from "./lib/auth";

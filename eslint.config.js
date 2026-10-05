@@ -80,8 +80,14 @@ export default defineConfig([
     // aplicam o isolamento em toda leitura/escrita. `convex/lib/orgFunctions.ts`
     // e a unica excecao de configuracao: e onde query/mutation sao
     // legitimamente embrulhados. Toda outra excecao (autenticacao, portal
-    // publico) e um eslint-disable-next-line visivel no proprio arquivo, nao
-    // uma entrada aqui.
+    // publico, console da plataforma, builders internos) e um eslint-disable
+    // visivel no proprio arquivo, com o motivo, nao uma entrada aqui.
+    //
+    // internalQuery/internalMutation tambem entram (issue #72): nao sao
+    // chamaveis pelo cliente, mas carregam o `ctx.db` cru -- e a porta por onde
+    // uma leitura cross-ONG voltaria. action/internalAction ficam de fora: nao
+    // tem `ctx.db`, e so alcancam o banco por runQuery/runMutation, que ja
+    // passam por esta regra.
     files: ["convex/**/*.ts"],
     ignores: ["convex/lib/orgFunctions.ts"],
     rules: {
@@ -95,7 +101,26 @@ export default defineConfig([
               message:
                 "Arquivos de dominio nao importam query/mutation puros -- use orgQuery/orgMutation de convex/lib/orgFunctions.ts, que resolvem a ONG ativa e aplicam o isolamento. Excecao real (autenticacao, portal publico, console da plataforma)? declare com eslint-disable-next-line nesta linha, explicando o motivo -- ver o cabecalho de convex/lib/orgFunctions.ts.",
             },
+            {
+              group: ["./_generated/server", "../_generated/server", "**/_generated/server"],
+              importNames: ["internalQuery", "internalMutation"],
+              message:
+                "internalQuery/internalMutation carregam o ctx.db cru, sem o isolamento por ONG. Prefira receber a organizacao de quem chama e ler pelo indice dela; se o acesso cross-ONG for de proposito (cron, provisionamento, bootstrap), declare com eslint-disable-next-line nesta linha, explicando o motivo -- ver o cabecalho de convex/lib/orgFunctions.ts.",
+            },
           ],
+        },
+      ],
+      // `memberships` fica fora de ORG_RULES (convex/lib/rowLevelSecurity.ts)
+      // porque precisa ser lida atraves de ONGs. O que sustenta essa exclusao e
+      // nenhuma funcao aceitar um _id de vinculo vindo do cliente -- todo acesso
+      // passa por helper com indice by_user*/by_organization* (issue #72).
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.object.name='v'][callee.property.name='id'][arguments.0.value='memberships']",
+          message:
+            "Nenhuma funcao do Convex recebe v.id(\"memberships\"): a tabela fica fora do isolamento por ONG (ver convex/lib/rowLevelSecurity.ts), e um _id de vinculo vindo do cliente seria lido sem filtro. Resolva o vinculo pelo usuario e pela ONG (getMembership em convex/lib/memberships.ts).",
         },
       ],
     },
