@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { privateFilePath } from "./lib/privateFiles";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
@@ -542,7 +543,7 @@ async function buildVeterinaryReport(
     const dog = await ctx.db.get("dogs", appointment.dog_id);
     const solicitante = await personName(ctx, appointment.solicitante_id);
     const notaUrl = appointment.nota_fiscal_storage_id
-      ? await ctx.storage.getUrl(appointment.nota_fiscal_storage_id)
+      ? await privateFilePath(ctx, appointment.organization_id, appointment.nota_fiscal_storage_id, "appointment_document")
       : null;
     if (appointment.nota_fiscal_storage_id || appointment.nota_fiscal_numero) {
       comNota += 1;

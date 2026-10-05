@@ -1,5 +1,6 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
+import { privateFilePath, registerPrivateFile } from "./lib/privateFiles";
 
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -279,7 +280,7 @@ async function buildAppointmentListItem(
       : null,
     buildVeterinarianSummary(ctx, appointment.veterinario_user_id),
     appointment.nota_fiscal_storage_id
-      ? ctx.storage.getUrl(appointment.nota_fiscal_storage_id)
+      ? privateFilePath(ctx, appointment.organization_id, appointment.nota_fiscal_storage_id, "appointment_document")
       : null,
   ]);
 
@@ -315,7 +316,7 @@ async function buildMedicalRecord(
 ) {
   const [veterinario, anexosUrls] = await Promise.all([
     buildVeterinarianSummary(ctx, record.veterinario_user_id),
-    Promise.all(record.anexos.map((storageId) => ctx.storage.getUrl(storageId))).then(
+    Promise.all(record.anexos.map((storageId) => privateFilePath(ctx, record.organization_id, storageId, "medical_attachment"))).then(
       (urls) => urls.filter((url): url is string => Boolean(url)),
     ),
   ]);
@@ -607,6 +608,7 @@ export const create = orgMutation({
 
     if (args.notaFiscalStorageId) {
       await validateNotaFiscalStorage(ctx, args.notaFiscalStorageId);
+      await registerPrivateFile(ctx, organizationId, args.notaFiscalStorageId, "appointment_document");
     }
     if (args.notaFiscalValor !== undefined) {
       assertNonNegativeMoney(args.notaFiscalValor);
@@ -739,6 +741,10 @@ export const complete = orgMutation({
         atualizado_em: Date.now(),
         atualizado_por: actor._id,
       };
+
+      for (const storageId of fields.anexos) {
+        await registerPrivateFile(ctx, organizationId, storageId, "medical_attachment");
+      }
 
       if (existingRecord) {
         await ctx.db.patch(existingRecord._id, fields);

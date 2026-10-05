@@ -9,6 +9,7 @@ import {
 } from "./occurrences";
 import { applyHistoryForOccurrence } from "./personDogHistory";
 import { validateImageStorage } from "./storage";
+import { registerPrivateFile } from "./privateFiles";
 import { recordAudit } from "../audit";
 import {
   canReadSensitivePersonData,
@@ -173,12 +174,15 @@ async function insertOccurrencePhotos(
   occurrenceId: Id<"occurrences">,
   storageIds: Id<"_storage">[],
   actorId: Id<"users">,
+  occurrenceTypeId: Id<"occurrence_types">,
 ): Promise<void> {
   for (const storageId of storageIds) {
     await validateImageStorage(ctx, storageId);
+    await registerPrivateFile(ctx, organizationId, storageId, "occurrence_photo_asset");
     await ctx.db.insert("occurrence_photos", {
       organization_id: organizationId,
       occurrence_id: occurrenceId,
+      occurrence_type_id: occurrenceTypeId,
       storage_id: storageId,
       criado_em: Date.now(),
       criado_por: actorId,
@@ -211,6 +215,9 @@ export async function createOccurrenceWithHistory(
   },
 ): Promise<Id<"occurrences">> {
   const organizationId = args.dog.organization_id;
+  if (args.adoption_payload?.termo_adocao_storage_id) {
+    await registerPrivateFile(ctx, organizationId, args.adoption_payload.termo_adocao_storage_id, "adoption_document");
+  }
   const type = await requireOccurrenceTypeByName(ctx, organizationId, args.typeName);
   if (!type.ativo) {
     throw validationError(`Tipo de ocorrência indisponível: ${args.typeName}`);
@@ -261,6 +268,7 @@ export async function createOccurrenceWithHistory(
       occurrenceId,
       args.photo_storage_ids,
       actor._id,
+      type._id,
     );
   }
 

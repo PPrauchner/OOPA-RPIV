@@ -15,6 +15,7 @@ import { requireOccurrenceTypeByName } from "./lib/occurrences";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { MAX_PUBLIC_REPORT_PHOTOS, validateImageStorage } from "./lib/storage";
+import { privateFilePath, registerPrivateFile } from "./lib/privateFiles";
 import { hasPermission } from "./permissions";
 // Portal público (ADR 0001): `createUploadUrl`, `create` e `publicBrand` são o formulário de
 // denúncia em `/o/{slug}/denuncia`, usado por visitantes não logados — resolvem a ONG
@@ -115,6 +116,7 @@ export const create = mutation({
 
     for (const storageId of args.photo_storage_ids) {
       await validateImageStorage(ctx, storageId);
+      await registerPrivateFile(ctx, organizationId, storageId, "public_report_photo");
     }
 
     return await ctx.db.insert("public_reports", {
@@ -213,7 +215,9 @@ export const list = orgQuery({
           : null;
         const photoUrls = (
           await Promise.all(
-            report.fotos.map((storageId) => ctx.storage.getUrl(storageId)),
+            report.fotos.map((storageId) =>
+              privateFilePath(ctx, organizationId, storageId, "public_report_photo"),
+            ),
           )
         ).filter((url): url is string => url !== null);
 

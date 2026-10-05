@@ -18,6 +18,7 @@ import {
 import { requirePermission } from "./lib/auth";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { validateImageStorage } from "./lib/storage";
+import { privateFilePath, registerPrivateFile } from "./lib/privateFiles";
 import { hasPermission } from "./permissions";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
@@ -95,6 +96,7 @@ export const create = orgMutation({
     }
 
     await validateImageStorage(ctx, args.foto_perfil_storage_id);
+    await registerPrivateFile(ctx, organizationId, args.foto_perfil_storage_id, "dog_profile");
 
     if (microchip) {
       const existing = await ctx.db
@@ -180,6 +182,7 @@ export const update = orgMutation({
 
     if (args.foto_perfil_storage_id) {
       await validateImageStorage(ctx, args.foto_perfil_storage_id);
+      await registerPrivateFile(ctx, organizationId, args.foto_perfil_storage_id, "dog_profile");
     }
 
     const now = Date.now();
@@ -284,7 +287,7 @@ export const get = orgQuery({
     return {
       ...filtered,
       foto_perfil_url: dog.foto_perfil_storage_id
-        ? await ctx.storage.getUrl(dog.foto_perfil_storage_id)
+        ? await privateFilePath(ctx, dog.organization_id, dog.foto_perfil_storage_id, "dog_profile")
         : null,
       grave_alert,
     };
@@ -360,7 +363,7 @@ export const list = orgQuery({
             porte: dog.porte,
             status_atual: dog.status_atual,
             foto_perfil_url: dog.foto_perfil_storage_id
-              ? await ctx.storage.getUrl(dog.foto_perfil_storage_id)
+              ? await privateFilePath(ctx, dog.organization_id, dog.foto_perfil_storage_id, "dog_profile")
               : null,
             grave_alert,
           };
@@ -448,7 +451,7 @@ export const findByMicrochip = orgQuery({
     return {
       ...filtered,
       foto_perfil_url: dog.foto_perfil_storage_id
-        ? await ctx.storage.getUrl(dog.foto_perfil_storage_id)
+        ? await privateFilePath(ctx, dog.organization_id, dog.foto_perfil_storage_id, "dog_profile")
         : null,
       grave_alert,
     };
