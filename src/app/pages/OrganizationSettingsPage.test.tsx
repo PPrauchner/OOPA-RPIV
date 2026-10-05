@@ -135,4 +135,17 @@ describe("OrganizationSettingsPage", () => {
       expect.objectContaining({ logo_storage_id: "storage1" }),
     );
   });
+
+  it("exibe botão de voltar para configurações e botão de cancelar", () => {
+    mockUsePermissions.mockReturnValue({ can: () => true });
+    renderPage();
+
+    const backButton = screen.getByRole("link", { name: /voltar para configurações/i });
+    expect(backButton).toBeInTheDocument();
+    expect(backButton).toHaveAttribute("href", "/settings");
+
+    const cancelButton = screen.getByRole("link", { name: /cancelar/i });
+    expect(cancelButton).toBeInTheDocument();
+    expect(cancelButton).toHaveAttribute("href", "/settings");
+  });
 });
