@@ -8,8 +8,8 @@
  * 1. autentica a conta (`getCurrentUser`), que ja resolve a **ONG ativa** da
  *    sessao (issue #17) — vinculo pendente, vinculo desativado e ONG suspensa
  *    nunca chegam aqui;
- * 2. exige que exista uma (`requireMembership`/`requireOrganization`) — sem
- *    ONG ativa nao ha sessao de trabalho, e a requisicao e negada;
+ * 2. exige que exista uma (`requireSessionOrg`) — sem ONG ativa nao ha sessao
+ *    de trabalho, e a requisicao e negada;
  * 3. embrulha `ctx.db` com `wrapOrgDatabaseReader`/`Writer`
  *    (`convex/lib/rowLevelSecurity.ts`): dali em diante, todo `db.get`,
  *    `db.query`, `db.insert`, `db.patch`, `db.replace` e `db.delete` do
@@ -36,9 +36,9 @@
  *   ONG resolvida: usar o builder nelas seria circular.
  * - **Portal público** (`convex/publicReports.ts`, `convex/bairros.ts`): o
  *   formulário de denúncia em `/o/{slug}/denuncia` não exige login —
- *   `createUploadUrl`, `create` e `listPublicOptions` resolvem a ONG pelo slug
- *   da rota (`resolvePublicOrganization`, ver `convex/lib/organizations.ts`),
- *   não por um vínculo autenticado.
+ *   `createUploadUrl`, `create`, `publicBrand` e `listPublicOptions` resolvem a
+ *   ONG pelo slug da rota (`resolvePublicOrganization`, ver
+ *   `convex/lib/organizations.ts`), não por um vínculo autenticado.
  * - **Console da plataforma** (`convex/platform.ts`): `listOrganizations`,
  *   `createOrganization`, `suspendOrganization` e `reactivateOrganization`,
  *   operados pelo administrador da plataforma, que não tem vínculo de domínio
@@ -72,7 +72,7 @@
 import { customCtx, customMutation, customQuery } from "convex-helpers/server/customFunctions";
 import type { CustomCtx } from "convex-helpers/server/customFunctions";
 
-import { getCurrentUser, requireMembership, requireOrganization } from "./auth";
+import { getCurrentUser, requireSessionOrg } from "./auth";
 import { wrapOrgDatabaseReader, wrapOrgDatabaseWriter } from "./rowLevelSecurity";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -82,9 +82,9 @@ async function resolveOrgContext(ctx: QueryCtx | MutationCtx) {
 
   // A ONG ativa ja veio resolvida da autenticacao (`resolveActiveMembership`,
   // issue #17): vinculo pendente, vinculo desativado e ONG suspensa nunca
-  // chegam aqui. Este ponto so exige que exista uma.
-  const membership = requireMembership(user);
-  const organization = requireOrganization(user);
+  // chegam aqui. Este ponto so exige que exista uma — uma checagem, porque o
+  // par anda junto no tipo.
+  const { membership, organization } = requireSessionOrg(user);
 
   return {
     user,

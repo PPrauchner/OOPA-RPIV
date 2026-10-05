@@ -1546,6 +1546,90 @@ test("listOrganizations so devolve as afiliacoes da propria ONG", async () => {
 });
 
 /**
+ * Issue #76 / ADR 0002: a redefinicao de senha e evento da conta, e nao cai na
+ * trilha de auditoria de ONG nenhuma. Antes ela caia na ONG apontada pelo
+ * seletor — por isso a sessao aqui opera na **segunda** ONG, a que nada tem a
+ * ver com o convite. Se o registro voltasse, apareceria nela (ou na primeira).
+ */
+test(
+  "redefinir a senha nao grava auditoria em ONG nenhuma, qualquer que seja o seletor",
+  async () => {
+    const t = convexTest(schema, modules);
+    const adminId = await seedAdmin(t);
+
+    // Conta de verdade, com senha: o reset passa pelo Convex Auth.
+    await asUser(t, adminId, async (client) => {
+      await client.action(api.users.invite, {
+        nome: "Pessoa do Reset",
+        email: "reset-seletor@ong.local",
+        organizacao: "ONG OOPA",
+        permissions: ["dogs.read"],
+      });
+    });
+    await t.action(api.users.acceptInvite, {
+      token: tokenDoUltimoConvite("reset-seletor@ong.local"),
+      password: "senha-antiga",
+    });
+
+    const rawToken = "token-de-reset-do-teste-76";
+    const { resetId, logsAntes } = await t.run(async (ctx) => {
+      const user = await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", "reset-seletor@ong.local"))
+        .unique();
+      if (!user) {
+        throw new Error("conta convidada nao foi criada");
+      }
+
+      const segundaId = await insertOrganization(ctx, {
+        nome: "Segunda ONG",
+        cidade: "Pelotas",
+        slug: "segunda-ong-reset",
+      });
+      await insertMembership(ctx, {
+        user_id: user._id,
+        organization_id: segundaId,
+        permissions: ["dogs.read"],
+      });
+      // O seletor aponta para a segunda ONG no momento do reset.
+      await ctx.db.patch(user._id, { active_organization_id: segundaId });
+
+      const now = Date.now();
+      const resetId = await ctx.db.insert("password_reset_tokens", {
+        user_id: user._id,
+        email: "reset-seletor@ong.local",
+        token_hash: await hashToken(rawToken),
+        expires_at: now + RESET_TTL_MS,
+        criado_em: now,
+      });
+
+      // Contagem da trilha inteira, de todas as ONGs, logo antes do reset.
+      const logsAntes = (await ctx.db.query("audit_logs").collect()).length;
+
+      return { resetId, logsAntes };
+    });
+
+    await t.action(api.users.resetPasswordWithToken, {
+      token: rawToken,
+      password: "senha-nova-123",
+    });
+
+    const { reset, logsDepois } = await t.run(async (ctx) => ({
+      reset: await ctx.db.get("password_reset_tokens", resetId),
+      logsDepois: (await ctx.db.query("audit_logs").collect()).length,
+    }));
+
+    // Controle positivo: o reset rodou de fato — sem isso, "nenhum log" passaria
+    // tambem se a action tivesse falhado antes de chegar ao fim.
+    expect(reset?.used_at).toBeDefined();
+    // A garantia nao depende do nome da acao nem da entidade: o reset nao grava
+    // nada em ONG nenhuma, entao a trilha tem o mesmo tamanho antes e depois.
+    expect(logsDepois).toBe(logsAntes);
+  },
+  30_000,
+);
+
+/**
  * Issue #25: a preferencia de alerta de resgate e do **vinculo**, nao da
  * conta. Se ela voltasse para `users`, o primeiro `expect` cairia — o patch
  * teria ido para o documento da conta e o vinculo continuaria sem valor.

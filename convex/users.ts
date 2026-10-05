@@ -27,6 +27,7 @@ import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import {
   conflict,
   forbidden,
+  isUnauthenticated,
   notFound,
   tokenExpired,
   tokenUsed,
@@ -46,7 +47,6 @@ import {
   isMembershipEffective,
   listEligibleMemberships,
   listOrganizationUsers,
-  resolveDefaultMembership,
   resolveMembershipPermissions,
   setMembershipPermissions,
 } from "./lib/memberships";
@@ -218,6 +218,17 @@ export const me = query({
   },
 });
 
+/*
+ * `activeOrganization` e `myOrganizations` devolvem valor vazio (`null` / `[]`)
+ * so para quem esta sem sessao: a tela de login consulta antes de haver conta
+ * alguma, e recusar ali seria erro onde nao ha nada de errado.
+ *
+ * Conta **desativada** nao entra nesse balde. A query nao mascara conta
+ * desativada como ausencia de ONG: o erro sobe, e quem consumir consegue
+ * distinguir os dois estados. Mostrar "sua conta foi desativada" na tela exige
+ * mexer em `me` tambem, e isso fica para o item 6 da #73, junto da #29.
+ */
+
 const activeOrganizationValidator = v.object({
   _id: v.id("organizations"),
   nome: v.string(),
@@ -263,8 +274,11 @@ export const activeOrganization = query({
         slug: organization.slug,
         situacao: organization.situacao,
       };
-    } catch {
-      return null;
+    } catch (error) {
+      if (isUnauthenticated(error)) {
+        return null;
+      }
+      throw error;
     }
   },
 });
@@ -303,8 +317,13 @@ export const myOrganizations = query({
           slug: organization.slug,
         }))
         .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    } catch {
-      return [];
+    } catch (error) {
+      // Mesmo criterio de `activeOrganization`: lista vazia e "sem sessao",
+      // nao "conta desativada" — a query nao mascara um estado como o outro.
+      if (isUnauthenticated(error)) {
+        return [];
+      }
+      throw error;
     }
   },
 });
@@ -1204,34 +1223,10 @@ export const resetPasswordWithToken = action({
 
     await invalidateSessions(ctx, { userId: reset.userId });
 
-    await ctx.runMutation(internal.users.auditPasswordReset, {
-      userId: reset.userId,
-      email: reset.email,
-    });
-
-    return null;
-  },
-});
-
-export const auditPasswordReset = internalMutation({
-  args: {
-    userId: v.id("users"),
-    email: v.string(),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const membership = await resolveDefaultMembership(ctx, args.userId);
-    if (!membership) {
-      return null;
-    }
-    await recordAudit(ctx, {
-      organizationId: membership.organization_id,
-      actorUserId: args.userId,
-      action: "users.reset_password",
-      entityType: "user",
-      entityId: args.userId,
-      summary: `Senha redefinida para ${args.email}`,
-    });
+    // Sem registro na trilha de auditoria (ADR 0002, issue #76): a redefinicao
+    // e evento da **conta**, que e global e nao pertence a ONG nenhuma. A trilha
+    // da ONG so guarda acoes praticadas dentro dela, e escolher uma ONG aqui
+    // seria escolher pelo seletor — um destino que a propria pessoa dirige.
     return null;
   },
 });

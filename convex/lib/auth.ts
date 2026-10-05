@@ -9,19 +9,32 @@ import { isMembershipEffective, resolveActiveMembership } from "./memberships";
 type AuthCtx = QueryCtx | MutationCtx;
 
 /**
+ * A ONG ativa da sessao e o vinculo que a tornou ativa — **ou os dois, ou
+ * nenhum**. A uniao discriminada faz o compilador garantir o que antes era
+ * promessa de comentario: estreitar um dos campos estreita o outro junto, e
+ * nao ha como construir um objeto com so metade do par.
+ *
+ * E o mesmo argumento do ADR 0001 para permanecer no Convex — "o compilador
+ * impede". Onde o invariante e do contexto de ONG, vale aplica-lo.
+ */
+export type SessionOrg =
+  | { membership: Doc<"memberships">; organization: Doc<"organizations"> }
+  | { membership: null; organization: null };
+
+/** O par ja resolvido: a sessao tem ONG ativa. */
+export type ActiveSessionOrg = Extract<SessionOrg, { membership: Doc<"memberships"> }>;
+
+/**
  * A conta autenticada com a **ONG ativa** da sessao e o vinculo que a tornou
  * ativa. Permissao e do vinculo, nao da conta: sem vinculo efetivo a conta
  * existe, entra, e nao pode nada dentro de ONG nenhuma.
  *
- * `organization` e `membership` andam juntos — ou os dois existem, ou nenhum.
- * Quem resolve os dois e `resolveActiveMembership`, que ja filtra vinculo
+ * Quem resolve o par e `resolveActiveMembership`, que ja filtra vinculo
  * pendente, vinculo desativado e ONG suspensa.
  */
 export type AuthenticatedUser = Doc<"users"> & {
   permissions: Permission[];
-  membership: Doc<"memberships"> | null;
-  organization: Doc<"organizations"> | null;
-};
+} & SessionOrg;
 
 export async function getCurrentUser(ctx: AuthCtx): Promise<AuthenticatedUser> {
   const userId = await getAuthUserId(ctx);
@@ -40,10 +53,15 @@ export async function getCurrentUser(ctx: AuthCtx): Promise<AuthenticatedUser> {
 
   const ativa = await resolveActiveMembership(ctx, user);
 
+  // Montado por ramo, e nao campo a campo: e o que faz o objeto habitar um dos
+  // dois lados da uniao em vez de dois `| null` independentes.
+  const sessionOrg: SessionOrg = ativa
+    ? { membership: ativa.membership, organization: ativa.organization }
+    : { membership: null, organization: null };
+
   return {
     ...user,
-    membership: ativa?.membership ?? null,
-    organization: ativa?.organization ?? null,
+    ...sessionOrg,
     permissions: ativa ? [...ativa.membership.permissions] : [],
   };
 }
@@ -97,14 +115,27 @@ export function requireAnyPermission(
 }
 
 /**
+ * O par da ONG ativa da sessao. Sem ele nao ha sessao de trabalho — e o caso
+ * de quem nao tem vinculo efetivo nenhum, e o de quem so tem vinculo com ONG
+ * suspensa.
+ *
+ * Uma checagem so entrega os dois: pela uniao, negar `membership` nega
+ * `organization` junto. Quem precisa de um lado so continua usando
+ * `requireMembership`/`requireOrganization`, que delegam para ca.
+ */
+export function requireSessionOrg(user: AuthenticatedUser): ActiveSessionOrg {
+  if (!user.membership) {
+    throw forbidden();
+  }
+  return { membership: user.membership, organization: user.organization };
+}
+
+/**
  * A ONG em que a conta esta operando. Sem vinculo efetivo nao ha ONG ativa, e
  * nenhuma acao de dominio faz sentido.
  */
 export function requireMembership(user: AuthenticatedUser): Doc<"memberships"> {
-  if (!user.membership) {
-    throw forbidden();
-  }
-  return user.membership;
+  return requireSessionOrg(user).membership;
 }
 
 /**
@@ -112,10 +143,7 @@ export function requireMembership(user: AuthenticatedUser): Doc<"memberships"> {
  * nao tem vinculo efetivo nenhum, e o de quem so tem vinculo com ONG suspensa.
  */
 export function requireOrganization(user: AuthenticatedUser): Doc<"organizations"> {
-  if (!user.organization) {
-    throw forbidden();
-  }
-  return user.organization;
+  return requireSessionOrg(user).organization;
 }
 
 export function hasTeamAccess(permissions: readonly string[]): boolean {
