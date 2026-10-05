@@ -3,13 +3,19 @@ import { v } from "convex/values";
 import { recordAudit } from "./audit";
 import { forbidden, notFound, validationError, conflict } from "./errors";
 import { requireAnyPermission, requirePermission } from "./lib/auth";
-import { resolvePublicOrganization } from "./lib/organizations";
+import {
+  findOrganizationBySlug,
+  isOrganizationOperational,
+  isValidSlug,
+  normalizeSlug,
+} from "./lib/organizations";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { hasPermission } from "./permissions";
 // Portal público (ADR 0001): o formulário de denúncia em `/denuncia` não
-// exige login, então `listPublicOptions` resolve a ONG pela única
-// organização ativa (`resolvePublicOrganization`), não por um vínculo
-// autenticado — fica de fora de `orgQuery` de propósito (ver o cabeçalho de
+// exige login, então `listPublicOptions` resolve a ONG pelo slug sem autenticação,
+// usando as funções individuais (isValidSlug, findOrganizationBySlug,
+// isOrganizationOperational) para retornar [] graciosamente em vez de lançar
+// exceções — fica de fora de `orgQuery` de propósito (ver o cabeçalho de
 // convex/lib/orgFunctions.ts para as outras exceções declaradas).
 // eslint-disable-next-line no-restricted-imports -- ver comentário acima
 import { query, type QueryCtx } from "./_generated/server";
@@ -128,7 +134,14 @@ export const listPublicOptions = query({
   },
   returns: v.array(bairroOptionValidator),
   handler: async (ctx, args) => {
-    const organization = await resolvePublicOrganization(ctx, args.slug);
+    const normalized = normalizeSlug(args.slug);
+    if (!isValidSlug(normalized)) {
+      return [];
+    }
+    const organization = await findOrganizationBySlug(ctx, normalized);
+    if (!organization || !isOrganizationOperational(organization)) {
+      return [];
+    }
     const bairros = await listBairros(ctx, organization._id);
 
     return bairros
