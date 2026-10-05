@@ -70,6 +70,7 @@ const ORG_RULES: Rules<OrgRuleCtx, DataModel> = {
   occurrence_types: organizationScopedRule,
   occurrences: organizationScopedRule,
   occurrence_photos: organizationScopedRule,
+  private_files: organizationScopedRule,
   person_dog_history: organizationScopedRule,
   notifications: organizationScopedRule,
   audit_logs: organizationScopedRule,

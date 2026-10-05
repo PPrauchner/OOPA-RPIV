@@ -279,11 +279,30 @@ export default defineSchema({
   occurrence_photos: defineTable({
     ...organizationField,
     occurrence_id: v.id("occurrences"),
+    // Opcional durante o backfill. Ausente significa acesso ao arquivo recusado.
+    occurrence_type_id: v.optional(v.id("occurrence_types")),
     storage_id: v.id("_storage"),
     descricao: v.optional(v.string()),
     criado_em: v.number(),
     criado_por: v.optional(v.id("users")),
   }).index("by_organization_and_occurrence", ["organization_id", "occurrence_id"]),
+
+  private_files: defineTable({
+    ...organizationField,
+    storage_id: v.id("_storage"),
+    kind: v.union(
+      v.literal("dog_profile"),
+      v.literal("adoption_document"),
+      v.literal("appointment_document"),
+      v.literal("medical_attachment"),
+      v.literal("public_report_photo"),
+      v.literal("rescue_photo"),
+      v.literal("dog_photo_asset"),
+      v.literal("occurrence_photo_asset"),
+    ),
+  })
+    .index("by_organization_storage_kind", ["organization_id", "storage_id", "kind"])
+    .index("by_storage_id", ["storage_id"]),
 
   person_dog_history: defineTable({
     ...organizationField,
