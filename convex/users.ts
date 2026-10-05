@@ -45,7 +45,6 @@ import {
   isMembershipEffective,
   listEligibleMemberships,
   listOrganizationUsers,
-  resolveActiveMembership,
   resolveMembershipPermissions,
   setMembershipPermissions,
 } from "./lib/memberships";
@@ -1221,39 +1220,10 @@ export const resetPasswordWithToken = action({
 
     await invalidateSessions(ctx, { userId: reset.userId });
 
-    await ctx.runMutation(internal.users.auditPasswordReset, {
-      userId: reset.userId,
-      email: reset.email,
-    });
-
-    return null;
-  },
-});
-
-export const auditPasswordReset = internalMutation({
-  args: {
-    userId: v.id("users"),
-    email: v.string(),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const user = await ctx.db.get("users", args.userId);
-    if (!user) {
-      return null;
-    }
-
-    const membership = (await resolveActiveMembership(ctx, user))?.membership;
-    if (!membership) {
-      return null;
-    }
-    await recordAudit(ctx, {
-      organizationId: membership.organization_id,
-      actorUserId: args.userId,
-      action: "users.reset_password",
-      entityType: "user",
-      entityId: args.userId,
-      summary: `Senha redefinida para ${args.email}`,
-    });
+    // Sem registro na trilha de auditoria (ADR 0002, issue #76): a redefinicao
+    // e evento da **conta**, que e global e nao pertence a ONG nenhuma. A trilha
+    // da ONG so guarda acoes praticadas dentro dela, e escolher uma ONG aqui
+    // seria escolher pelo seletor — um destino que a propria pessoa dirige.
     return null;
   },
 });

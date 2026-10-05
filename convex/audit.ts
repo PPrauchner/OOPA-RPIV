@@ -29,6 +29,14 @@ const auditActorValidator = v.object({
   nome: v.string(),
 });
 
+/**
+ * Grava um evento na trilha de auditoria **da ONG** `organizationId`.
+ *
+ * Só recebe eventos que têm uma ONG verdadeira em escopo. Evento da conta, que
+ * é global (a redefinição de senha, por exemplo), não passa por aqui: não se
+ * escolhe "uma ONG qualquer" para registrá-lo, como a ativa no seletor.
+ * Ver docs/adr/0002-evento-da-conta-fora-da-trilha-da-ong.md.
+ */
 export async function recordAudit(
   ctx: Pick<MutationCtx, "db">,
   args: {
