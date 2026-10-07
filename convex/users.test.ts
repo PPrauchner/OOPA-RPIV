@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import type * as AuthServer from "@convex-dev/auth/server";
-import { convexTest } from "convex-test";
+import { convexTest, type TestConvex } from "convex-test";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
 /**
@@ -567,6 +567,129 @@ test("convite de outra ONG em aberto depois do primeiro aceite nao pede nem troc
     return await resolveMembershipPermissions(ctx, conta!._id, vizinhaId);
   });
   expect(permissoesVizinha).toEqual(["dogs.read"]);
+});
+
+/**
+ * A mesma pessoa convidada pela ONG OOPA e pela Vizinha antes de qualquer
+ * aceite — os dois links nascem pedindo senha —, e o da OOPA aceito.
+ */
+async function aceitaOopaComConviteDaVizinhaEmAberto(
+  t: TestConvex<typeof schema>,
+  email: string,
+) {
+  const adminId = await seedAdmin(t);
+  const gerenteId = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    const gerenteId = await ctx.db.insert("users", {
+      nome: "Gerente Vizinha",
+      name: "Gerente Vizinha",
+      email: "gerente@vizinha.local",
+      organizacao: "ONG Vizinha",
+      ativo: true,
+      criado_em: Date.now(),
+    });
+    await insertMembership(ctx, {
+      user_id: gerenteId,
+      organization_id: vizinhaId,
+      permissions: ["users.invite"],
+    });
+    return gerenteId;
+  });
+
+  for (const [atorId, organizacao] of [
+    [adminId, "ONG OOPA"],
+    [gerenteId, "ONG Vizinha"],
+  ] as const) {
+    await asUser(t, atorId, (client) =>
+      client.action(api.users.invite, {
+        nome: "Convidado",
+        email,
+        organizacao,
+        permissions: ["dogs.read"],
+      }),
+    );
+  }
+  const [linkOopa, linkVizinha] = emailsEnviados
+    .filter((item) => item.to === email)
+    .slice(-2)
+    .map((item) => item.html.match(/\/accept-invite\/([^"]+)/)![1]);
+
+  await t.action(api.users.acceptInvite, { token: linkOopa, password: "senha-escolhida" });
+  const userId = await t.run(async (ctx) => {
+    const conta = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", email))
+      .unique();
+    return conta!._id;
+  });
+  const senha = () =>
+    t.run(async (ctx) =>
+      (
+        await ctx.db
+          .query("authAccounts")
+          .withIndex("providerAndAccountId", (q) =>
+            q.eq("provider", "password").eq("providerAccountId", email),
+          )
+          .collect()
+      ).map((credencial) => credencial.secret),
+    );
+  return { adminId, userId, linkVizinha, senha };
+}
+
+test("convite de outra ONG em aberto nao troca a senha de quem ja aceitou e saiu da equipe", async () => {
+  const t = convexTest(schema, modules);
+  const { adminId, userId, linkVizinha, senha } = await aceitaOopaComConviteDaVizinhaEmAberto(
+    t,
+    "edu@ong.local",
+  );
+  // Sai da unica equipe em que entrou, e a plataforma desativa a conta: nenhum
+  // vinculo vale, mas a senha continua sendo a que ele escolheu.
+  await asUser(t, adminId, (client) => client.mutation(api.users.deactivate, { userId }));
+  await t.run((ctx) => ctx.db.patch(userId, { ativo: false }));
+  const antes = await senha();
+
+  const preview = await t.query(api.users.getInvitePreview, { token: linkVizinha });
+  expect(preview.status === "valid" && preview.conta_existente).toBe(true);
+  await t.action(api.users.acceptInvite, {
+    token: linkVizinha,
+    password: "senha-de-quem-achou-o-link",
+  });
+
+  expect(await senha()).toEqual(antes);
+  // A desativacao e da plataforma; aceitar o vinculo de uma ONG nao a desfaz.
+  expect((await t.run((ctx) => ctx.db.get("users", userId)))?.ativo).toBe(false);
+});
+
+test("convite de outra ONG em aberto nao troca a senha de quem teve o unico vinculo reconvidado", async () => {
+  const t = convexTest(schema, modules);
+  const { adminId, userId, linkVizinha, senha } = await aceitaOopaComConviteDaVizinhaEmAberto(
+    t,
+    "fabi@ong.local",
+  );
+  // Desligada e reconvidada pela OOPA, o unico vinculo volta a pendente — mas
+  // ja foi aceito uma vez, e a senha e dela.
+  await asUser(t, adminId, (client) => client.mutation(api.users.deactivate, { userId }));
+  await asUser(t, adminId, (client) =>
+    client.action(api.users.invite, {
+      nome: "Convidado",
+      email: "fabi@ong.local",
+      organizacao: "ONG OOPA",
+      permissions: ["dogs.read"],
+    }),
+  );
+  const antes = await senha();
+
+  const preview = await t.query(api.users.getInvitePreview, { token: linkVizinha });
+  expect(preview.status === "valid" && preview.conta_existente).toBe(true);
+  await t.action(api.users.acceptInvite, {
+    token: linkVizinha,
+    password: "senha-de-quem-achou-o-link",
+  });
+  expect(await senha()).toEqual(antes);
 });
 
 test("aceitar o segundo convite de conta que nunca aceitou deixa a pessoa entrar", async () => {

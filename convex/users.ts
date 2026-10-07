@@ -45,9 +45,9 @@ import {
   getMembership,
   insertMembership,
   isMembershipEffective,
-  listActiveMemberships,
   listEligibleMemberships,
   listOrganizationUsers,
+  listUserMemberships,
   resolveMembershipPermissions,
   setMembershipPermissions,
 } from "./lib/memberships";
@@ -186,9 +186,14 @@ async function hasPasswordCredential(ctx: QueryCtx, email: string): Promise<bool
  * pedindo senha, e o segundo, aberto depois, trocaria em silencio a senha que
  * a pessoa ja usa em todas as ONGs — por fora do reset, sem TTL curto, sem
  * derrubar sessoes. Por isso o aceite recalcula: credencial **e** algum
- * vinculo que ja vale. So a credencial nao basta, porque a retentativa de um
- * aceite que falhou depois de cria-la tem o unico vinculo ainda pendente — e
- * essa precisa poder redefinir a senha para concluir com o mesmo link.
+ * vinculo que a pessoa ja aceitou. So a credencial nao basta, porque a
+ * retentativa de um aceite que falhou depois de cria-la tem o unico vinculo
+ * ainda pendente — e essa precisa poder redefinir a senha para concluir com o
+ * mesmo link.
+ *
+ * "Ja aceitou", e nao "vale agora": quem saiu de todas as equipes, ou teve o
+ * unico vinculo reconvidado, continua dona da senha que escolheu. Por isso o
+ * reconvite preserva `aceito_em`, e e ele que conta aqui.
  */
 async function isInviteForExistingAccount(
   ctx: QueryCtx,
@@ -201,7 +206,10 @@ async function isInviteForExistingAccount(
   if (!(await hasPasswordCredential(ctx, user.email ?? invite.email))) {
     return false;
   }
-  return (await listActiveMemberships(ctx, user._id)).length > 0;
+  const memberships = await listUserMemberships(ctx, user._id);
+  return memberships.some(
+    (membership) => membership.aceite === "aceito" || membership.aceito_em !== undefined,
+  );
 }
 
 function normalizeEmail(email: string): string {
@@ -620,12 +628,12 @@ export const createInvite = internalMutation({
     if (vinculoAtual) {
       // Reconvite: inserir outro vinculo deixaria dois com a mesma ONG — e
       // `getMembership` le por `.unique()`. Renovar este reemite o convite e
-      // devolve o aceite a pessoa, que e quem decide entrar.
+      // devolve o aceite a pessoa, que e quem decide entrar. `aceito_em` fica:
+      // e a prova de que ela ja escolheu uma senha (`isInviteForExistingAccount`).
       await ctx.db.patch(vinculoAtual._id, {
         permissions: args.permissions,
         ativo: true,
         aceite: "pendente",
-        aceito_em: undefined,
         atualizado_em: now,
         atualizado_por: args.actorId,
       });
