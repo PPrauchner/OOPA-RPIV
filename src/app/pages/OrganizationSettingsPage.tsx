@@ -70,7 +70,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
   const updateOrganization = useMutation(api.organization.update);
   const bairroOptions = useQuery(api.bairros.search, { limit: 50 });
 
-  const [razaoSocial, setRazaoSocial] = useState(initial.razao_social ?? "");
+  const [razaoSocial, setRazaoSocial] = useState(initial.razao_social);
   const [nomeFantasia, setNomeFantasia] = useState(initial.nome_fantasia ?? "");
   const [cnpj, setCnpj] = useState(initial.cnpj ? maskCnpj(initial.cnpj) : "");
   const [inscricaoEstadual, setInscricaoEstadual] = useState(initial.inscricao_estadual ?? "");
