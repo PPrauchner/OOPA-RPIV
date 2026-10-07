@@ -221,6 +221,13 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
         title="Dados da ONG"
       />
 
+      {initial._id === null ? (
+        <p className="max-w-2xl rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm text-warning">
+          Estes dados foram preenchidos no cadastro da ONG na plataforma. Revise, complete e salve para que os
+          comprovantes saiam com a identificação certa da ONG.
+        </p>
+      ) : null}
+
       <form
         className="flex max-w-2xl flex-col gap-5"
         onChange={() => setIsDirty(true)}

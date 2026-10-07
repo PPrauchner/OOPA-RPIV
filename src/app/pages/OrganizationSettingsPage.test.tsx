@@ -146,6 +146,36 @@ describe("OrganizationSettingsPage", () => {
     );
   });
 
+  it("ficha ainda nao salva parte do cadastro feito pela plataforma", () => {
+    mockUsePermissions.mockReturnValue({ can: () => true });
+    mockUseQuery.mockReturnValue({
+      ...BLANK_DRAFT,
+      razao_social: "Patinhas do Sul",
+      cnpj: "11444777000161",
+      email: "contato@patinhas.org",
+    });
+
+    renderPage();
+
+    expect(screen.getByText(/preenchidos no cadastro da ONG na plataforma/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/razão social/i)).toHaveValue("Patinhas do Sul");
+    expect(screen.getByLabelText(/^cnpj/i)).toHaveValue("11.444.777/0001-61");
+  });
+
+  it("ficha ja salva nao exibe o aviso de ponto de partida", () => {
+    mockUsePermissions.mockReturnValue({ can: () => true });
+    mockUseQuery.mockReturnValue({
+      ...BLANK_DRAFT,
+      _id: "settings1",
+      razao_social: "ONG OOPA",
+      cnpj: "11444777000161",
+    });
+
+    renderPage();
+
+    expect(screen.queryByText(/preenchidos no cadastro da ONG na plataforma/i)).not.toBeInTheDocument();
+  });
+
   it("exibe botão de voltar para configurações e botão de cancelar", () => {
     mockUsePermissions.mockReturnValue({ can: () => true });
     renderPage();
