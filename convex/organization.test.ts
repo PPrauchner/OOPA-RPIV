@@ -11,6 +11,7 @@ import {
   ensureSeeds,
   seedAdmin,
   seedBairro,
+  seedPlatformAdmin,
   seedTwoOrganizations,
   seedUser,
   storeTestImage,
@@ -22,15 +23,77 @@ const modules = import.meta.glob("./**/*.ts");
 const VALID_CNPJ = "11444777000161";
 const OUTRO_CNPJ = "11222333000181";
 
-test("get retorna null quando ainda nao configurado", async () => {
-  const t = convexTest(schema, modules);
-  await ensureSeeds(t);
-  const adminId = await seedAdmin(t);
+/**
+ * Coordenador de uma ONG recem-provisionada pela plataforma: a ONG existe, mas
+ * ninguem preencheu a ficha cadastral ainda.
+ */
+async function seedProvisionedOrganization(t: ReturnType<typeof convexTest>) {
+  const platformAdminId = await seedPlatformAdmin(t);
+  const { organizationId } = await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.createOrganization, {
+      nome: "Patinhas do Sul",
+      cidade: "Pelotas",
+      slug: "patinhas-do-sul",
+      cnpj: "11.444.777/0001-61",
+      email: "contato@patinhas.org",
+      telefone: "53999990000",
+    }),
+  );
+  return await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", {
+      nome: "Coordenadora",
+      name: "Coordenadora",
+      email: "coordenadora@patinhas.org",
+      organizacao: "Patinhas do Sul",
+      ativo: true,
+      criado_em: Date.now(),
+    });
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: organizationId,
+      permissions: moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap),
+    });
+    return userId;
+  });
+}
 
-  const settings = await asUser(t, adminId, async (client) =>
+test("sem ficha cadastral, get parte do que a plataforma preencheu no provisionamento", async () => {
+  const t = convexTest(schema, modules);
+  const coordenadoraId = await seedProvisionedOrganization(t);
+
+  const settings = await asUser(t, coordenadoraId, async (client) =>
     client.query(api.organization.get, {}),
   );
-  expect(settings).toBeNull();
+
+  expect(settings).toMatchObject({
+    _id: null,
+    razao_social: "Patinhas do Sul",
+    cnpj: VALID_CNPJ,
+    email: "contato@patinhas.org",
+    telefone: "53999990000",
+    logo_url: null,
+    cor_marca: null,
+  });
+});
+
+test("o ponto de partida do provisionamento e editavel pelo coordenador", async () => {
+  const t = convexTest(schema, modules);
+  const coordenadoraId = await seedProvisionedOrganization(t);
+
+  await asUser(t, coordenadoraId, async (client) =>
+    client.mutation(api.organization.update, {
+      razao_social: "Associacao Patinhas do Sul",
+      cnpj: VALID_CNPJ,
+      email: "secretaria@patinhas.org",
+    }),
+  );
+
+  const settings = await asUser(t, coordenadoraId, async (client) =>
+    client.query(api.organization.get, {}),
+  );
+  expect(settings._id).not.toBeNull();
+  expect(settings.razao_social).toBe("Associacao Patinhas do Sul");
+  expect(settings.email).toBe("secretaria@patinhas.org");
 });
 
 test("update exige organization.manage", async () => {

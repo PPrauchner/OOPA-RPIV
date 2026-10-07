@@ -25,11 +25,21 @@ vi.mock("convex/react", () => ({
   useMutation: (): ReturnType<typeof mockUseMutation> => mockUseMutation(),
 }));
 
+/** ONG provisionada sem nome, CNPJ nem contato: a ficha comeca em branco. */
+const BLANK_DRAFT = {
+  _id: null,
+  razao_social: "",
+  cnpj: "",
+  bairro_nome: null,
+  logo_url: null,
+  cor_marca: null,
+};
+
 describe("OrganizationSettingsPage", () => {
   beforeEach(() => {
     mockUpdateOrganization.mockReset().mockResolvedValue("org1");
     mockUseMutation.mockReturnValue(mockUpdateOrganization);
-    mockUseQuery.mockReturnValue(null);
+    mockUseQuery.mockReturnValue(BLANK_DRAFT);
   });
 
   it("mostra acesso negado sem organization.manage", () => {
