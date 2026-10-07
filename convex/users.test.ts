@@ -863,6 +863,16 @@ test.each(["antes", "depois"] as const)(
       t.action(api.users.acceptInvite, { token, password: "primeira-senha" }),
     ).rejects.toThrow(/falha simulada/);
 
+    // Credencial criada ou nao, a conta so liga na transacao final do aceite:
+    // a tentativa que falhou nao a deixa ativa com o vinculo pendente.
+    const contaNaFalha = await t.run((ctx) =>
+      ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", "convidada@ong.local"))
+        .unique(),
+    );
+    expect(contaNaFalha?.ativo).toBe(false);
+
     // O link segue valendo, e o mesmo link termina o aceite.
     expect((await t.query(api.users.getInvitePreview, { token })).status).toBe("valid");
     await t.action(api.users.acceptInvite, { token, password: "segunda-senha" });
@@ -2173,8 +2183,8 @@ test("aceitar liga a conta que nasceu do convite", async () => {
     return { userId };
   });
 
-  // Direto na conclusao: o `createAccount` do Convex Auth tambem liga a conta,
-  // e o que se prova aqui e a regra do aceite, nao a dele.
+  // Direto na conclusao, sem passar pelo Convex Auth: e ela, e so ela, que
+  // liga a conta nascida do convite.
   await t.mutation(internal.users.completeInviteAcceptance, { token });
 
   const conta = await t.run(async (ctx) => ctx.db.get("users", userId));

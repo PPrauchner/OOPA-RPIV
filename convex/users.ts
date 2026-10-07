@@ -1095,12 +1095,11 @@ export const validateInviteToken = internalQuery({
  * gasto — juntos ou nenhum. E aqui que `aceite` deixa de ser `"pendente"`; ate
  * entao a pessoa nao ve nada da ONG que convidou.
  *
- * `users.ativo` nao entra nessa garantia. A conta nascida do convite e ligada
- * aqui tambem, mas o `createAccount` do Convex Auth ja a liga antes, fora
- * desta transacao (callback `createOrUpdateUser`, convex/auth.ts) — uma
- * tentativa que falha depois da credencial deixa a conta ativa com o vinculo
- * ainda pendente. Isso nao da acesso a ONG nenhuma (o vinculo nao vale), e a
- * retentativa com o mesmo link conclui o aceite.
+ * A conta nascida do convite tambem liga aqui, e so aqui: o callback
+ * `createOrUpdateUser` (convex/auth.ts) cria a credencial sem mexer em
+ * `users.ativo`. Uma tentativa que falha depois da credencial deixa a conta
+ * inativa, com o vinculo pendente, e a retentativa com o mesmo link conclui
+ * o aceite.
  *
  * O token e conferido de novo porque dois aceites podem correr juntos: o
  * segundo a chegar aqui encontra o `used_at` do primeiro e e recusado.
