@@ -156,13 +156,21 @@ describe("AppLayout", () => {
     expect(within(nav).getByRole("link", { name: "Calendário" })).toBeInTheDocument();
   });
 
-  it("abre o portal público de denúncias fora do app", () => {
+  it("abre o portal público de denúncias da ONG ativa fora do app", () => {
     renderLayout(ALL, "/occurrences");
 
     const nav = screen.getByRole("navigation", { name: "Navegação principal" });
     const portal = within(nav).getByRole("link", { name: "Portal de denúncias" });
-    expect(portal).toHaveAttribute("href", "/denuncia");
+    expect(portal).toHaveAttribute("href", "/o/primeira/denuncia");
     expect(portal).toHaveAttribute("target", "_blank");
+  });
+
+  it("esconde o portal de denúncias quando não há ONG ativa", () => {
+    ongAtiva = null;
+    renderLayout(ALL, "/occurrences");
+
+    const nav = screen.getByRole("navigation", { name: "Navegação principal" });
+    expect(within(nav).queryByRole("link", { name: "Portal de denúncias" })).not.toBeInTheDocument();
   });
 
   it("esconde módulos sem permissão, incluindo o título da seção", () => {

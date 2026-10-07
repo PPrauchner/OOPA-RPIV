@@ -52,18 +52,24 @@ function SidebarNavItem({
   icon: Icon,
   external = false,
   unreadCount = 0,
+  organizationSlug,
 }: {
   to: string;
   label: string;
   icon: NavIcon;
   external?: boolean;
   unreadCount?: number;
+  organizationSlug?: string;
 }) {
   if (external) {
+    // Sem ONG ativa não há portal para onde apontar.
+    if (!organizationSlug) {
+      return null;
+    }
     return (
       <a
         className={cn(SIDEBAR_ITEM_CLASS, SIDEBAR_ITEM_IDLE_CLASS)}
-        href={to}
+        href={`/o/${organizationSlug}${to}`}
         rel="noreferrer"
         target="_blank"
       >
@@ -142,11 +148,13 @@ function SidebarSection({
   expanded,
   onToggle,
   unreadCount,
+  organizationSlug,
 }: {
   section: NavSection;
   expanded: boolean;
   onToggle: () => void;
   unreadCount: number;
+  organizationSlug?: string;
 }) {
   const listId = `nav-section-${section.id}`;
 
@@ -155,7 +163,7 @@ function SidebarSection({
       <ul className="flex flex-col gap-1">
         {section.items.map((item) => (
           <li key={item.to}>
-            <SidebarNavItem {...item} />
+            <SidebarNavItem organizationSlug={organizationSlug} {...item} />
           </li>
         ))}
       </ul>
@@ -182,6 +190,7 @@ function SidebarSection({
           {section.items.map((item) => (
             <li key={item.to}>
               <SidebarNavItem
+                organizationSlug={organizationSlug}
                 unreadCount={item.to === "/notifications" ? unreadCount : 0}
                 {...item}
               />
@@ -266,6 +275,7 @@ export function AppLayout() {
                 expanded={!(collapsedSections[section.id] ?? section.id !== activeSectionId)}
                 key={section.id}
                 onToggle={() => toggleSection(section.id)}
+                organizationSlug={activeOrganization?.slug}
                 section={section}
                 unreadCount={unreadCount}
               />
