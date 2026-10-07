@@ -954,7 +954,10 @@ export const getInvitePreview = query({
     }
 
     const user = await ctx.db.get("users", invite.user_id);
-    if (!user) {
+    const membership = user
+      ? await getMembership(ctx, user._id, invite.organization_id)
+      : null;
+    if (!user || !membership?.ativo) {
       return { status: "invalid" as const };
     }
 
@@ -971,11 +974,20 @@ export const getInvitePreview = query({
 /**
  * O convite em aberto daquele token, ou a recusa. Serve as duas pontas do
  * aceite: a validacao do comeco e a conclusao do fim.
+ *
+ * Em aberto e tambem ter um vinculo ligado por tras: a ONG que o desligou
+ * desligou o convite junto, e aceita-lo ligaria a conta sem vinculo que valha.
+ * A recusa vem ja na validacao, antes de a credencial ser criada — o Convex
+ * Auth liga a conta ao cria-la.
  */
 async function requireOpenInvite(
   ctx: QueryCtx,
   token: string,
-): Promise<{ invite: Doc<"user_invites">; user: Doc<"users"> }> {
+): Promise<{
+  invite: Doc<"user_invites">;
+  user: Doc<"users">;
+  membership: Doc<"memberships">;
+}> {
   const tokenHash = await hashToken(token);
   const invite = await ctx.db
     .query("user_invites")
@@ -996,7 +1008,11 @@ async function requireOpenInvite(
   if (!user) {
     throw notFound("Usuário");
   }
-  return { invite, user };
+  const membership = await getMembership(ctx, user._id, invite.organization_id);
+  if (!membership?.ativo) {
+    throw validationError("Convite inválido.");
+  }
+  return { invite, user, membership };
 }
 
 /**
@@ -1047,12 +1063,7 @@ export const completeInviteAcceptance = internalMutation({
   args: { token: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { invite, user } = await requireOpenInvite(ctx, args.token);
-
-    const membership = await getMembership(ctx, user._id, invite.organization_id);
-    if (!membership) {
-      throw notFound("Vínculo");
-    }
+    const { invite, user, membership } = await requireOpenInvite(ctx, args.token);
 
     const now = Date.now();
     // A conta criada pelo convite nasce inativa, e aceitar e o que a liga — e

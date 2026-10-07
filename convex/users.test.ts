@@ -455,6 +455,41 @@ test("link anterior ao reconvite nao reativa quem saiu da equipe depois do aceit
   expect(permissions).toEqual([]);
 });
 
+test("convite cujo vinculo foi desligado nao liga a conta", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  await asUser(t, adminId, (client) =>
+    client.action(api.users.invite, {
+      nome: "Convidado",
+      email: "desligado@ong.local",
+      organizacao: "ONG OOPA",
+      permissions: ["dogs.read"],
+    }),
+  );
+
+  // Um link em aberto com o vinculo ja desligado — o que sobra de convites
+  // anteriores a revogacao no reconvite. Aceita-lo ligaria a conta sem
+  // vinculo nenhum que valha.
+  const convidadoId = await t.run(async (ctx) => {
+    const conta = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", "desligado@ong.local"))
+      .unique();
+    const vinculo = await getMembership(ctx, conta!._id, await ensureTestOrganization(ctx));
+    await ctx.db.patch(vinculo!._id, { ativo: false });
+    return conta!._id;
+  });
+
+  await expect(
+    t.action(api.users.acceptInvite, {
+      token: tokenDoUltimoConvite("desligado@ong.local"),
+      password: "senha-da-pessoa",
+    }),
+  ).rejects.toThrow();
+  const conta = await t.run((ctx) => ctx.db.get("users", convidadoId));
+  expect(conta?.ativo).toBe(false);
+});
+
 test("aceitar o segundo convite de conta que nunca aceitou deixa a pessoa entrar", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);
