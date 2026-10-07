@@ -22,6 +22,8 @@ import type * as devSeeds from "../devSeeds.js";
 import type * as dogPhotos from "../dogPhotos.js";
 import type * as dogs from "../dogs.js";
 import type * as domainValidators from "../domainValidators.js";
+import type * as e2eAccount from "../e2eAccount.js";
+import type * as e2eSeed from "../e2eSeed.js";
 import type * as emails from "../emails.js";
 import type * as errors from "../errors.js";
 import type * as exports from "../exports.js";
@@ -91,6 +93,8 @@ declare const fullApi: ApiFromModules<{
   dogPhotos: typeof dogPhotos;
   dogs: typeof dogs;
   domainValidators: typeof domainValidators;
+  e2eAccount: typeof e2eAccount;
+  e2eSeed: typeof e2eSeed;
   emails: typeof emails;
   errors: typeof errors;
   exports: typeof exports;
