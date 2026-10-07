@@ -830,8 +830,12 @@ export const setVeterinario = orgMutation({
     }
 
     // A ONG so mexe em quem e dela: sem o vinculo, a conta e de outro tenant.
+    // E o vinculo tem que valer (#88): a marcacao e da conta global e aparece
+    // em todas as ONGs dela, e quem ainda nao aceitou o convite — ou ja saiu
+    // da equipe — nao e desta ONG para ela grava-la. A ficha pendente ja
+    // esconde a marcacao; a escrita segue o mesmo criterio da leitura.
     const membership = await getMembership(ctx, args.userId, organizationId);
-    if (!membership) {
+    if (!membership || !isMembershipEffective(membership)) {
       throw notFound("Usuário");
     }
 
