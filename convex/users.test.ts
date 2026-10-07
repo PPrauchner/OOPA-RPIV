@@ -490,6 +490,85 @@ test("convite cujo vinculo foi desligado nao liga a conta", async () => {
   expect(conta?.ativo).toBe(false);
 });
 
+test("convite de outra ONG em aberto depois do primeiro aceite nao pede nem troca a senha", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const { vizinhaId, gerenteId } = await t.run(async (ctx) => {
+    const vizinhaId = await insertOrganization(ctx, {
+      nome: "ONG Vizinha",
+      cidade: "Pelotas",
+      slug: "ong-vizinha",
+    });
+    const gerenteId = await ctx.db.insert("users", {
+      nome: "Gerente Vizinha",
+      name: "Gerente Vizinha",
+      email: "gerente@vizinha.local",
+      organizacao: "ONG Vizinha",
+      ativo: true,
+      criado_em: Date.now(),
+    });
+    await insertMembership(ctx, {
+      user_id: gerenteId,
+      organization_id: vizinhaId,
+      permissions: ["users.invite"],
+    });
+    return { vizinhaId, gerenteId };
+  });
+
+  // Os dois convites saem antes de qualquer aceite: os dois nascem dizendo
+  // "crie sua senha", porque a conta ainda nao tinha uma.
+  for (const [atorId, organizacao] of [
+    [adminId, "ONG OOPA"],
+    [gerenteId, "ONG Vizinha"],
+  ] as const) {
+    await asUser(t, atorId, (client) =>
+      client.action(api.users.invite, {
+        nome: "Dani",
+        email: "dani@ong.local",
+        organizacao,
+        permissions: ["dogs.read"],
+      }),
+    );
+  }
+  const [linkOopa, linkVizinha] = emailsEnviados
+    .filter((item) => item.to === "dani@ong.local")
+    .slice(-2)
+    .map((item) => item.html.match(/\/accept-invite\/([^"]+)/)![1]);
+
+  await t.action(api.users.acceptInvite, { token: linkOopa, password: "senha-da-dani" });
+  const senhaDaDani = () =>
+    t.run(async (ctx) =>
+      (
+        await ctx.db
+          .query("authAccounts")
+          .withIndex("providerAndAccountId", (q) =>
+            q.eq("provider", "password").eq("providerAccountId", "dani@ong.local"),
+          )
+          .collect()
+      ).map((credencial) => credencial.secret),
+    );
+  const antes = await senhaDaDani();
+
+  // Depois do primeiro aceite a conta ja tem senha e uma ONG que vale: o
+  // outro link so efetiva o vinculo, e a senha que chegar nele e ignorada.
+  const preview = await t.query(api.users.getInvitePreview, { token: linkVizinha });
+  expect(preview.status === "valid" && preview.conta_existente).toBe(true);
+  await t.action(api.users.acceptInvite, {
+    token: linkVizinha,
+    password: "senha-de-quem-achou-o-link",
+  });
+
+  expect(await senhaDaDani()).toEqual(antes);
+  const permissoesVizinha = await t.run(async (ctx) => {
+    const conta = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", "dani@ong.local"))
+      .unique();
+    return await resolveMembershipPermissions(ctx, conta!._id, vizinhaId);
+  });
+  expect(permissoesVizinha).toEqual(["dogs.read"]);
+});
+
 test("aceitar o segundo convite de conta que nunca aceitou deixa a pessoa entrar", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);
