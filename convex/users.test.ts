@@ -383,6 +383,78 @@ test("reconvite de conta que nunca aceitou reemite o token", async () => {
   expect(estado.permissions).toEqual(["dogs.edit"]);
 });
 
+test("reconvidar invalida o link anterior da mesma pessoa naquela ONG", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const convidar = () =>
+    asUser(t, adminId, (client) =>
+      client.action(api.users.invite, {
+        nome: "Convidado",
+        email: "reconvite@ong.local",
+        organizacao: "ONG OOPA",
+        permissions: ["dogs.read"],
+      }),
+    );
+
+  await convidar();
+  const tokenVelho = tokenDoUltimoConvite("reconvite@ong.local");
+  await convidar();
+  const tokenNovo = tokenDoUltimoConvite("reconvite@ong.local");
+
+  // So o link mais recente vale: o anterior, encaminhado ou vazado, nao
+  // conclui aceite nenhum.
+  expect((await t.query(api.users.getInvitePreview, { token: tokenVelho })).status).toBe(
+    "used",
+  );
+  await expect(
+    t.action(api.users.acceptInvite, { token: tokenVelho, password: "senha-do-link-velho" }),
+  ).rejects.toThrow();
+  expect((await t.query(api.users.getInvitePreview, { token: tokenNovo })).status).toBe(
+    "valid",
+  );
+});
+
+test("link anterior ao reconvite nao reativa quem saiu da equipe depois do aceite", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const convidar = () =>
+    asUser(t, adminId, (client) =>
+      client.action(api.users.invite, {
+        nome: "Convidado",
+        email: "reconvite@ong.local",
+        organizacao: "ONG OOPA",
+        permissions: ["dogs.read"],
+      }),
+    );
+
+  await convidar();
+  const tokenVelho = tokenDoUltimoConvite("reconvite@ong.local");
+  await convidar();
+  await t.action(api.users.acceptInvite, {
+    token: tokenDoUltimoConvite("reconvite@ong.local"),
+    password: "senha-da-pessoa",
+  });
+
+  const convidadoId = await t.run(async (ctx) => {
+    const conta = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", "reconvite@ong.local"))
+      .unique();
+    return conta!._id;
+  });
+  await asUser(t, adminId, (client) =>
+    client.mutation(api.users.deactivate, { userId: convidadoId }),
+  );
+
+  await expect(
+    t.action(api.users.acceptInvite, { token: tokenVelho, password: "senha-do-link-velho" }),
+  ).rejects.toThrow();
+  const permissions = await t.run(async (ctx) =>
+    resolveMembershipPermissions(ctx, convidadoId, await ensureTestOrganization(ctx)),
+  );
+  expect(permissions).toEqual([]);
+});
+
 test("aceitar o segundo convite de conta que nunca aceitou deixa a pessoa entrar", async () => {
   const t = convexTest(schema, modules);
   const adminId = await seedAdmin(t);

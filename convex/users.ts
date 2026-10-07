@@ -614,6 +614,20 @@ export const createInvite = internalMutation({
       });
     }
 
+    // O reconvite substitui o link anterior, nao se soma a ele (#88): o velho,
+    // encaminhado ou vazado, continuaria concluindo aceite — e, aceito depois
+    // de a pessoa sair da equipe, religaria um vinculo que a ONG desligou.
+    // Gasto aqui, ele responde como link ja usado.
+    for await (const anterior of ctx.db
+      .query("user_invites")
+      .withIndex("by_organization_and_email", (q) =>
+        q.eq("organization_id", args.organizationId).eq("email", args.email),
+      )) {
+      if (anterior.used_at === undefined) {
+        await ctx.db.patch(anterior._id, { used_at: now });
+      }
+    }
+
     await ctx.db.insert("user_invites", {
       organization_id: args.organizationId,
       user_id: userId,
