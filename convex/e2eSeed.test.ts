@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -40,6 +40,39 @@ async function insertDog(
 }
 
 describe("seed do Playwright (issue #74)", () => {
+  beforeEach(() => {
+    vi.stubEnv("E2E_SEED_ENABLED", "true");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("não roda em deployment sem o seed ligado", async () => {
+    vi.stubEnv("E2E_SEED_ENABLED", undefined);
+    const t = convexTest(schema, modules);
+    const alvo = await t.run(async (ctx) =>
+      ensureOrganization(ctx, {
+        slug: E2E_ORGANIZATIONS[0].slug,
+        nome: "ONG com slug de e2e",
+        cidade: "Bagé",
+      }),
+    );
+    await insertDog(t, alvo, "Caramelo de verdade");
+
+    await expect(t.action(internal.e2eSeed.reset, { password: PASSWORD })).rejects.toThrow(
+      "E2E_SEED_ENABLED",
+    );
+
+    expect(await t.query(internal.bootstrap.getUserByEmail, { email: E2E_ACCOUNT_EMAIL })).toBeNull();
+    await t.run(async (ctx) => {
+      const dogs = await ctx.db
+        .query("dogs")
+        .withIndex("by_organization", (q) => q.eq("organization_id", alvo))
+        .collect();
+      expect(dogs.map((dog) => dog.nome)).toEqual(["Caramelo de verdade"]);
+    });
+  });
+
   it("entrega uma conta com vínculo efetivo nas duas ONGs de e2e", async () => {
     const t = convexTest(schema, modules);
 

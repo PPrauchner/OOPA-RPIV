@@ -13,6 +13,12 @@
  * Tudo aqui é `internal*`: só `npx convex run` (com credencial de admin do
  * deployment) alcança o reset. Nenhum cliente do navegador consegue disparar.
  *
+ * `internal*` protege do navegador, não de engano: o módulo vai para todo
+ * deployment, e um `npx convex run --prod` recriaria a conta com senha em
+ * produção — ou apagaria uma ONG real que tivesse recebido um slug `e2e-*`.
+ * Por isso nada aqui roda sem `E2E_SEED_ENABLED=true` no **ambiente do
+ * deployment**, ligado à mão só no de desenvolvimento.
+ *
  * A senha vem de quem chama, a cada execução — o setup do Playwright sorteia
  * uma e a esquece no fim. Assim não há credencial nenhuma no repositório.
  */
@@ -42,6 +48,15 @@ import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions
 import { provisionNewOrganization } from "./seeds";
 
 const PURGE_BATCH = 200;
+
+function requireE2eSeedEnabled() {
+  if (process.env.E2E_SEED_ENABLED !== "true") {
+    throw new Error(
+      "Seed de e2e desligado neste deployment. No de desenvolvimento: " +
+        "npx convex env set E2E_SEED_ENABLED true",
+    );
+  }
+}
 
 /** As tabelas que pertencem a uma ONG — derivado do schema, não listado à mão. */
 type OrganizationScopedTable = {
@@ -280,6 +295,7 @@ export const purgeBatch = internalMutation({
   args: {},
   returns: v.boolean(),
   handler: async (ctx) => {
+    requireE2eSeedEnabled();
     for (const { slug } of E2E_ORGANIZATIONS) {
       const organization = await findOrganizationBySlug(ctx, slug);
       if (!organization) continue;
@@ -302,6 +318,7 @@ export const seedState = internalMutation({
   args: {},
   returns: v.object({ accountExists: v.boolean(), userId: v.id("users") }),
   handler: async (ctx) => {
+    requireE2eSeedEnabled();
     const now = Date.now();
     const userId = await ensureAccountUser(ctx, now);
     const permissions = moduleMapToPermissions(SEED_PERMISSION_TEMPLATES[0].moduleMap);
@@ -392,6 +409,7 @@ export const reset = internalAction({
   args: { password: v.string() },
   returns: v.object({ email: v.string() }),
   handler: async (ctx, args) => {
+    requireE2eSeedEnabled();
     if (args.password.length < 8) {
       throw validationError("Senha deve ter pelo menos 8 caracteres.");
     }

@@ -15,8 +15,10 @@ import { TWO_ORGANIZATIONS_STATE } from "./authState";
  *
  * O reset vai para o deployment de `.env.local` — o mesmo para onde o build
  * do `webServer` aponta o frontend. Esse deployment precisa ter as funções
- * atuais (`npx convex dev`) e as variáveis do Convex Auth (`JWT_PRIVATE_KEY`,
- * `JWKS`, `SITE_URL`). A senha é sorteada aqui e não sai desta execução.
+ * atuais (`npx convex dev`), as variáveis do Convex Auth (`JWT_PRIVATE_KEY`,
+ * `JWKS`, `SITE_URL`) e `E2E_SEED_ENABLED=true` — a trava que impede o reset
+ * de rodar em produção (ver `convex/e2eSeed.ts`). A senha é sorteada aqui e
+ * não sai desta execução.
  */
 setup("semeia a base e entra com a conta de duas ONGs", async ({ page }) => {
   const password = `e2e-${randomUUID()}`;

@@ -105,6 +105,15 @@ processo. Ligado no deployment para poupar cota, ele faz a `OCR_SPACE_API_KEY`
 nunca ser lida e qualquer foto devolver o mesmo número — se ligar, desligue
 depois com `npx convex env remove OCR_PROVIDER`.
 
+**As specs autenticadas do Playwright** semeiam e entram no deployment do
+`.env.local`, então ele precisa:
+
+- das funções atuais (`npx convex dev` rodando ou rodado);
+- das variáveis do Convex Auth: `JWT_PRIVATE_KEY`, `JWKS` e `SITE_URL`;
+- de `E2E_SEED_ENABLED=true` (`npx convex env set E2E_SEED_ENABLED true`). É a
+  trava do `e2eSeed:reset`, que apaga as ONGs `e2e-*` e recria a conta de
+  teste — **nunca ligue em produção**.
+
 Isto aqui é **desenvolvimento local**. Publicação em produção tem checklist
 próprio: [`docs/sistema/deploy-checklist.md`](docs/sistema/deploy-checklist.md).
 
