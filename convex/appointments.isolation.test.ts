@@ -16,7 +16,7 @@ const modules = import.meta.glob("./**/*.ts");
  * inclusive. Um comprovante de outra ONG não abre — e a recusa é idêntica à de
  * um atendimento que nunca existiu.
  */
-test("o comprovante de atendimento de uma ONG não é acessível por outra", async () => {
+test("o comprovante de venda de uma ONG não é acessível por outra", async () => {
   const t = convexTest(schema, modules);
   const now = Date.now();
 
