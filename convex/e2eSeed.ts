@@ -58,11 +58,13 @@ function requireE2eSeedEnabled() {
   }
 }
 
-/** As tabelas que pertencem a uma ONG — derivado do schema, não listado à mão. */
+/**
+ * As tabelas que pertencem a uma ONG — derivado do schema, não listado à mão.
+ * Pela chave, e não pelo tipo dela: um `organization_id` opcional também
+ * entra, e a tabela nova sem entrada em `PURGES` quebra o typecheck.
+ */
 type OrganizationScopedTable = {
-  [Table in TableNames]: Doc<Table> extends { organization_id: Id<"organizations"> }
-    ? Table
-    : never;
+  [Table in TableNames]: "organization_id" extends keyof Doc<Table> ? Table : never;
 }[TableNames];
 
 type Purge = (ctx: MutationCtx, organizationId: Id<"organizations">) => Promise<number>;
