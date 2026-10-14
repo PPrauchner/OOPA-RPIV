@@ -26,27 +26,25 @@
  * `eslint-disable-next-line no-restricted-imports` no próprio import,
  * explicando o motivo:
  *
- * - **Autenticação** (`convex/users.ts`): fluxos por token ou anteriores a
- *   qualquer vínculo resolvido — `getInvitePreview`, `requestPasswordReset`,
- *   `getResetPreview` (a conta ainda não entrou), e a tríade da ONG ativa —
- *   `activeOrganization` (responde **qual** ONG está ativa), `myOrganizations`
- *   (lista as candidatas) e `setActiveOrganization` (escolhe entre elas). As
- *   três são anteriores a uma ONG resolvida: usar o builder nelas seria
- *   circular.
+ * - **Autenticação** (`convex/users.ts`): `me` responde "estou logado?" e não
+ *   pode lançar para quem ainda não tem vínculo; `getInvitePreview`,
+ *   `requestPasswordReset` e `getResetPreview` resolvem por token, antes de a
+ *   conta entrar; e a tríade da ONG ativa — `activeOrganization` (responde
+ *   **qual** ONG está ativa), `myOrganizations` (lista as candidatas) e
+ *   `setActiveOrganization` (escolhe entre elas). As três são anteriores a uma
+ *   ONG resolvida: usar o builder nelas seria circular.
  * - **Portal público** (`convex/publicReports.ts`, `convex/bairros.ts`): o
- *   formulário de denúncia em `/o/{slug}/denuncia` não exige login — `createUploadUrl`,
- *   `create`, `publicBrand` e `listPublicOptions` resolvem a ONG pelo slug da rota
+ *   formulário de denúncia em `/o/{slug}/denuncia` não exige login —
+ *   `createUploadUrl`, `create`, `portalStatus`, `publicBrand` e
+ *   `listPublicOptions` resolvem a ONG pelo slug da rota
  *   (`resolvePublicOrganization`, ver `convex/lib/organizations.ts`),
  *   não por um vínculo autenticado.
- * - **Console da plataforma**: ainda não existe como código — é a issue #26
- *   (cadastro de ONG pelo time da plataforma, sem vínculo de domínio). Quando
- *   for implementado, o arquivo correspondente se declara aqui também.
- *   formulário de denúncia em `/denuncia` não exige login — `createUploadUrl`,
- *   `create` e `listPublicOptions` resolvem a ONG pela única organização
- *   ativa (`resolvePublicOrganization`, ver `convex/lib/organizations.ts`),
- * - **Console da plataforma** (`convex/platform.ts`): cadastro e
- *   gerenciamento de ONGs pelo administrador da plataforma, que opera sem
- *   vínculo de domínio (issue #26).
+ * - **Console da plataforma** (`convex/platform.ts`): `listOrganizations`,
+ *   `createOrganization`, `suspendOrganization` e `reactivateOrganization`,
+ *   operados pelo administrador da plataforma, que não tem vínculo de domínio
+ *   (issues #26 e #29). Cada uma exige `requirePlatformAdmin`.
+ * - **Seed de desenvolvimento** (`convex/devSeeds.ts`): `seedDev` cria a ONG e
+ *   os bairros de teste manual no navegador, antes de existir conta ou vínculo.
  */
 import { customCtx, customMutation, customQuery } from "convex-helpers/server/customFunctions";
 import type { CustomCtx } from "convex-helpers/server/customFunctions";
