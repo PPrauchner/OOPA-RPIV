@@ -6,6 +6,7 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { assertIsolationContract, type Probe } from "./isolationContract";
 import { insertMembership } from "./lib/memberships";
+import { FIXTURE_DOG } from "./testFixtures";
 import { asUser, seedTwoOrganizations, storeTestImage } from "./testHelpers";
 import schema from "./schema";
 
@@ -29,24 +30,24 @@ const MICROCHIP_MISSING = "999999999999999";
 
 /** Campos obrigatórios de `dogs.create` que os testes abaixo não variam. */
 const baseDogInput = {
-  nome: "Rex",
+  nome: FIXTURE_DOG.nome,
   especie: "cao" as const,
-  sexo: "macho" as const,
-  porte: "medio" as const,
-  castrado: true,
-  vacinas_em_dia: true,
+  sexo: FIXTURE_DOG.sexo,
+  porte: FIXTURE_DOG.porte,
+  castrado: FIXTURE_DOG.castrado,
+  vacinas_em_dia: FIXTURE_DOG.vacinas_em_dia,
 };
 
 function baseDog(organizationId: Id<"organizations">, microchip: string) {
   return {
     organization_id: organizationId,
-    nome: "Rex",
+    nome: FIXTURE_DOG.nome,
     microchip,
-    sexo: "macho" as const,
-    porte: "medio" as const,
-    castrado: true,
-    vacinas_em_dia: true,
-    status_atual: "na_ong" as const,
+    sexo: FIXTURE_DOG.sexo,
+    porte: FIXTURE_DOG.porte,
+    castrado: FIXTURE_DOG.castrado,
+    vacinas_em_dia: FIXTURE_DOG.vacinas_em_dia,
+    status_atual: FIXTURE_DOG.status_atual,
     criado_em: Date.now(),
   };
 }
@@ -154,13 +155,9 @@ test("dogs respeita o contrato de isolamento entre ONGs", async () => {
       form: "does-not-reveal",
       call: (client, target) =>
         client.mutation(api.dogs.create, {
+          ...baseDogInput,
           microchip: target.microchip,
           nome: "Cadastro na ONG A",
-          especie: "cao",
-          sexo: "macho",
-          porte: "medio",
-          castrado: true,
-          vacinas_em_dia: true,
           foto_perfil_storage_id: fotoId,
         }),
       // O id de cada cadastro é diferente por natureza; o que a quarta forma
