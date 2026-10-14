@@ -21,7 +21,7 @@ const EXCECOES_DECLARADAS: Record<string, string[]> = {
     "requestPasswordReset",
     "getResetPreview",
   ],
-  "publicReports.ts": ["createUploadUrl", "create", "publicBrand"],
+  "publicReports.ts": ["createUploadUrl", "create", "portalStatus", "publicBrand"],
   "bairros.ts": ["listPublicOptions"],
   "platform.ts": [
     "listOrganizations",
