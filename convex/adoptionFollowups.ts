@@ -15,6 +15,10 @@ import {
 } from "./domainValidators";
 import { notFound, validationError } from "./errors";
 import { hasPermission } from "./permissions";
+// Builder interno (ADR 0001, issue #72): `runDaily` roda pelo cron, sem conta
+// autenticada, e percorre as ONGs ativas tratando cada uma no próprio escopo —
+// é cross-ONG por desenho, e o `ctx.db` cru é o que permite isso.
+// eslint-disable-next-line no-restricted-imports -- ver comentário acima
 import { internalMutation } from "./_generated/server";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 

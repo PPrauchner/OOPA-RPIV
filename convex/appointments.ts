@@ -3,6 +3,10 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+// Builder interno (ADR 0001, issue #72): `authorizeNotaFiscalParse` é chamada
+// pela action `parseNotaFiscal`, que não tem `ctx.db`. Ela autentica o ator e
+// valida o arquivo do storage; não lê tabela de domínio.
+// eslint-disable-next-line no-restricted-imports -- ver comentário acima
 import { action, internalQuery } from "./_generated/server";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { recordAudit } from "./audit";

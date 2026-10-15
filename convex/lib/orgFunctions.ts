@@ -8,8 +8,8 @@
  * 1. autentica a conta (`getCurrentUser`), que ja resolve a **ONG ativa** da
  *    sessao (issue #17) — vinculo pendente, vinculo desativado e ONG suspensa
  *    nunca chegam aqui;
- * 2. exige que exista uma (`requireMembership`/`requireOrganization`) — sem
- *    ONG ativa nao ha sessao de trabalho, e a requisicao e negada;
+ * 2. exige que exista uma (`requireSessionOrg`) — sem ONG ativa nao ha sessao
+ *    de trabalho, e a requisicao e negada;
  * 3. embrulha `ctx.db` com `wrapOrgDatabaseReader`/`Writer`
  *    (`convex/lib/rowLevelSecurity.ts`): dali em diante, todo `db.get`,
  *    `db.query`, `db.insert`, `db.patch`, `db.replace` e `db.delete` do
@@ -21,10 +21,11 @@
  *
  * ## Exceções declaradas (ADR 0001)
  *
- * Três categorias legitimamente ficam fora de `orgQuery`/`orgMutation` e
- * continuam em `query`/`mutation` puros do Convex — cada uma com um
- * `eslint-disable-next-line no-restricted-imports` no próprio import,
- * explicando o motivo:
+ * Este é o inventário do que roda fora de `orgQuery`/`orgMutation`, em
+ * `query`/`mutation` puros do Convex. Cada import tem um
+ * `eslint-disable-next-line no-restricted-imports` no próprio arquivo, com o
+ * motivo. O teste `convex/lib/orgFunctions.inventory.test.ts` lê os arquivos e
+ * falha se esta lista e o código divergirem (issue #72).
  *
  * - **Autenticação** (`convex/users.ts`): `me` responde "estou logado?" e não
  *   pode lançar para quem ainda não tem vínculo; `getInvitePreview`,
@@ -45,11 +46,34 @@
  *   (issues #26 e #29). Cada uma exige `requirePlatformAdmin`.
  * - **Seed de desenvolvimento** (`convex/devSeeds.ts`): `seedDev` cria a ONG e
  *   os bairros de teste manual no navegador, antes de existir conta ou vínculo.
+ *
+ * ## Builders internos e actions
+ *
+ * `internalQuery`/`internalMutation` também carregam o `ctx.db` cru, e a mesma
+ * regra de ESLint os alcança. Os que existem hoje são cross-ONG por desenho ou
+ * recebem a ONG explícita de quem os chama, e cada arquivo declara o motivo no
+ * import: cron (`adoptionFollowups.runDaily`), provisionamento
+ * (`seeds.provisionOrganization`/`runInitialSeeds`/`syncBairros`), bootstrap
+ * de desenvolvimento (`bootstrap.ts`), auditoria vinda de actions
+ * (`audit.recordAuditInternal`), OCR (`ocrInternals.ts`), convite, reset e a
+ * migração de contas legadas (`users.ts`) e a autorização da leitura de nota
+ * fiscal (`appointments.authorizeNotaFiscalParse`).
+ *
+ * `action`/`internalAction` ficam fora da regra: não têm `ctx.db` e só chegam
+ * ao banco por `runQuery`/`runMutation`, que passam pelos builders acima.
+ *
+ * ## Por que `ctx.organization`
+ *
+ * O documento da ONG ativa não custa leitura extra aqui: `getCurrentUser` já o
+ * carrega em `resolveActiveMembership`, porque precisa dele para descartar ONG
+ * suspensa. Expô-lo no contexto é repassar o que já está em memória. O
+ * consumidor previsto é a marca por ONG (#31/#33); até lá, ninguém paga nada
+ * por ele estar disponível.
  */
 import { customCtx, customMutation, customQuery } from "convex-helpers/server/customFunctions";
 import type { CustomCtx } from "convex-helpers/server/customFunctions";
 
-import { getCurrentUser, requireMembership, requireOrganization } from "./auth";
+import { getCurrentUser, requireSessionOrg } from "./auth";
 import { wrapOrgDatabaseReader, wrapOrgDatabaseWriter } from "./rowLevelSecurity";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -59,9 +83,9 @@ async function resolveOrgContext(ctx: QueryCtx | MutationCtx) {
 
   // A ONG ativa ja veio resolvida da autenticacao (`resolveActiveMembership`,
   // issue #17): vinculo pendente, vinculo desativado e ONG suspensa nunca
-  // chegam aqui. Este ponto so exige que exista uma.
-  const membership = requireMembership(user);
-  const organization = requireOrganization(user);
+  // chegam aqui. Este ponto so exige que exista uma — uma checagem, porque o
+  // par anda junto no tipo.
+  const { membership, organization } = requireSessionOrg(user);
 
   return {
     user,

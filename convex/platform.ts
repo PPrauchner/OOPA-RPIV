@@ -2,7 +2,7 @@ import { v } from "convex/values";
 
 // Console da plataforma (ADR 0001): administradores da plataforma nao possuem
 // vinculo com nenhuma ONG e operam fora do isolamento de tenant.
-// eslint-disable-next-line no-restricted-imports
+// eslint-disable-next-line no-restricted-imports -- console da plataforma, sem vínculo de ONG; cada função exige requirePlatformAdmin
 import { mutation, query } from "./_generated/server";
 import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import { notFound, validationError } from "./errors";
