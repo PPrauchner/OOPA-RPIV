@@ -322,5 +322,6 @@ export const VALIDATION_MESSAGES = {
   email: "Email inválido.",
   cep: "CEP deve ter 8 dígitos.",
   brandColor: "Cor de marca inválida. Use um hexadecimal como #a8651f.",
+  surfaceColor: "Cor da barra lateral inválida. Use um hexadecimal como #1f5ca8.",
   required: "Campo obrigatório.",
 } as const;
