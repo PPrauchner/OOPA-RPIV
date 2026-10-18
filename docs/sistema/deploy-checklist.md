@@ -14,6 +14,7 @@ Use este checklist antes de publicar em producao.
 | `RESEND_API_KEY` | Sim (convites) | Envio de e-mail de convite e reset |
 | `RESEND_FROM_EMAIL` | Sim (convites) | Remetente verificado no Resend |
 | `SITE_URL` | Sim (convites) | URL pública usada nos links de convite e reset |
+| `E2E_SEED_ENABLED` | **Nunca em producao** | Libera o `e2eSeed:reset` do Playwright, que apaga as ONGs `e2e-*` e recria uma conta com senha. So no deployment de desenvolvimento |
 
 ### Frontend (build Vite)
 

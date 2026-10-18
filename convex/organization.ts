@@ -14,7 +14,8 @@ import { validateImageStorage } from "./lib/storage";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const organizationValidator = v.object({
-  _id: v.id("organization_settings"),
+  /** `null` enquanto a ONG nao salvou a propria ficha cadastral. */
+  _id: v.union(v.id("organization_settings"), v.null()),
   razao_social: v.string(),
   nome_fantasia: v.optional(v.string()),
   cnpj: v.string(),
@@ -35,23 +36,37 @@ const organizationValidator = v.object({
 });
 
 /**
- * Dados da própria ONG (linha única). Leitura liberada para qualquer usuário
- * autenticado - são dados de identificação institucional, não sensíveis, e
- * serão consumidos por outras telas no futuro (ex.: comprovante de venda,
- * Fase 21) sem exigir `organization.manage`.
+ * Dados institucionais da propria ONG (linha unica): a identificacao que sai
+ * nos comprovantes e documentos que ela emite. Leitura liberada para qualquer
+ * usuario autenticado - nao sao dados sensiveis, e quem emite comprovante nao
+ * precisa de `organization.manage`.
+ *
+ * Enquanto a ONG nao salvou a propria ficha, responde com o que a plataforma
+ * preencheu no provisionamento (nome, CNPJ, contato) e `_id: null`: e o ponto
+ * de partida que o coordenador revisa e salva.
  */
 export const get = orgQuery({
   args: {},
-  returns: v.union(organizationValidator, v.null()),
+  returns: organizationValidator,
   handler: async (ctx) => {
-    const { organizationId } = ctx;
+    const { organization, organizationId } = ctx;
 
     const settings = await ctx.db
       .query("organization_settings")
       .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
       .unique();
     if (!settings) {
-      return null;
+      return {
+        _id: null,
+        razao_social: organization.nome,
+        cnpj: organization.cnpj ?? "",
+        telefone: organization.telefone,
+        email: organization.email,
+        bairro_nome: null,
+        logo_url: null,
+        cor_marca: null,
+        cor_superficie: null,
+      };
     }
 
     const bairro = settings.bairro_id
