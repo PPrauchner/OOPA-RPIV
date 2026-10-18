@@ -47,6 +47,7 @@ import {
   isMembershipEffective,
   listEligibleMemberships,
   listOrganizationUsers,
+  listUserMemberships,
   resolveMembershipPermissions,
   setMembershipPermissions,
 } from "./lib/memberships";
@@ -174,6 +175,41 @@ async function hasPasswordCredential(ctx: QueryCtx, email: string): Promise<bool
     )
     .first();
   return account !== null;
+}
+
+/**
+ * Se o aceite deste convite trata a conta como existente — entra com a senha
+ * que ja tem, sem criar nem trocar nenhuma.
+ *
+ * `conta_existente` e uma foto do momento do convite, e a conta muda depois
+ * dele (#88): dois convites emitidos antes do primeiro aceite nascem os dois
+ * pedindo senha, e o segundo, aberto depois, trocaria em silencio a senha que
+ * a pessoa ja usa em todas as ONGs — por fora do reset, sem TTL curto, sem
+ * derrubar sessoes. Por isso o aceite recalcula: credencial **e** algum
+ * vinculo que a pessoa ja aceitou. So a credencial nao basta, porque a
+ * retentativa de um aceite que falhou depois de cria-la tem o unico vinculo
+ * ainda pendente — e essa precisa poder redefinir a senha para concluir com o
+ * mesmo link.
+ *
+ * "Ja aceitou", e nao "vale agora": quem saiu de todas as equipes, ou teve o
+ * unico vinculo reconvidado, continua dona da senha que escolheu. Por isso o
+ * reconvite preserva `aceito_em`, e e ele que conta aqui.
+ */
+async function isInviteForExistingAccount(
+  ctx: QueryCtx,
+  invite: Doc<"user_invites">,
+  user: Doc<"users">,
+): Promise<boolean> {
+  if (invite.conta_existente === true) {
+    return true;
+  }
+  if (!(await hasPasswordCredential(ctx, user.email ?? invite.email))) {
+    return false;
+  }
+  const memberships = await listUserMemberships(ctx, user._id);
+  return memberships.some(
+    (membership) => membership.aceite === "aceito" || membership.aceito_em !== undefined,
+  );
 }
 
 function normalizeEmail(email: string): string {
@@ -592,12 +628,12 @@ export const createInvite = internalMutation({
     if (vinculoAtual) {
       // Reconvite: inserir outro vinculo deixaria dois com a mesma ONG — e
       // `getMembership` le por `.unique()`. Renovar este reemite o convite e
-      // devolve o aceite a pessoa, que e quem decide entrar.
+      // devolve o aceite a pessoa, que e quem decide entrar. `aceito_em` fica:
+      // e a prova de que ela ja escolheu uma senha (`isInviteForExistingAccount`).
       await ctx.db.patch(vinculoAtual._id, {
         permissions: args.permissions,
         ativo: true,
         aceite: "pendente",
-        aceito_em: undefined,
         atualizado_em: now,
         atualizado_por: args.actorId,
       });
@@ -612,6 +648,20 @@ export const createInvite = internalMutation({
         aceite: "pendente",
         criado_por: args.actorId,
       });
+    }
+
+    // O reconvite substitui o link anterior, nao se soma a ele (#88): o velho,
+    // encaminhado ou vazado, continuaria concluindo aceite — e, aceito depois
+    // de a pessoa sair da equipe, religaria um vinculo que a ONG desligou.
+    // Gasto aqui, ele responde como link ja usado.
+    for await (const anterior of ctx.db
+      .query("user_invites")
+      .withIndex("by_organization_and_email", (q) =>
+        q.eq("organization_id", args.organizationId).eq("email", args.email),
+      )) {
+      if (anterior.used_at === undefined) {
+        await ctx.db.patch(anterior._id, { used_at: now });
+      }
     }
 
     await ctx.db.insert("user_invites", {
@@ -788,8 +838,12 @@ export const setVeterinario = orgMutation({
     }
 
     // A ONG so mexe em quem e dela: sem o vinculo, a conta e de outro tenant.
+    // E o vinculo tem que valer (#88): a marcacao e da conta global e aparece
+    // em todas as ONGs dela, e quem ainda nao aceitou o convite — ou ja saiu
+    // da equipe — nao e desta ONG para ela grava-la. A ficha pendente ja
+    // esconde a marcacao; a escrita segue o mesmo criterio da leitura.
     const membership = await getMembership(ctx, args.userId, organizationId);
-    if (!membership) {
+    if (!membership || !isMembershipEffective(membership)) {
       throw notFound("Usuário");
     }
 
@@ -940,7 +994,10 @@ export const getInvitePreview = query({
     }
 
     const user = await ctx.db.get("users", invite.user_id);
-    if (!user) {
+    const membership = user
+      ? await getMembership(ctx, user._id, invite.organization_id)
+      : null;
+    if (!user || !membership?.ativo) {
       return { status: "invalid" as const };
     }
 
@@ -949,7 +1006,7 @@ export const getInvitePreview = query({
       nome: user.nome,
       email: user.email ?? invite.email,
       organizacao: user.organizacao,
-      conta_existente: invite.conta_existente === true,
+      conta_existente: await isInviteForExistingAccount(ctx, invite, user),
     };
   },
 });
@@ -957,11 +1014,20 @@ export const getInvitePreview = query({
 /**
  * O convite em aberto daquele token, ou a recusa. Serve as duas pontas do
  * aceite: a validacao do comeco e a conclusao do fim.
+ *
+ * Em aberto e tambem ter um vinculo ligado por tras: a ONG que o desligou
+ * desligou o convite junto, e aceita-lo ligaria a conta sem vinculo que valha.
+ * A recusa vem ja na validacao, antes de a credencial ser criada — o Convex
+ * Auth liga a conta ao cria-la.
  */
 async function requireOpenInvite(
   ctx: QueryCtx,
   token: string,
-): Promise<{ invite: Doc<"user_invites">; user: Doc<"users"> }> {
+): Promise<{
+  invite: Doc<"user_invites">;
+  user: Doc<"users">;
+  membership: Doc<"memberships">;
+}> {
   const tokenHash = await hashToken(token);
   const invite = await ctx.db
     .query("user_invites")
@@ -982,7 +1048,11 @@ async function requireOpenInvite(
   if (!user) {
     throw notFound("Usuário");
   }
-  return { invite, user };
+  const membership = await getMembership(ctx, user._id, invite.organization_id);
+  if (!membership?.ativo) {
+    throw validationError("Convite inválido.");
+  }
+  return { invite, user, membership };
 }
 
 /**
@@ -1004,7 +1074,7 @@ export const validateInviteToken = internalQuery({
 
     // Conta que ja existe entra com a senha que ja tem; a que nasce aqui
     // precisa de uma, e quem a escolhe e a propria pessoa.
-    const contaExistente = invite.conta_existente === true;
+    const contaExistente = await isInviteForExistingAccount(ctx, invite, user);
     if (!contaExistente && (args.password ?? "").length < 8) {
       throw validationError("Senha deve ter pelo menos 8 caracteres.");
     }
@@ -1021,10 +1091,15 @@ export const validateInviteToken = internalQuery({
 });
 
 /**
- * O fim do aceite, numa transacao so: a conta nascida do convite passa a
- * valer, o vinculo passa a valer e o token e gasto — juntos ou nenhum. E aqui
- * que `aceite` deixa de ser `"pendente"`; ate entao a pessoa nao ve nada da
- * ONG que convidou.
+ * O fim do aceite, numa transacao so: o vinculo passa a valer e o token e
+ * gasto — juntos ou nenhum. E aqui que `aceite` deixa de ser `"pendente"`; ate
+ * entao a pessoa nao ve nada da ONG que convidou.
+ *
+ * A conta nascida do convite tambem liga aqui, e so aqui: o callback
+ * `createOrUpdateUser` (convex/auth.ts) cria a credencial sem mexer em
+ * `users.ativo`. Uma tentativa que falha depois da credencial deixa a conta
+ * inativa, com o vinculo pendente, e a retentativa com o mesmo link conclui
+ * o aceite.
  *
  * O token e conferido de novo porque dois aceites podem correr juntos: o
  * segundo a chegar aqui encontra o `used_at` do primeiro e e recusado.
@@ -1033,21 +1108,16 @@ export const completeInviteAcceptance = internalMutation({
   args: { token: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { invite, user } = await requireOpenInvite(ctx, args.token);
-
-    const membership = await getMembership(ctx, user._id, invite.organization_id);
-    if (!membership) {
-      throw notFound("Vínculo");
-    }
+    const { invite, user, membership } = await requireOpenInvite(ctx, args.token);
 
     const now = Date.now();
     // A conta criada pelo convite nasce inativa, e aceitar e o que a liga — e
-    // so ela: e a que ainda nao tinha senha quando o convite saiu
-    // (`conta_existente`). Conta que ja existia fica como esta, porque
+    // so ela: e a que o aceite nao trata como existente
+    // (`isInviteForExistingAccount`). Conta que ja existia fica como esta, porque
     // `users.ativo` e decisao do administrador da plataforma, nunca de uma ONG
     // (issue #22). Desativada por ele, a conta aceita o vinculo, que passa a
     // valer, e continua sem entrar ate a plataforma reativa-la.
-    const nasceuDoConvite = invite.conta_existente !== true;
+    const nasceuDoConvite = !(await isInviteForExistingAccount(ctx, invite, user));
     await ctx.db.patch(user._id, {
       ...(nasceuDoConvite ? { ativo: true } : {}),
       ultimo_acesso_em: now,

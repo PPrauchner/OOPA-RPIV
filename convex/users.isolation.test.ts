@@ -116,6 +116,27 @@ test("equipe respeita o contrato de isolamento entre ONGs", async () => {
           veterinario: true,
         }),
     },
+    // A escrita que espelha a leitura de cima (#88): enquanto o vínculo está
+    // pendente, a ficha esconde a marcação de veterinário da conta global — e
+    // a ONG A também não pode gravá-la, senão o efeito aparece na ONG B, onde
+    // a pessoa de fato está. O convite vem antes para o vínculo pendente
+    // existir; no alvo próprio ele é ignorado, porque a cobaia já é da equipe.
+    {
+      name: "users.setVeterinario com vínculo pendente",
+      form: "does-not-alter",
+      call: async (client, target) => {
+        await client.action(api.users.invite, {
+          nome: "Convite da ONG A",
+          email: target.email,
+          organizacao: "ONG A",
+          permissions: ["dogs.read"],
+        });
+        return await client.mutation(api.users.setVeterinario, {
+          userId: target.userId,
+          veterinario: true,
+        });
+      },
+    },
     {
       name: "users.deactivate",
       form: "does-not-alter",

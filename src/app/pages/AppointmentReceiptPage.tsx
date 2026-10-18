@@ -11,6 +11,7 @@ import { PermissionDenied } from "@/components/PermissionDenied";
 import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/hooks/usePermissions";
 import { formatCep, formatCurrency, formatDate, formatDateTime } from "@/lib/formatters";
+import { maskCnpj } from "@/lib/masks";
 
 export function AppointmentReceiptPage() {
   const { id = "" } = useParams();
@@ -33,17 +34,16 @@ export function AppointmentReceiptPage() {
     return <PermissionDenied message="Atendimento não encontrado." />;
   }
 
-  const address = organization
-    ? [
-        organization.endereco_logradouro,
-        organization.endereco_numero,
-        organization.endereco_complemento,
-        organization.bairro_nome,
-        organization.endereco_cep ? formatCep(organization.endereco_cep) : undefined,
-      ]
-        .filter(Boolean)
-        .join(", ")
-    : "Dados de endereço não cadastrados";
+  const address =
+    [
+      organization.endereco_logradouro,
+      organization.endereco_numero,
+      organization.endereco_complemento,
+      organization.bairro_nome,
+      organization.endereco_cep ? formatCep(organization.endereco_cep) : undefined,
+    ]
+      .filter(Boolean)
+      .join(", ") || "Endereço não cadastrado";
 
   return (
     <section className="flex flex-col gap-6">
@@ -58,26 +58,27 @@ export function AppointmentReceiptPage() {
         title="Comprovante de venda"
       />
 
-      {!organization ? (
+      {organization._id === null ? (
         <div className="rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm text-warning print:hidden">
-          Cadastre os dados da ONG antes de emitir comprovantes completos. O documento abaixo pode ser impresso como rascunho.
+          Os dados institucionais da ONG ainda não foram revisados pelo coordenador: o comprovante sai com o que foi
+          preenchido no cadastro da plataforma. Revise-os em Configurações › Dados da ONG.
         </div>
       ) : null}
 
       <article className="mx-auto w-full max-w-3xl rounded-none border bg-white p-6 text-slate-950 shadow-sm print:max-w-none print:border-0 print:p-0 print:shadow-none sm:p-10">
         <header className="flex flex-col gap-5 border-b-2 border-slate-900 pb-6 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-4">
-            {organization?.logo_url ? (
+            {organization.logo_url ? (
               <img alt="Logo da ONG" className="size-16 object-contain" src={organization.logo_url} />
             ) : null}
             <div>
               <h1 className="text-xl font-bold uppercase tracking-tight">
-                {organization?.nome_fantasia || organization?.razao_social || "Dados da ONG não cadastrados"}
+                {organization.nome_fantasia || organization.razao_social}
               </h1>
-              {organization?.nome_fantasia ? <p className="mt-0.5 text-sm">{organization.razao_social}</p> : null}
-              <p className="mt-2 text-xs text-slate-600">CNPJ: {organization ? organization.cnpj : "Não informado"}</p>
+              {organization.nome_fantasia ? <p className="mt-0.5 text-sm">{organization.razao_social}</p> : null}
+              <p className="mt-2 text-xs text-slate-600">CNPJ: {organization.cnpj ? maskCnpj(organization.cnpj) : "Não informado"}</p>
               <p className="text-xs text-slate-600">{address}</p>
-              {organization?.telefone || organization?.email ? (
+              {organization.telefone || organization.email ? (
                 <p className="text-xs text-slate-600">{[organization.telefone, organization.email].filter(Boolean).join(" · ")}</p>
               ) : null}
             </div>
