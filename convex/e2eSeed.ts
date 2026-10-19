@@ -176,6 +176,15 @@ const PURGES: Record<OrganizationScopedTable, Purge> = {
         .withIndex("by_organization_and_occurrence", (q) => q.eq("organization_id", id))
         .take(PURGE_BATCH),
     ),
+  private_files: async (ctx, id) =>
+    deleteRows(
+      ctx,
+      "private_files",
+      await ctx.db
+        .query("private_files")
+        .withIndex("by_organization_storage_kind", (q) => q.eq("organization_id", id))
+        .take(PURGE_BATCH),
+    ),
   person_dog_history: async (ctx, id) =>
     deleteRows(
       ctx,

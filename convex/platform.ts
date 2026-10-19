@@ -307,7 +307,7 @@ export const createCoordinatorInviteRecord = internalMutation({
       await ctx.db.patch(existingMembership._id, {
         permissions,
         ativo: true,
-        aceite: existingUser?.ativo ? "pendente" : "aceito",
+        aceite: "pendente",
         aceito_em: undefined,
         atualizado_em: now,
         atualizado_por: args.actorId,
@@ -317,7 +317,7 @@ export const createCoordinatorInviteRecord = internalMutation({
         user_id: userId,
         organization_id: args.organizationId,
         permissions,
-        aceite: existingUser?.ativo ? "pendente" : "aceito",
+        aceite: "pendente",
         criado_por: args.actorId,
       });
     }
@@ -464,14 +464,13 @@ export const inviteFirstCoordinator = action({
         nome: inviteData.nome,
         token: inviteData.rawToken,
       });
-        } catch (e: any) {
-      const msg = e?.message?.includes("Envio de e‑mail não configurado")
-        ? e.message
-        : "Falha ao enviar e‑mail de convite. Tente novamente mais tarde.";
-      throw validationError(msg);
-    }
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : "";
+      const notConfigured = message.includes("Envio de e-mail não configurado");
       throw validationError(
-        "Convite registrado no sistema, mas houve falha no envio do e-mail. Utilize a opção 'Reenviar Convite' para tentar novamente.",
+        notConfigured
+          ? message
+          : "Convite registrado no sistema, mas houve falha no envio do e-mail. Utilize a opção 'Reenviar Convite' para tentar novamente.",
       );
     }
 
