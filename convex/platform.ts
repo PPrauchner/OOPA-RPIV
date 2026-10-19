@@ -2,18 +2,10 @@ import { v } from "convex/values";
 
 // Console da plataforma (ADR 0001): administradores da plataforma nao possuem
 // vinculo com nenhuma ONG e operam fora do isolamento de tenant.
-// eslint-disable-next-line no-restricted-imports -- console da plataforma, sem vínculo de ONG; cada função exige requirePlatformAdmin
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import {
-  action,
-  internalMutation,
-  internalQuery,
-  mutation,
-  query,
-  type MutationCtx,
-  type QueryCtx,
-} from "./_generated/server";
+// eslint-disable-next-line no-restricted-imports -- console da plataforma e funções internas do fluxo de convite
+import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
 import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";

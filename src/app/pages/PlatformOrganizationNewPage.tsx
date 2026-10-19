@@ -172,7 +172,13 @@ export function PlatformOrganizationNewPage() {
             email: coordEmail.trim(),
             telefone: coordTelefone.trim() || undefined,
           });
-        } catch {
+        } catch (error) {
+          setGeneralError(
+            getErrorMessage(
+              error,
+              "A organização foi criada, mas o convite do coordenador não pôde ser enviado.",
+            ),
+          );
         }
       }
 

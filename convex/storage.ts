@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { orgMutation } from "./lib/orgFunctions";
 import { getCurrentUser, requireAnyPermission } from "./lib/auth";
+// eslint-disable-next-line no-restricted-imports -- resolve arquivos autenticados fora de orgQuery para validar a ONG explicitamente
 import { httpAction, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { canReadOccurrenceCategory } from "./lib/occurrences";
