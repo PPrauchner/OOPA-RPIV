@@ -28,6 +28,7 @@ import { filterPersonSnapshotForViewer } from "./lib/people";
 import { applyHistoryForOccurrence } from "./lib/personDogHistory";
 import { validateImageStorage } from "./lib/storage";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import { filePath, privateFilePath, registerPrivateFile } from "./lib/privateFiles";
 
 const adoptionPayloadOutputValidator = v.object({
   data_adocao: v.number(),
@@ -108,12 +109,15 @@ async function insertOccurrencePhotos(
   occurrenceId: Id<"occurrences">,
   storageIds: Id<"_storage">[],
   actorId: Id<"users">,
+  occurrenceTypeId: Id<"occurrence_types">,
 ): Promise<void> {
   for (const storageId of storageIds) {
     await validateImageStorage(ctx, storageId);
+    await registerPrivateFile(ctx, organizationId, storageId, "occurrence_photo_asset");
     await ctx.db.insert("occurrence_photos", {
       organization_id: organizationId,
       occurrence_id: occurrenceId,
+      occurrence_type_id: occurrenceTypeId,
       storage_id: storageId,
       criado_em: Date.now(),
       criado_por: actorId,
@@ -223,6 +227,7 @@ export const create = orgMutation({
         occurrenceId,
         args.photo_storage_ids,
         actor._id,
+        type._id,
       );
     }
 
@@ -331,6 +336,7 @@ export const rectify = orgMutation({
         occurrenceId,
         photos,
         actor._id,
+        rectificationType._id,
       );
     }
 
@@ -373,15 +379,13 @@ export const get = orgQuery({
       )
       .collect();
 
-    const enrichedPhotos = await Promise.all(
-      photos.map(async (photo) => ({
+    const enrichedPhotos = photos.map((photo) => ({
         _id: photo._id,
         storage_id: photo.storage_id,
-        url: await ctx.storage.getUrl(photo.storage_id),
+        url: filePath("occurrence_photo", photo._id),
         descricao: photo.descricao,
         criado_em: photo.criado_em,
-      })),
-    );
+    }));
 
     let original_summary: string | undefined;
     if (loaded.original_id) {
@@ -410,7 +414,7 @@ export const get = orgQuery({
           condicoes_adocao: loaded.adoption_payload.condicoes_adocao,
           observacoes_adocao: loaded.adoption_payload.observacoes_adocao,
           termo_adocao_url: loaded.adoption_payload.termo_adocao_storage_id
-            ? await ctx.storage.getUrl(loaded.adoption_payload.termo_adocao_storage_id)
+            ? await privateFilePath(ctx, organizationId, loaded.adoption_payload.termo_adocao_storage_id, "adoption_document")
             : null,
         }
       : undefined;

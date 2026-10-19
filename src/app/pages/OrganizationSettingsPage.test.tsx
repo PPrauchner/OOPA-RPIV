@@ -25,11 +25,21 @@ vi.mock("convex/react", () => ({
   useMutation: (): ReturnType<typeof mockUseMutation> => mockUseMutation(),
 }));
 
+/** ONG provisionada sem nome, CNPJ nem contato: a ficha comeca em branco. */
+const BLANK_DRAFT = {
+  _id: null,
+  razao_social: "",
+  cnpj: "",
+  bairro_nome: null,
+  logo_url: null,
+  cor_marca: null,
+};
+
 describe("OrganizationSettingsPage", () => {
   beforeEach(() => {
     mockUpdateOrganization.mockReset().mockResolvedValue("org1");
     mockUseMutation.mockReturnValue(mockUpdateOrganization);
-    mockUseQuery.mockReturnValue(null);
+    mockUseQuery.mockReturnValue(BLANK_DRAFT);
   });
 
   it("mostra acesso negado sem organization.manage", () => {
@@ -113,6 +123,47 @@ describe("OrganizationSettingsPage", () => {
     );
   });
 
+  it("salva a cor da barra lateral escolhida", async () => {
+    const user = userEvent.setup();
+    mockUsePermissions.mockReturnValue({ can: () => true });
+
+    renderPage();
+
+    await user.type(screen.getByLabelText(/razão social/i), "ONG OOPA");
+    await user.type(screen.getByLabelText(/^cnpj/i), "11444777000161");
+    fireEvent.input(screen.getByLabelText(/cor da barra lateral/i), {
+      target: { value: "#2f7d3a" },
+    });
+    await user.click(screen.getByRole("button", { name: /salvar dados da ong/i }));
+
+    expect(mockUpdateOrganization).toHaveBeenCalledWith(
+      expect.objectContaining({ cor_superficie: "#2f7d3a" }),
+    );
+  });
+
+  it("a barra lateral volta a seguir a cor de marca", async () => {
+    const user = userEvent.setup();
+    mockUsePermissions.mockReturnValue({ can: () => true });
+    mockUseQuery.mockReturnValue({
+      _id: "settings1",
+      razao_social: "ONG OOPA",
+      cnpj: "11444777000161",
+      bairro_nome: null,
+      logo_url: null,
+      cor_marca: "#1f5ca8",
+      cor_superficie: "#2f7d3a",
+    });
+
+    renderPage();
+
+    await user.click(screen.getByRole("button", { name: /seguir a cor de marca/i }));
+    await user.click(screen.getByRole("button", { name: /salvar dados da ong/i }));
+
+    expect(mockUpdateOrganization).toHaveBeenCalledWith(
+      expect.objectContaining({ cor_marca: "#1f5ca8", cor_superficie: undefined }),
+    );
+  });
+
   it("salvar a ficha sem reenviar o logo mantem o logo da ONG", async () => {
     const user = userEvent.setup();
     mockUsePermissions.mockReturnValue({ can: () => true });
@@ -134,6 +185,36 @@ describe("OrganizationSettingsPage", () => {
     expect(mockUpdateOrganization).toHaveBeenCalledWith(
       expect.objectContaining({ logo_storage_id: "storage1" }),
     );
+  });
+
+  it("ficha ainda nao salva parte do cadastro feito pela plataforma", () => {
+    mockUsePermissions.mockReturnValue({ can: () => true });
+    mockUseQuery.mockReturnValue({
+      ...BLANK_DRAFT,
+      razao_social: "Patinhas do Sul",
+      cnpj: "11444777000161",
+      email: "contato@patinhas.org",
+    });
+
+    renderPage();
+
+    expect(screen.getByText(/preenchidos no cadastro da ONG na plataforma/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/razão social/i)).toHaveValue("Patinhas do Sul");
+    expect(screen.getByLabelText(/^cnpj/i)).toHaveValue("11.444.777/0001-61");
+  });
+
+  it("ficha ja salva nao exibe o aviso de ponto de partida", () => {
+    mockUsePermissions.mockReturnValue({ can: () => true });
+    mockUseQuery.mockReturnValue({
+      ...BLANK_DRAFT,
+      _id: "settings1",
+      razao_social: "ONG OOPA",
+      cnpj: "11444777000161",
+    });
+
+    renderPage();
+
+    expect(screen.queryByText(/preenchidos no cadastro da ONG na plataforma/i)).not.toBeInTheDocument();
   });
 
   it("exibe botão de voltar para configurações e botão de cancelar", () => {

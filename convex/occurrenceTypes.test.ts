@@ -56,3 +56,41 @@ test("desativar tipo usado em vez de excluir", async () => {
 
   expect(list.some((item) => item._id === typeId && !item.ativo)).toBe(true);
 });
+
+test("o tipo de retificação não pode ser renomeado, porque a retificação o acha pelo nome", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+
+  const retificacao = (
+    await asUser(t, adminId, async (client) => client.query(api.occurrenceTypes.list, {}))
+  ).find((type) => type.nome === "Correção/Retificação");
+  expect(retificacao).toBeDefined();
+
+  await expect(
+    asUser(t, adminId, async (client) =>
+      client.mutation(api.occurrenceTypes.update, {
+        occurrenceTypeId: retificacao!._id,
+        nome: "Correção",
+        categoria: retificacao!.categoria,
+        requer_foto: retificacao!.requer_foto,
+        gravidade_padrao: retificacao!.gravidade_padrao,
+      }),
+    ),
+  ).rejects.toThrow(/retificação não pode ser renomeado/);
+
+  // Controle positivo: mexer no resto do tipo, mantendo o nome, continua valendo.
+  await asUser(t, adminId, async (client) =>
+    client.mutation(api.occurrenceTypes.update, {
+      occurrenceTypeId: retificacao!._id,
+      nome: "Correção/Retificação",
+      categoria: retificacao!.categoria,
+      requer_foto: retificacao!.requer_foto,
+      gravidade_padrao: "media",
+    }),
+  );
+  const depois = (
+    await asUser(t, adminId, async (client) => client.query(api.occurrenceTypes.list, {}))
+  ).find((type) => type._id === retificacao!._id);
+  expect(depois).toMatchObject({ nome: "Correção/Retificação", gravidade_padrao: "media" });
+});

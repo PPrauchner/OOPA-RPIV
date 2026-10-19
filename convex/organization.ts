@@ -14,7 +14,8 @@ import { validateImageStorage } from "./lib/storage";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const organizationValidator = v.object({
-  _id: v.id("organization_settings"),
+  /** `null` enquanto a ONG nao salvou a propria ficha cadastral. */
+  _id: v.union(v.id("organization_settings"), v.null()),
   razao_social: v.string(),
   nome_fantasia: v.optional(v.string()),
   cnpj: v.string(),
@@ -30,27 +31,42 @@ const organizationValidator = v.object({
   logo_url: v.union(v.string(), v.null()),
   logo_storage_id: v.optional(v.id("_storage")),
   cor_marca: v.union(v.string(), v.null()),
+  cor_superficie: v.union(v.string(), v.null()),
   atualizado_em: v.optional(v.number()),
 });
 
 /**
- * Dados da própria ONG (linha única). Leitura liberada para qualquer usuário
- * autenticado - são dados de identificação institucional, não sensíveis, e
- * serão consumidos por outras telas no futuro (ex.: comprovante de venda,
- * Fase 21) sem exigir `organization.manage`.
+ * Dados institucionais da propria ONG (linha unica): a identificacao que sai
+ * nos comprovantes e documentos que ela emite. Leitura liberada para qualquer
+ * usuario autenticado - nao sao dados sensiveis, e quem emite comprovante nao
+ * precisa de `organization.manage`.
+ *
+ * Enquanto a ONG nao salvou a propria ficha, responde com o que a plataforma
+ * preencheu no provisionamento (nome, CNPJ, contato) e `_id: null`: e o ponto
+ * de partida que o coordenador revisa e salva.
  */
 export const get = orgQuery({
   args: {},
-  returns: v.union(organizationValidator, v.null()),
+  returns: organizationValidator,
   handler: async (ctx) => {
-    const { organizationId } = ctx;
+    const { organization, organizationId } = ctx;
 
     const settings = await ctx.db
       .query("organization_settings")
       .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
       .unique();
     if (!settings) {
-      return null;
+      return {
+        _id: null,
+        razao_social: organization.nome,
+        cnpj: organization.cnpj ?? "",
+        telefone: organization.telefone,
+        email: organization.email,
+        bairro_nome: null,
+        logo_url: null,
+        cor_marca: null,
+        cor_superficie: null,
+      };
     }
 
     const bairro = settings.bairro_id
@@ -76,6 +92,7 @@ export const get = orgQuery({
         : null,
       logo_storage_id: settings.logo_storage_id,
       cor_marca: settings.cor_marca ?? null,
+      cor_superficie: settings.cor_superficie ?? null,
       atualizado_em: settings.atualizado_em,
     };
   },
@@ -96,6 +113,7 @@ export const brand = orgQuery({
     nome_exibido: v.string(),
     logo_url: v.union(v.string(), v.null()),
     cor_marca: v.union(v.string(), v.null()),
+    cor_superficie: v.union(v.string(), v.null()),
   }),
   handler: async (ctx) => {
     const { organization, organizationId } = ctx;
@@ -111,6 +129,7 @@ export const brand = orgQuery({
         ? await ctx.storage.getUrl(settings.logo_storage_id)
         : null,
       cor_marca: settings?.cor_marca ?? null,
+      cor_superficie: settings?.cor_superficie ?? null,
     };
   },
 });
@@ -130,6 +149,7 @@ export const update = orgMutation({
     email: v.optional(v.string()),
     logo_storage_id: v.optional(v.id("_storage")),
     cor_marca: v.optional(v.string()),
+    cor_superficie: v.optional(v.string()),
   },
   returns: v.id("organization_settings"),
   handler: async (ctx, args) => {
@@ -160,6 +180,14 @@ export const update = orgMutation({
       throw validationError(VALIDATION_MESSAGES.brandColor);
     }
 
+    // Mesmo formato da cor de marca; vazia, a casca volta a seguir a marca.
+    const corSuperficie = args.cor_superficie?.trim()
+      ? normalizeBrandColor(args.cor_superficie)
+      : undefined;
+    if (corSuperficie && !isValidBrandColor(corSuperficie)) {
+      throw validationError(VALIDATION_MESSAGES.surfaceColor);
+    }
+
     if (args.logo_storage_id) {
       await validateImageStorage(ctx, args.logo_storage_id);
     }
@@ -179,6 +207,7 @@ export const update = orgMutation({
       email: args.email?.trim() || undefined,
       logo_storage_id: args.logo_storage_id,
       cor_marca: corMarca,
+      cor_superficie: corSuperficie,
       atualizado_em: Date.now(),
       atualizado_por: actor._id,
     };

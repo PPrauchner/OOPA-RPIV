@@ -60,12 +60,15 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         .withIndex("email", (q) => q.eq("email", email))
         .unique();
 
+      // `ativo` fica como esta: a conta do convite so liga na transacao final
+      // do aceite (`completeInviteAcceptance`), junto do vinculo — ligada aqui,
+      // um aceite que falhasse depois da credencial a deixaria ativa sem vinculo
+      // que valha (#88). Bootstrap e seed de e2e ja criam a linha ativa.
       if (invitedUser) {
         const now = Date.now();
         await ctx.db.patch(invitedUser._id, {
           email,
           name: invitedUser.nome,
-          ativo: true,
           ultimo_acesso_em: now,
           atualizado_em: now,
         });
