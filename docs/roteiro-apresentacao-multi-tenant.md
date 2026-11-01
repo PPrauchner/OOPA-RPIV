@@ -34,7 +34,7 @@ acontece e qual requisito prova. Para os porquês dos dados, ver
 | ONG | Slug | Estado | Vínculo do apresentador |
 |---|---|---|---|
 | Patas de Bagé | `demo-bage` | ativa, marca caramelo | Administrador ONG |
-| Amigos de Pelotas | `demo-pelotas` | ativa, marca verde | Leitura Restrita |
+| Amigos de Pelotas | `demo-pelotas` | ativa, marca verde | Gestão sem Animais (gestão da ONG, Animais só em leitura) |
 | Focinhos de Rio Grande | `demo-riogrande` | **suspensa** | Administrador ONG |
 | SOS Bichos Santa Maria | `demo-santamaria` | ativa, marca azul | **nenhum** |
 | Lar Animal Canguçu | `demo-cangucu` | ativa | **pendente** (convite não aceito) |
@@ -77,7 +77,7 @@ modelo) e os coordenadores de cada ONG.
 **Janela: Apresentador.**
 
 1. Em Bagé (Administrador ONG): cadastrar um animal. Funciona.
-2. Trocar para Pelotas (Leitura Restrita): a lista de animais aparece, mas o
+2. Trocar para Pelotas (Gestão sem Animais): a lista de animais aparece, mas o
    botão de cadastrar some. A conta é a mesma; mudou o vínculo.
 3. Ponto para falar: esconder o botão é conveniência. A recusa de verdade está
    no backend (RNF02), coberta pelos testes `*.isolation.test.ts`.
