@@ -47,6 +47,7 @@ import {
   STORY_PUBLIC_REPORTS,
   STORY_RESCUES,
   SUPPLY_CATALOG,
+  demoProfilePermissions,
   type AppointmentKey,
   type DemoAccount,
   type DemoOrganization,
@@ -72,7 +73,6 @@ import { applyHistoryForOccurrence } from "./lib/personDogHistory";
 import { findOrganizationBySlug, insertOrganization } from "./lib/organizations";
 import { generateRawToken, hashToken, INVITE_TTL_MS } from "./lib/tokens";
 import { recordAudit } from "./audit";
-import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
 import { provisionNewOrganization } from "./seeds";
 
 function requireDemoSeedEnabled() {
@@ -742,14 +742,6 @@ function auditActionFor(story: (typeof STORY_OCCURRENCES)[number]): string {
   return story.typeName === "Adoção" ? "adoptions.create" : "occurrences.create";
 }
 
-function templatePermissions(nome: string) {
-  const template = SEED_PERMISSION_TEMPLATES.find((item) => item.nome === nome);
-  if (!template) {
-    throw new Error(`Modelo de permissão da semente inexistente: ${nome}`);
-  }
-  return moduleMapToPermissions(template.moduleMap);
-}
-
 /**
  * O vínculo pendente vem com o convite que o sustenta, como o convite de
  * verdade deixaria (`users.createInvite`): é ele que a tela de equipe mostra
@@ -771,7 +763,7 @@ async function insertDemoMembership(
   await insertMembership(ctx, {
     user_id: args.userId,
     organization_id: args.organizationId,
-    permissions: templatePermissions(args.template),
+    permissions: demoProfilePermissions(args.template),
     aceite: args.pendente ? "pendente" : "aceito",
     criado_por: args.responsavelId,
   });

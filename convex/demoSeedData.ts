@@ -10,6 +10,12 @@
  * cadastro recusaria os outros.
  */
 import type { Doc } from "./_generated/dataModel";
+import {
+  moduleMapToPermissions,
+  SEED_PERMISSION_TEMPLATES,
+  type ModulePermissionMap,
+  type Permission,
+} from "./permissions";
 
 export const DEMO_SLUG_PREFIX = "demo-";
 export const DEMO_EMAIL_DOMAIN = "@demo.oopa";
@@ -19,7 +25,33 @@ export type DemoVolume = "completo" | "metade" | "minimo";
 export type DemoTemplateName =
   | "Administrador ONG"
   | "Agente Prefeitura"
-  | "Leitura Restrita";
+  | "Leitura Restrita"
+  | typeof DEMO_PRESENTER_PELOTAS_PROFILE.nome;
+
+/**
+ * Perfil que só existe na demo, para o vínculo do apresentador em Pelotas: o
+ * Administrador ONG com Animais em leitura. Sem `dogs.create`, o botão de
+ * cadastrar some (ato 3); com gestão de equipe e de configurações, Equipe,
+ * Bairros e Modelos de permissão abrem em Pelotas para comparar com Bagé
+ * (atos 2.4, 4.1 e 4.3). A Leitura Restrita não servia: ela nega essas telas.
+ */
+export const DEMO_PRESENTER_PELOTAS_PROFILE = {
+  nome: "Gestão sem Animais",
+  moduleMap: {
+    ...SEED_PERMISSION_TEMPLATES.find((item) => item.nome === "Administrador ONG")!.moduleMap,
+    dogs: "read",
+  } satisfies ModulePermissionMap,
+} as const;
+
+export function demoProfilePermissions(nome: DemoTemplateName): Permission[] {
+  const profile = [...SEED_PERMISSION_TEMPLATES, DEMO_PRESENTER_PELOTAS_PROFILE].find(
+    (item) => item.nome === nome,
+  );
+  if (!profile) {
+    throw new Error(`Perfil de permissão da demo inexistente: ${nome}`);
+  }
+  return moduleMapToPermissions(profile.moduleMap);
+}
 
 export type DemoAccount = {
   email: string;
@@ -50,7 +82,7 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
     nome: "Apresentador da Demo",
     memberships: [
       { slug: "demo-bage", template: "Administrador ONG" },
-      { slug: "demo-pelotas", template: "Leitura Restrita" },
+      { slug: "demo-pelotas", template: DEMO_PRESENTER_PELOTAS_PROFILE.nome },
       { slug: "demo-riogrande", template: "Administrador ONG" },
       { slug: "demo-cangucu", template: "Administrador ONG", pendente: true },
     ],

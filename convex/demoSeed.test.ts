@@ -8,10 +8,11 @@ import {
   DEMO_ACCOUNTS,
   DEMO_PLATFORM_ADMIN_EMAIL,
   DEMO_PRESENTER_EMAIL,
+  DEMO_PRESENTER_PELOTAS_PROFILE,
   DEMO_SHARED_CPF,
+  demoProfilePermissions,
 } from "./demoSeedData";
 import { E2E_ORGANIZATIONS } from "./e2eAccount";
-import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
 import schema from "./schema";
 import { asUser, ensureOrganization } from "./testHelpers";
 
@@ -66,11 +67,6 @@ async function demoCensus(t: TestConvex<typeof schema>) {
     census.users = users.filter((user) => user.email?.endsWith("@demo.oopa")).length;
     return census;
   });
-}
-
-function templatePermissions(nome: string) {
-  const template = SEED_PERMISSION_TEMPLATES.find((item) => item.nome === nome);
-  return moduleMapToPermissions(template!.moduleMap);
 }
 
 async function demoUserId(
@@ -159,6 +155,16 @@ describe(
       });
     });
 
+    it("em Pelotas o apresentador gere a ONG, mas não cadastra animal", () => {
+      const pelotas = demoProfilePermissions(DEMO_PRESENTER_PELOTAS_PROFILE.nome);
+
+      expect(pelotas).toContain("dogs.read");
+      expect(pelotas).not.toContain("dogs.create");
+      expect(pelotas).toEqual(
+        expect.arrayContaining(["users.invite", "bairros.manage", "templates.manage"]),
+      );
+    });
+
     it("o apresentador tem os vínculos do roteiro, e só Bagé e Pelotas entram na ONG ativa", async () => {
       const t = convexTest(schema, modules);
 
@@ -182,22 +188,22 @@ describe(
         {
           slug: "demo-bage",
           aceite: "aceito",
-          permissions: templatePermissions("Administrador ONG").sort(),
+          permissions: demoProfilePermissions("Administrador ONG").sort(),
         },
         {
           slug: "demo-cangucu",
           aceite: "pendente",
-          permissions: templatePermissions("Administrador ONG").sort(),
+          permissions: demoProfilePermissions("Administrador ONG").sort(),
         },
         {
           slug: "demo-pelotas",
           aceite: "aceito",
-          permissions: templatePermissions("Leitura Restrita").sort(),
+          permissions: demoProfilePermissions(DEMO_PRESENTER_PELOTAS_PROFILE.nome).sort(),
         },
         {
           slug: "demo-riogrande",
           aceite: "aceito",
-          permissions: templatePermissions("Administrador ONG").sort(),
+          permissions: demoProfilePermissions("Administrador ONG").sort(),
         },
       ]);
 
