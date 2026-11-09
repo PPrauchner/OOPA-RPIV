@@ -1,13 +1,8 @@
 import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
-import {
-  isValidBrandColor,
-  isValidCnpj,
-  normalizeBrandColor,
-  normalizeCnpj,
-  VALIDATION_MESSAGES,
-} from "./domainValidators";
+import { BrandColor, Cnpj } from "./domain/valueObjects";
+import { organizationDataValidator } from "./domain/validation/organizationDataValidator";
 import { validationError } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { validateImageStorage } from "./lib/storage";
@@ -156,37 +151,17 @@ export const update = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "organization.manage");
 
+    const validator = organizationDataValidator(ctx, "settings_update");
+    await validator.validate(args);
+
     const razaoSocial = args.razao_social.trim();
-    if (!razaoSocial) {
-      throw validationError("Razão social obrigatória.");
-    }
-
-    const cnpj = normalizeCnpj(args.cnpj);
-    if (!isValidCnpj(cnpj)) {
-      throw validationError("CNPJ inválido.");
-    }
-
-    if (args.bairro_id) {
-      const bairro = await ctx.db.get("bairros", args.bairro_id);
-      if (!bairro?.ativo) {
-        throw validationError("Bairro inválido ou inativo.");
-      }
-    }
-
+    const cnpj = Cnpj.normalize(args.cnpj);
     const corMarca = args.cor_marca?.trim()
-      ? normalizeBrandColor(args.cor_marca)
+      ? BrandColor.normalize(args.cor_marca)
       : undefined;
-    if (corMarca && !isValidBrandColor(corMarca)) {
-      throw validationError(VALIDATION_MESSAGES.brandColor);
-    }
-
-    // Mesmo formato da cor de marca; vazia, a casca volta a seguir a marca.
     const corSuperficie = args.cor_superficie?.trim()
-      ? normalizeBrandColor(args.cor_superficie)
+      ? BrandColor.normalize(args.cor_superficie)
       : undefined;
-    if (corSuperficie && !isValidBrandColor(corSuperficie)) {
-      throw validationError(VALIDATION_MESSAGES.surfaceColor);
-    }
 
     if (args.logo_storage_id) {
       await validateImageStorage(ctx, args.logo_storage_id);

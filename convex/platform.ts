@@ -7,6 +7,8 @@ import type { Id } from "./_generated/dataModel";
 // eslint-disable-next-line no-restricted-imports -- console da plataforma e funções internas do fluxo de convite
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
+import { Organization } from "./domain/entities/Organization";
+import { organizationDataValidator } from "./domain/validation/organizationDataValidator";
 import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
 import { hasTeamAccess, requirePlatformAdmin } from "./lib/auth";
