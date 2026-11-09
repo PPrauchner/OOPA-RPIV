@@ -214,26 +214,6 @@ export function normalizeMicrochip(value: string): string {
   return value.replace(/\D/g, "");
 }
 
-export function isValidCpf(value: string): boolean {
-  const digits = value.replace(/\D/g, "");
-  if (digits.length !== 11 || /^(\d)\1+$/.test(digits)) {
-    return false;
-  }
-
-  const calculateDigit = (slice: string, factor: number) => {
-    let total = 0;
-    for (const char of slice) {
-      total += Number(char) * factor--;
-    }
-    const remainder = (total * 10) % 11;
-    return remainder === 10 ? 0 : remainder;
-  };
-
-  const firstDigit = calculateDigit(digits.slice(0, 9), 10);
-  const secondDigit = calculateDigit(digits.slice(0, 10), 11);
-  return firstDigit === Number(digits[9]) && secondDigit === Number(digits[10]);
-}
-
 export function normalizeCpf(value: string): string {
   return value.replace(/\D/g, "");
 }
@@ -279,38 +259,8 @@ export function normalizeBrandColor(value: string): string {
   return value.trim().toLowerCase();
 }
 
-export function isValidPhone(value: string): boolean {
-  const digits = value.replace(/\D/g, "");
-  return digits.length >= 10 && digits.length <= 11;
-}
-
-export function normalizePhone(value: string): string {
-  return value.replace(/\D/g, "");
-}
-
 export function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
-}
-
-export function isValidCep(value: string): boolean {
-  return /^\d{8}$/.test(value.replace(/\D/g, ""));
-}
-
-export function normalizeCep(value: string): string {
-  return value.replace(/\D/g, "");
-}
-
-/**
- * RG normalizado: apenas dígitos e um eventual dígito verificador "X" final.
- * O formato do RG varia entre estados, então mantemos a validação flexível.
- */
-export function normalizeRg(value: string): string {
-  return value.toUpperCase().replace(/[^0-9X]/g, "");
-}
-
-export function isValidRg(value: string): boolean {
-  const cleaned = normalizeRg(value);
-  return cleaned.length >= 5 && cleaned.length <= 9;
 }
 
 export const VALIDATION_MESSAGES = {
