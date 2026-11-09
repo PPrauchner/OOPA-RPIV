@@ -41,7 +41,7 @@ export type PersonDocument = {
   endereco_numero?: string;
   endereco_complemento?: string;
   endereco_cep?: string;
-  bairro_id?: any;
+  bairro_id?: string;
   data_nascimento?: number;
   data_cadastro_cadunico?: number;
   papeis?: string[];
@@ -58,7 +58,7 @@ export type PersonSnapshot = {
   endereco_numero?: string;
   endereco_complemento?: string;
   endereco_cep?: string;
-  bairro_id?: any;
+  bairro_id?: string;
   bairro_nome?: string;
   data_nascimento?: number;
   observacoes?: string;

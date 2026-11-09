@@ -16,14 +16,14 @@ export class Rg {
   /**
    * Normaliza o RG para caracteres maiúsculos contendo apenas dígitos e eventual "X".
    */
-  public static normalize(raw: string): string {
+  public static normalize(this: void, raw: string): string {
     return raw.toUpperCase().replace(/[^0-9X]/g, "");
   }
 
   /**
    * Valida o RG sem lançar exceção, para uso na UI.
    */
-  public static validate(raw: string): string | null {
+  public static validate(this: void, raw: string): string | null {
     const cleaned = Rg.normalize(raw);
     if (cleaned.length < 5 || cleaned.length > 9) {
       return Rg.MESSAGE;
@@ -34,7 +34,7 @@ export class Rg {
   /**
    * Fábrica estática: cria uma instância válida de RG ou lança validationError.
    */
-  public static create(raw: string): Rg {
+  public static create(this: void, raw: string): Rg {
     const error = Rg.validate(raw);
     if (error) {
       throw validationError(error);

@@ -12,11 +12,11 @@ export class Phone {
     this.normalizedValue = value;
   }
 
-  public static normalize(raw: string): string {
+  public static normalize(this: void, raw: string): string {
     return raw.replace(/\D/g, "");
   }
 
-  public static validate(raw: string): string | null {
+  public static validate(this: void, raw: string): string | null {
     const digits = Phone.normalize(raw);
     if (digits.length < 10 || digits.length > 11) {
       return Phone.MESSAGE;
@@ -24,7 +24,7 @@ export class Phone {
     return null;
   }
 
-  public static create(raw: string): Phone {
+  public static create(this: void, raw: string): Phone {
     const error = Phone.validate(raw);
     if (error) {
       throw validationError(error);

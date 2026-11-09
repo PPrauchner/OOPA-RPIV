@@ -12,11 +12,11 @@ export class Cep {
     this.normalizedValue = value;
   }
 
-  public static normalize(raw: string): string {
+  public static normalize(this: void, raw: string): string {
     return raw.replace(/\D/g, "");
   }
 
-  public static validate(raw: string): string | null {
+  public static validate(this: void, raw: string): string | null {
     const digits = Cep.normalize(raw);
     if (!/^\d{8}$/.test(digits)) {
       return Cep.MESSAGE;
@@ -24,7 +24,7 @@ export class Cep {
     return null;
   }
 
-  public static create(raw: string): Cep {
+  public static create(this: void, raw: string): Cep {
     const error = Cep.validate(raw);
     if (error) {
       throw validationError(error);

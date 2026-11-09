@@ -12,18 +12,18 @@ export class Email {
     this.normalizedValue = value;
   }
 
-  public static normalize(raw: string): string {
+  public static normalize(this: void, raw: string): string {
     return raw.trim().toLowerCase();
   }
 
-  public static validate(raw: string): string | null {
+  public static validate(this: void, raw: string): string | null {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim())) {
       return Email.MESSAGE;
     }
     return null;
   }
 
-  public static create(raw: string): Email {
+  public static create(this: void, raw: string): Email {
     const error = Email.validate(raw);
     if (error) {
       throw validationError(error);

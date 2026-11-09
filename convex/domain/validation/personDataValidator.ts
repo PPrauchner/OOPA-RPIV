@@ -64,12 +64,19 @@ export class PersonFormatDataValidator extends DataValidator<PersonValidationPay
  * 3º Elo: Unicidade de CPF dentro da ONG (isolamento multi-tenant ADR 0001).
  */
 export class PersonUniqueCpfDataValidator extends DataValidator<PersonValidationPayload> {
+  private readonly ctx: DatabaseContext;
+  private readonly organizationId: Id<"organizations">;
+  private readonly excludePersonId?: Id<"people">;
+
   constructor(
-    private readonly ctx: DatabaseContext,
-    private readonly organizationId: Id<"organizations">,
-    private readonly excludePersonId?: Id<"people">,
+    ctx: DatabaseContext,
+    organizationId: Id<"organizations">,
+    excludePersonId?: Id<"people">,
   ) {
     super();
+    this.ctx = ctx;
+    this.organizationId = organizationId;
+    this.excludePersonId = excludePersonId;
   }
 
   protected async handle(data: PersonValidationPayload): Promise<void> {
@@ -95,12 +102,19 @@ export class PersonUniqueCpfDataValidator extends DataValidator<PersonValidation
  * 4º Elo: Unicidade de RG dentro da ONG.
  */
 export class PersonUniqueRgDataValidator extends DataValidator<PersonValidationPayload> {
+  private readonly ctx: DatabaseContext;
+  private readonly organizationId: Id<"organizations">;
+  private readonly excludePersonId?: Id<"people">;
+
   constructor(
-    private readonly ctx: DatabaseContext,
-    private readonly organizationId: Id<"organizations">,
-    private readonly excludePersonId?: Id<"people">,
+    ctx: DatabaseContext,
+    organizationId: Id<"organizations">,
+    excludePersonId?: Id<"people">,
   ) {
     super();
+    this.ctx = ctx;
+    this.organizationId = organizationId;
+    this.excludePersonId = excludePersonId;
   }
 
   protected async handle(data: PersonValidationPayload): Promise<void> {
@@ -126,8 +140,11 @@ export class PersonUniqueRgDataValidator extends DataValidator<PersonValidationP
  * 5º Elo: Existência e ativação do Bairro referenciado.
  */
 export class PersonActiveBairroDataValidator extends DataValidator<PersonValidationPayload> {
-  constructor(private readonly ctx: DatabaseContext) {
+  private readonly ctx: DatabaseContext;
+
+  constructor(ctx: DatabaseContext) {
     super();
+    this.ctx = ctx;
   }
 
   protected async handle(data: PersonValidationPayload): Promise<void> {

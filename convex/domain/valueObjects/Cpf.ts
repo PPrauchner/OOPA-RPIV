@@ -16,7 +16,7 @@ export class Cpf {
   /**
    * Normaliza um valor bruto de CPF removendo caracteres não numéricos.
    */
-  public static normalize(raw: string): string {
+  public static normalize(this: void, raw: string): string {
     return raw.replace(/\D/g, "");
   }
 
@@ -24,7 +24,7 @@ export class Cpf {
    * Valida o formato e dígitos verificadores do CPF sem lançar exceção.
    * Usado pela interface do usuário para feedback de erro em tempo real.
    */
-  public static validate(raw: string): string | null {
+  public static validate(this: void, raw: string): string | null {
     const digits = Cpf.normalize(raw);
     if (digits.length !== 11 || /^(\d)\1+$/.test(digits)) {
       return Cpf.MESSAGE;
@@ -53,7 +53,7 @@ export class Cpf {
    * Fábrica estática: normaliza, valida e instancia o CPF.
    * Lança `validationError` se o valor for inválido.
    */
-  public static create(raw: string): Cpf {
+  public static create(this: void, raw: string): Cpf {
     const error = Cpf.validate(raw);
     if (error) {
       throw validationError(error);

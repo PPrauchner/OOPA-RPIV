@@ -21,7 +21,7 @@ import {
   getAttributableOccurrences,
 } from "./lib/people";
 import { hasPermission } from "./permissions";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { QueryCtx } from "./_generated/server";
 
 const personAlertLevelValidator = v.union(
   v.literal("none"),
