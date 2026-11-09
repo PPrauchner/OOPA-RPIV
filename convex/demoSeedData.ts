@@ -58,7 +58,13 @@ export type DemoAccount = {
   nome: string;
   platformAdmin?: boolean;
   veterinario?: boolean;
-  /** Na ordem de criação: sem ONG escolhida, a resolução cai na mais antiga. */
+  /**
+   * Na ordem de criação: sem ONG escolhida, a resolução cai na mais antiga.
+   * Todos os vínculos nascem na mesma mutation, com o mesmo `criado_em`
+   * (`Date.now()` fica congelado nela); o empate da resolução fica com o
+   * primeiro do índice `by_user`, que é o primeiro inserido — por isso a ordem
+   * desta lista é a que vale.
+   */
   memberships: readonly {
     slug: string;
     template: DemoTemplateName;
