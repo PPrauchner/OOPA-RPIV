@@ -12,17 +12,13 @@ import { forbidden, notFound } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { normalizePaginationOpts } from "./lib/pagination";
-import { normalizeCpf, normalizeRg } from "./domainValidators";
+import { Cpf, Rg } from "./domain/valueObjects";
+import { Person } from "./domain/entities/Person";
+import { personDataValidator } from "./domain/validation/personDataValidator";
 import {
-  assertActiveBairro,
-  assertUniqueCpf,
-  assertUniqueRg,
   canReadSensitivePersonData,
   computePersonAlert,
   getAttributableOccurrences,
-  normalizePersonInput,
-  validatePersonInput,
-  type PersonInput,
 } from "./lib/people";
 import { hasPermission } from "./permissions";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -124,30 +120,7 @@ const personDetailValidator = v.object({
   atualizado_em: v.optional(v.number()),
 });
 
-async function persistPerson(
-  ctx: MutationCtx,
-  input: PersonInput,
-): Promise<PersonInput> {
-  const normalized = normalizePersonInput(input);
-  validatePersonInput(normalized);
-  await assertActiveBairro(ctx, normalized.bairro_id);
 
-  return {
-    nome_completo: normalized.nome_completo,
-    cpf: normalized.cpf,
-    rg: normalized.rg,
-    telefone: normalized.telefone,
-    email: normalized.email,
-    endereco_logradouro: normalized.endereco_logradouro,
-    endereco_numero: normalized.endereco_numero,
-    endereco_complemento: normalized.endereco_complemento,
-    endereco_cep: normalized.endereco_cep,
-    bairro_id: normalized.bairro_id,
-    data_nascimento: normalized.data_nascimento,
-    data_cadastro_cadunico: normalized.data_cadastro_cadunico,
-    observacoes: normalized.observacoes,
-  };
-}
 
 async function getBairroNome(
   ctx: QueryCtx,
@@ -168,9 +141,11 @@ export const create = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "people.create");
 
-    const data = await persistPerson(ctx, args);
-    await assertUniqueCpf(ctx, organizationId, data.cpf);
-    await assertUniqueRg(ctx, organizationId, data.rg);
+        const validator = personDataValidator(ctx, organizationId);
+    await validator.validate(args);
+
+    const person = Person.fromDocument(args);
+    const data = person.toDocument();
 
     const now = Date.now();
     const personId = await ctx.db.insert("people", {
@@ -209,9 +184,13 @@ export const update = orgMutation({
       throw notFound("Pessoa");
     }
 
-    const data = await persistPerson(ctx, args);
-    await assertUniqueCpf(ctx, organizationId, data.cpf, args.personId);
-    await assertUniqueRg(ctx, organizationId, data.rg, args.personId);
+        const validator = personDataValidator(ctx, organizationId, {
+      excludePersonId: args.personId,
+    });
+    await validator.validate(args);
+
+    const updatedPerson = Person.fromDocument(args);
+    const data = updatedPerson.toDocument();
 
     const now = Date.now();
     await ctx.db.patch(args.personId, {
@@ -265,7 +244,7 @@ export const checkDuplicate = orgQuery({
     const empty = { exists: false, nome: null as string | null };
     const result = { cpf: { ...empty }, rg: { ...empty } };
 
-    const cpf = args.cpf ? normalizeCpf(args.cpf) : "";
+    const cpf = args.cpf ? Cpf.normalize(args.cpf) : "";
     if (cpf.length === 11) {
       const match = await ctx.db
         .query("people")
@@ -278,7 +257,7 @@ export const checkDuplicate = orgQuery({
       }
     }
 
-    const rg = args.rg ? normalizeRg(args.rg) : "";
+    const rg = args.rg ? Rg.normalize(args.rg) : "";
     if (rg.length >= 5) {
       const match = await ctx.db
         .query("people")
