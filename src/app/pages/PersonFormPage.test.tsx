@@ -45,4 +45,19 @@ describe("PersonFormPage", () => {
     expect(screen.getByText("CPF inválido.")).toBeInTheDocument();
     expect(cpf).toHaveAttribute("aria-invalid", "true");
   });
+
+  it("não mostra erro de formato para CPF válido", () => {
+    render(
+      <MemoryRouter>
+        <PersonFormPage />
+      </MemoryRouter>,
+    );
+
+    const cpf = screen.getByLabelText("CPF");
+    fireEvent.blur(cpf);
+    fireEvent.change(cpf, { target: { value: "52998224725" } });
+
+    expect(screen.queryByText("CPF inválido.")).not.toBeInTheDocument();
+    expect(cpf).not.toHaveAttribute("aria-invalid");
+  });
 });
