@@ -11,7 +11,9 @@ import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
 import { hasTeamAccess, requirePlatformAdmin } from "./lib/auth";
 import { insertMembership, isMembershipEffective } from "./lib/memberships";
+import { Organization } from "./domain/entities/Organization";
 import { insertOrganization, patchOrganization } from "./lib/organizations";
+import { organizationDataValidator } from "./validation/organization/organizationDataValidator";
 import { generateRawToken, hashToken, INVITE_TTL_MS } from "./lib/tokens";
 import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
 import { provisionNewOrganization } from "./seeds";
@@ -153,26 +155,11 @@ export const createOrganization = mutation({
   handler: async (ctx, args) => {
     const actor = await requirePlatformAdmin(ctx);
 
-    const nome = args.nome.trim();
-    if (nome.length < 2) {
-      throw validationError("Nome da organização deve ter no mínimo 2 caracteres.");
-    }
-
-    const cidade = args.cidade.trim();
-    if (!cidade) {
-      throw validationError("Cidade é obrigatória.");
-    }
-
-    if (args.email && args.email.trim() !== "") {
-      const email = args.email.trim().toLowerCase();
-      if (!isValidEmail(email)) {
-        throw validationError("Email de contato inválido.");
-      }
-    }
+    await organizationDataValidator(ctx).validate(args);
 
     const organizationId = await insertOrganization(ctx, {
-      nome,
-      cidade,
+      nome: args.nome,
+      cidade: args.cidade,
       slug: args.slug,
       cnpj: args.cnpj,
       email: args.email?.trim() || undefined,
@@ -213,11 +200,8 @@ export const suspendOrganization = mutation({
     if (!org) {
       throw notFound("Organização");
     }
-    if (org.situacao === "suspensa") {
-      throw validationError("A organização já está suspensa.");
-    }
-
-    await patchOrganization(ctx, args.organizationId, { situacao: "suspensa" });
+    const suspended = Organization.fromDocument(org).suspend();
+    await patchOrganization(ctx, args.organizationId, { situacao: suspended.situacao });
     return null;
   },
 });
@@ -526,11 +510,8 @@ export const reactivateOrganization = mutation({
     if (!org) {
       throw notFound("Organização");
     }
-    if (org.situacao === "ativa") {
-      throw validationError("A organização já está ativa.");
-    }
-
-    await patchOrganization(ctx, args.organizationId, { situacao: "ativa" });
+    const reactivated = Organization.fromDocument(org).reactivate();
+    await patchOrganization(ctx, args.organizationId, { situacao: reactivated.situacao });
     return null;
   },
 });

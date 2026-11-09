@@ -331,3 +331,44 @@ test("reativar ONG já ativa lança erro de validação", async () => {
     ),
   ).rejects.toThrow(/já está ativa/i);
 });
+
+test("cadastro recusa formato inválido antes de consultar a unicidade", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  await asUser(t, platformAdminId, async (client) => {
+    await client.mutation(api.platform.createOrganization, {
+      nome: "Primeira ONG",
+      cidade: "Bagé",
+      slug: "primeira-ong",
+    });
+  });
+
+  // Slug repetido e CNPJ inválido: a cadeia acusa o formato, não o conflito.
+  await expect(
+    asUser(t, platformAdminId, async (client) => {
+      await client.mutation(api.platform.createOrganization, {
+        nome: "Outra ONG",
+        cidade: "Bagé",
+        slug: "primeira-ong",
+        cnpj: "00000000000000",
+      });
+    }),
+  ).rejects.toThrow(/CNPJ inválido/);
+});
+
+test("cadastro recusa e-mail de contato inválido", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  await expect(
+    asUser(t, platformAdminId, async (client) => {
+      await client.mutation(api.platform.createOrganization, {
+        nome: "ONG",
+        cidade: "Bagé",
+        slug: "ong-email",
+        email: "sem-arroba",
+      });
+    }),
+  ).rejects.toThrow(/Email inválido/);
+});
