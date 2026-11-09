@@ -12,6 +12,13 @@ test("Rg normaliza X, valida, formata e compara", () => {
   expect(Object.isFrozen(rg)).toBe(true);
 });
 
+test("Rg formata sem descartar um X que a validação aceitou", () => {
+  const rg = Rg.create("1X2345");
+
+  expect(rg.value).toBe("1X2345");
+  expect(rg.formatted()).toBe("1X.234.5");
+});
+
 test.each(["123", "1234567890"])("Rg rejeita %s com a mensagem de formato", (raw) => {
   const message = "RG deve ter entre 5 e 9 caracteres.";
 

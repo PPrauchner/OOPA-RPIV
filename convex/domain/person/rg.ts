@@ -32,14 +32,8 @@ export class Rg {
   }
 
   formatted(): string {
-    const cleaned = this.value;
-    const hasTrailingX = cleaned.endsWith("X");
-    const digits = cleaned.replace(/X/g, "").slice(0, hasTrailingX ? 8 : 9);
-    const raw = hasTrailingX ? `${digits}X` : digits;
+    const raw = this.value;
 
-    if (raw.length <= 2) {
-      return raw;
-    }
     if (raw.length <= 5) {
       return `${raw.slice(0, 2)}.${raw.slice(2)}`;
     }
