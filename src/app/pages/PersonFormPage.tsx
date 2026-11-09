@@ -4,6 +4,11 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { Cep } from "../../../convex/domain/person/cep";
+import { Cpf } from "../../../convex/domain/person/cpf";
+import { Email } from "../../../convex/domain/person/email";
+import { Phone } from "../../../convex/domain/person/phone";
+import { Rg } from "../../../convex/domain/person/rg";
 import { BairroAutocomplete } from "@/components/BairroAutocomplete";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import { PageHeader } from "@/components/PageHeader";
@@ -20,12 +25,7 @@ import { fetchAddressByCep, normalizeBairroName } from "@/lib/cep";
 import { maskCep, maskCpf, maskPhone, maskRg } from "@/lib/masks";
 import {
   normalizeRg,
-  validateCep,
-  validateCpf,
-  validateEmail,
-  validatePhone,
   validateRequired,
-  validateRg,
 } from "@/lib/validations";
 
 /** Aplica um validador apenas quando o campo está preenchido (campos opcionais). */
@@ -144,7 +144,7 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
   // Checagem ao vivo de CPF/RG já cadastrados enquanto o usuário digita.
   const cpfDigits = cpf.replace(/\D/g, "");
   const rgNormalized = normalizeRg(rg);
-  const cpfReady = cpfDigits.length === 11 && !validateCpf(cpf);
+  const cpfReady = cpfDigits.length === 11 && !Cpf.validate(cpf);
   const rgReady = rgNormalized.length >= 5 && rgNormalized.length <= 9;
   const duplicateCheck = useQuery(
     api.people.checkDuplicate,
@@ -224,10 +224,11 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
 
     const checks = [
       validateRequired(nome),
-      cpf ? validateCpf(cpf) : null,
-      telefone ? validatePhone(telefone) : null,
-      email ? validateEmail(email) : null,
-      cep ? validateCep(cep) : null,
+      cpf ? Cpf.validate(cpf) : null,
+      rg ? Rg.validate(rg) : null,
+      telefone ? Phone.validate(telefone) : null,
+      email ? Email.validate(email) : null,
+      cep ? Cep.validate(cep) : null,
     ];
     const firstError = checks.find((message) => message);
     if (firstError) {
@@ -317,7 +318,7 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
                 label="CPF"
                 mask={maskCpf}
                 onChange={setCpf}
-                validate={optional(validateCpf)}
+                validate={optional((value) => Cpf.validate(value))}
                 value={cpf}
               />
               {cpfTaken ? (
@@ -334,7 +335,7 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
                 label="RG"
                 mask={maskRg}
                 onChange={setRg}
-                validate={optional(validateRg)}
+                validate={optional((value) => Rg.validate(value))}
                 value={rg}
               />
               {rgTaken ? (
@@ -379,7 +380,7 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
               label="Telefone"
               mask={maskPhone}
               onChange={setTelefone}
-              validate={optional(validatePhone)}
+              validate={optional((value) => Phone.validate(value))}
               value={telefone}
             />
             <Field
@@ -387,7 +388,7 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
               label="Email"
               onChange={setEmail}
               type="email"
-              validate={optional(validateEmail)}
+              validate={optional((value) => Email.validate(value))}
               value={email}
             />
           </div>
@@ -405,7 +406,7 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
                 setCep(value);
                 setCepError(null);
               }}
-              validate={optional(validateCep)}
+              validate={optional((value) => Cep.validate(value))}
               value={cep}
             />
             {cepError ? <p className="text-sm text-destructive">{cepError}</p> : null}
