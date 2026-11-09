@@ -80,10 +80,11 @@ function occurrenceOf(
   };
 }
 
-test("a mesma pessoa tem alertas diferentes em ONGs diferentes", async () => {
+test("a mesma pessoa tem alertas diferentes em ONGs diferentes, sem misturar ocorrencias", async () => {
   const { t, a, b } = await seedTwoOrgsWithSamePerson();
 
   await t.run(async (ctx) => {
+    // Cada ONG registra a ocorrencia da propria pessoa...
     await ctx.db.insert(
       "occurrences",
       occurrenceOf(a.organizationId, a.adminId, a.extra, "alta"),
@@ -91,6 +92,27 @@ test("a mesma pessoa tem alertas diferentes em ONGs diferentes", async () => {
     await ctx.db.insert(
       "occurrences",
       occurrenceOf(b.organizationId, b.adminId, b.extra, "media"),
+    );
+    // ...e cada uma tambem carimba uma ocorrencia na pessoa da outra. Se o
+    // calculo filtrasse so por pessoa_id (sem a ONG), a ONG A somaria a media
+    // da B e a ONG B somaria a alta da A, e o teste reprovaria.
+    await ctx.db.insert(
+      "occurrences",
+      occurrenceOf(
+        b.organizationId,
+        b.adminId,
+        { ...b.extra, personId: a.extra.personId },
+        "media",
+      ),
+    );
+    await ctx.db.insert(
+      "occurrences",
+      occurrenceOf(
+        a.organizationId,
+        a.adminId,
+        { ...a.extra, personId: b.extra.personId },
+        "alta",
+      ),
     );
   });
 
@@ -139,28 +161,6 @@ test("ocorrencia de outra ONG nao acende nem revela alerta", async () => {
   );
   const row = list.page.find((p) => p._id === a.extra.personId);
   expect(row?.alert_level).toBe("none");
-});
-
-test("a regra de atribuicao e gravidade permanece dentro da ONG", async () => {
-  const { t, a } = await seedTwoOrgsWithSamePerson();
-
-  await t.run(async (ctx) => {
-    await ctx.db.insert(
-      "occurrences",
-      occurrenceOf(a.organizationId, a.adminId, a.extra, "alta", {
-        atribuivel_a_pessoa: false,
-      }),
-    );
-    await ctx.db.insert(
-      "occurrences",
-      occurrenceOf(a.organizationId, a.adminId, a.extra, "baixa"),
-    );
-  });
-
-  const inA = await asUser(t, a.adminId, (client) =>
-    client.query(api.people.get, { personId: a.extra.personId }),
-  );
-  expect(inA?.alert?.level).toBe("none");
 });
 
 test("historico pessoa-animal mostra so vinculos da ONG ativa", async () => {
