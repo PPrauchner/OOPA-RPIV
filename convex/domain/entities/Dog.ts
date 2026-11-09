@@ -38,7 +38,7 @@ export type DogDocument = {
   especie?: DogSpecies;
   sexo: DogSex;
   porte: DogSize;
-  status_atual?: DogStatus;
+  status_atual: DogStatus;
   microchip?: string;
   data_nascimento_aproximada?: number;
   raca_aparente?: string;
@@ -103,7 +103,7 @@ export class Dog {
     this._observacoes = props.observacoes?.trim() || undefined;
   }
 
-  public static fromDocument(doc: DogDocument): Dog {
+  public static fromDocument(doc: Partial<DogDocument> & { nome: string; sexo: DogSex; porte: DogSize; castrado: boolean; vacinas_em_dia: boolean }): Dog {
     return new Dog({
       nome: doc.nome,
       especie: doc.especie,

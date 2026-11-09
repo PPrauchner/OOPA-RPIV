@@ -1,6 +1,6 @@
 import type { Id } from "../../_generated/dataModel";
 import type { DatabaseReader } from "../../_generated/server";
-import { conflict, notFound, validationError } from "../../errors";
+import { conflict, validationError } from "../../errors";
 import { BrandColor, Cep, Cnpj, Email, Phone, Slug } from "../valueObjects";
 import { DataValidator } from "./DataValidator";
 

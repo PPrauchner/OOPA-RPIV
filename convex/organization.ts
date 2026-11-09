@@ -3,7 +3,6 @@ import { v } from "convex/values";
 import { recordAudit } from "./audit";
 import { BrandColor, Cnpj } from "./domain/valueObjects";
 import { organizationDataValidator } from "./domain/validation/organizationDataValidator";
-import { validationError } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { validateImageStorage } from "./lib/storage";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
