@@ -1,15 +1,9 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { Person } from "../domain/person/person";
+import { Person, type PersonAlertSummary } from "../domain/person/person";
 import { hasPermission } from "../permissions";
 
-export type PersonAlertLevel = "none" | "yellow" | "red";
-
-export type PersonAlertSummary = {
-  level: PersonAlertLevel;
-  altaCount: number;
-  mediaCount: number;
-};
+export type { PersonAlertLevel, PersonAlertSummary } from "../domain/person/person";
 
 export function canReadSensitivePersonData(permissions: readonly string[]): boolean {
   return hasPermission(permissions, "people.read_sensitive");
