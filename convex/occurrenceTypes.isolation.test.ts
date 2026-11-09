@@ -212,6 +212,15 @@ test("tipo desativado deixa de ser oferecido, sem alterar ocorrências antigas",
     (await admin.query(api.occurrenceTypes.availableForCreate, {})).map((tipo) => tipo._id),
   ).toContain(typeId);
 
+  // Controle positivo: antes de desativar, o backend aceita registrar com ele.
+  await admin.mutation(api.occurrences.create, {
+    dogId,
+    occurrenceTypeId: typeId,
+    descricao: "Registrada com o tipo ainda ativo",
+    data_ocorrencia: Date.now(),
+    photo_storage_ids: [],
+  });
+
   await admin.mutation(api.occurrenceTypes.setActive, {
     occurrenceTypeId: typeId,
     ativo: false,
@@ -230,7 +239,7 @@ test("tipo desativado deixa de ser oferecido, sem alterar ocorrências antigas",
       data_ocorrencia: Date.now(),
       photo_storage_ids: [],
     }),
-  ).rejects.toThrow();
+  ).rejects.toThrow(/Tipo de ocorrência não encontrado/);
 
   // A ocorrência antiga continua existindo, com o tipo e a categoria dela.
   const antiga = await admin.query(api.occurrences.get, { occurrenceId });

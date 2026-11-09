@@ -9,6 +9,10 @@ import {
   categoryPermissionLabel,
 } from "./lib/occurrences";
 import { hasPermission } from "./permissions";
+import {
+  isReservedOccurrenceTypeName,
+  RECTIFICATION_TYPE_NAME,
+} from "./lib/occurrenceTypeNames";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const occurrenceTypeSummaryValidator = v.object({
@@ -30,12 +34,6 @@ const occurrenceTypeOptionValidator = v.object({
   requer_foto: v.boolean(),
   gravidade_padrao: severityValidator,
 });
-
-/**
- * `occurrences.rectify` acha o tipo de retificação pelo nome. Renomear esse
- * tipo, ou dar o nome dele a outro, quebraria a retificação da ONG.
- */
-const RECTIFICATION_TYPE_NAME = "Correção/Retificação";
 
 function normalizeNome(nome: string): string {
   return nome.trim().replace(/\s+/g, " ");
@@ -102,7 +100,7 @@ export const availableForCreate = orgQuery({
       .filter(
         (type) =>
           type.ativo &&
-          type.nome !== "Correção/Retificação" &&
+          type.nome !== RECTIFICATION_TYPE_NAME &&
           canCreateOccurrenceCategory(actor.permissions, type.categoria),
       )
       .sort((left, right) => left.nome.localeCompare(right.nome, "pt-BR"))
@@ -131,6 +129,10 @@ export const create = orgMutation({
     const nome = normalizeNome(args.nome);
     if (!nome) {
       throw validationError("Nome do tipo obrigatório.");
+    }
+
+    if (isReservedOccurrenceTypeName(nome)) {
+      throw validationError(`O nome "${nome}" é reservado pelo sistema.`);
     }
 
     const existing = (
@@ -193,8 +195,22 @@ export const update = orgMutation({
       throw validationError("Nome do tipo obrigatório.");
     }
 
-    if (type.nome === RECTIFICATION_TYPE_NAME && nome !== RECTIFICATION_TYPE_NAME) {
-      throw validationError("O tipo de retificação não pode ser renomeado.");
+    // Tipos reservados são achados pelo nome (ver lib/occurrenceTypeNames.ts),
+    // e a categoria decide a permissão checada no fluxo deles: os dois ficam
+    // travados. Gravidade padrão e exigência de foto continuam editáveis.
+    if (isReservedOccurrenceTypeName(type.nome)) {
+      if (nome !== type.nome) {
+        throw validationError(
+          `O tipo "${type.nome}" é usado pelo sistema e não pode ser renomeado.`,
+        );
+      }
+      if (args.categoria !== type.categoria) {
+        throw validationError(
+          `A categoria do tipo "${type.nome}" é usada pelo sistema e não pode ser alterada.`,
+        );
+      }
+    } else if (isReservedOccurrenceTypeName(nome)) {
+      throw validationError(`O nome "${nome}" é reservado pelo sistema.`);
     }
 
     const duplicate = (
