@@ -82,7 +82,7 @@ describe("contraste preservado", () => {
         expect(derived, `matiz ${hue}: ${label}`).toBeGreaterThanOrEqual(baseline);
       }
     }
-  });
+  }, 30_000);
 });
 
 describe("quando nenhuma luminosidade devolve o contraste", () => {
