@@ -677,6 +677,14 @@ async function seedClinic(
   veterinarioId: Id<"users">,
 ) {
   const { seed, organizationId, now } = args;
+  const { servicePrices, supplyPrices } = seed;
+  // Os preços só existem onde a veterinária tem vínculo: se os dois dados se
+  // desencontrarem, a causa aparece aqui, e não num erro de validator.
+  if (!servicePrices || !supplyPrices) {
+    throw new Error(
+      `ONG da demo com veterinária e sem preços de serviços ou insumos: ${seed.slug}`,
+    );
+  }
   const appointments = new Map<AppointmentKey, Id<"service_appointments">>();
 
   for (const story of STORY_APPOINTMENTS) {
@@ -686,12 +694,12 @@ async function seedClinic(
     const servicos = story.servicos.map(({ service, quantidade }) => ({
       service_id: ids.services.get(service)!,
       quantidade,
-      valor_unitario: seed.servicePrices![service],
+      valor_unitario: servicePrices[service],
     }));
     const insumos = story.insumos.map(({ supply, quantidade }) => ({
       supply_id: ids.supplies.get(supply)!,
       quantidade,
-      valor_unitario: seed.supplyPrices![supply],
+      valor_unitario: supplyPrices[supply],
     }));
     const valorTotal = [...servicos, ...insumos].reduce(
       (total, item) => total + item.quantidade * item.valor_unitario,
