@@ -16,6 +16,10 @@ export class Cep {
     return raw.replace(/\D/g, "");
   }
 
+  public static isValid(this: void, raw: string): boolean {
+    return Cep.validate(raw) === null;
+  }
+
   public static validate(this: void, raw: string): string | null {
     const digits = Cep.normalize(raw);
     if (!/^\d{8}$/.test(digits)) {

@@ -23,6 +23,10 @@ export class Rg {
   /**
    * Valida o RG sem lançar exceção, para uso na UI.
    */
+  public static isValid(this: void, raw: string): boolean {
+    return Rg.validate(raw) === null;
+  }
+
   public static validate(this: void, raw: string): string | null {
     const cleaned = Rg.normalize(raw);
     if (cleaned.length < 5 || cleaned.length > 9) {

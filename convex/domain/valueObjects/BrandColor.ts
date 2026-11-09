@@ -22,6 +22,10 @@ export class BrandColor {
     return raw.trim().toLowerCase();
   }
 
+  public static isValid(this: void, raw: string, type: ColorType = "brand"): boolean {
+    return BrandColor.validate(raw, type) === null;
+  }
+
   public static validate(this: void, raw: string, type: ColorType = "brand"): string | null {
     const hex = BrandColor.normalize(raw);
     if (!/^#[0-9a-f]{6}$/.test(hex)) {

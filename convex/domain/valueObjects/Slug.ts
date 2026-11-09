@@ -18,6 +18,10 @@ export class Slug {
     return raw.trim().toLowerCase();
   }
 
+  public static isValid(this: void, raw: string): boolean {
+    return Slug.validate(raw) === null;
+  }
+
   public static validate(this: void, raw: string): string | null {
     const slug = Slug.normalize(raw);
     if (!/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/.test(slug)) {

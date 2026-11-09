@@ -18,6 +18,10 @@ export class Microchip {
     return raw.replace(/\D/g, "");
   }
 
+  public static isValid(this: void, raw: string): boolean {
+    return Microchip.validate(raw) === null;
+  }
+
   public static validate(this: void, raw: string): string | null {
     const digits = Microchip.normalize(raw);
     if (digits.length !== Microchip.LENGTH) {

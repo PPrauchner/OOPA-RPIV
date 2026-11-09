@@ -16,6 +16,10 @@ export class Email {
     return raw.trim().toLowerCase();
   }
 
+  public static isValid(this: void, raw: string): boolean {
+    return Email.validate(raw) === null;
+  }
+
   public static validate(this: void, raw: string): string | null {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim())) {
       return Email.MESSAGE;

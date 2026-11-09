@@ -17,6 +17,10 @@ export class Cnpj {
     return raw.replace(/\D/g, "");
   }
 
+  public static isValid(this: void, raw: string): boolean {
+    return Cnpj.validate(raw) === null;
+  }
+
   public static validate(this: void, raw: string): string | null {
     const digits = Cnpj.normalize(raw);
     if (digits.length !== 14 || /^(\d)\1+$/.test(digits)) {

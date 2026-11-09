@@ -16,6 +16,10 @@ export class Phone {
     return raw.replace(/\D/g, "");
   }
 
+  public static isValid(this: void, raw: string): boolean {
+    return Phone.validate(raw) === null;
+  }
+
   public static validate(this: void, raw: string): string | null {
     const digits = Phone.normalize(raw);
     if (digits.length < 10 || digits.length > 11) {

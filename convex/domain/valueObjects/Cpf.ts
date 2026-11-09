@@ -24,6 +24,10 @@ export class Cpf {
    * Valida o formato e dígitos verificadores do CPF sem lançar exceção.
    * Usado pela interface do usuário para feedback de erro em tempo real.
    */
+  public static isValid(this: void, raw: string): boolean {
+    return Cpf.validate(raw) === null;
+  }
+
   public static validate(this: void, raw: string): string | null {
     const digits = Cpf.normalize(raw);
     if (digits.length !== 11 || /^(\d)\1+$/.test(digits)) {

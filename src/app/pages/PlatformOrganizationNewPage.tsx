@@ -105,7 +105,7 @@ export function PlatformOrganizationNewPage() {
     }
 
     if (cnpj.trim() !== "") {
-      const cnpjErr = validateCnpj(cnpj);
+      const cnpjErr = Cnpj.validate(cnpj);
       if (cnpjErr) {
         setCnpjError(cnpjErr);
         return;
@@ -113,7 +113,7 @@ export function PlatformOrganizationNewPage() {
     }
 
     if (email.trim() !== "") {
-      const emailErr = validateEmail(email);
+      const emailErr = Email.validate(email);
       if (emailErr) {
         setGeneralError(emailErr);
         return;
@@ -121,7 +121,7 @@ export function PlatformOrganizationNewPage() {
     }
 
     if (telefone.trim() !== "") {
-      const telErr = validatePhone(telefone);
+      const telErr = Phone.validate(telefone);
       if (telErr) {
         setGeneralError(telErr);
         return;
@@ -140,7 +140,7 @@ export function PlatformOrganizationNewPage() {
         return;
       }
       if (coordTelefone.trim() !== "") {
-        const coordTelErr = validatePhone(coordTelefone);
+        const coordTelErr = Phone.validate(coordTelefone);
         if (coordTelErr) {
           setGeneralError(coordTelErr);
           return;
