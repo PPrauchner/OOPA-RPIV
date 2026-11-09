@@ -8,24 +8,20 @@ import {
   personPapelValidator,
   severityValidator,
 } from "./domainValidators";
-import { forbidden, notFound, throwPersonDomainError } from "./errors";
+import { forbidden, notFound } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { normalizePaginationOpts } from "./lib/pagination";
-import { normalizeCpf } from "./domainValidators";
-import type { Person } from "./domain/person/person";
-import { Rg } from "./domain/person/rg";
+import { Cpf, Rg } from "./domain/valueObjects";
+import { Person } from "./domain/entities/Person";
+import { personDataValidator } from "./domain/validation/personDataValidator";
 import {
   canReadSensitivePersonData,
   computePersonAlert,
   getAttributableOccurrences,
 } from "./lib/people";
 import { hasPermission } from "./permissions";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
-import {
-  personDataValidator,
-  type PersonValidationInput,
-} from "./validation/personDataValidator";
+import type { QueryCtx } from "./_generated/server";
 
 const personAlertLevelValidator = v.union(
   v.literal("none"),
@@ -124,63 +120,7 @@ const personDetailValidator = v.object({
   atualizado_em: v.optional(v.number()),
 });
 
-async function validatePersonData(
-  ctx: MutationCtx,
-  organizationId: Id<"organizations">,
-  input: PersonValidationInput<Id<"bairros">>,
-  excludePersonId?: Id<"people">,
-): Promise<Person> {
-  const validationInput: PersonValidationInput<Id<"bairros">> = {
-    ...input,
-    excludePersonId,
-  };
 
-  try {
-    await personDataValidator<Id<"bairros">>({
-      isCpfUnique: async (cpf, excludedId) => {
-        if (!cpf) {
-          return true;
-        }
-        const existing = await ctx.db
-          .query("people")
-          .withIndex("by_organization_and_cpf", (q) =>
-            q.eq("organization_id", organizationId).eq("cpf", cpf),
-          )
-          .unique();
-        return !existing || existing._id === excludedId;
-      },
-      isRgUnique: async (rg, excludedId) => {
-        if (!rg) {
-          return true;
-        }
-        const existing = await ctx.db
-          .query("people")
-          .withIndex("by_organization_and_rg", (q) =>
-            q.eq("organization_id", organizationId).eq("rg", rg),
-          )
-          .unique();
-        return !existing || existing._id === excludedId;
-      },
-      getBairroStatus: async (bairroId) => {
-        if (!bairroId) {
-          return "active";
-        }
-        const bairro = await ctx.db.get("bairros", bairroId);
-        if (!bairro) {
-          return "missing";
-        }
-        return bairro.ativo ? "active" : "inactive";
-      },
-    }).validate(validationInput);
-  } catch (error) {
-    throwPersonDomainError(error);
-  }
-
-  if (!validationInput.person) {
-    throw new Error("A validação de pessoa terminou sem criar a entidade.");
-  }
-  return validationInput.person;
-}
 
 async function getBairroNome(
   ctx: QueryCtx,
@@ -201,15 +141,17 @@ export const create = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "people.create");
 
-    const person = await validatePersonData(ctx, organizationId, args);
+        const validator = personDataValidator(ctx, organizationId);
+    await validator.validate(args);
+
+    const person = Person.fromDocument(args);
     const data = person.toDocument();
 
     const now = Date.now();
     const personId = await ctx.db.insert("people", {
       organization_id: organizationId,
       ...data,
-      bairro_id: args.bairro_id,
-      papeis: data.papeis ?? [],
+      papeis: args.papeis ?? [],
       criado_em: now,
       criado_por: actor._id,
     });
@@ -242,18 +184,17 @@ export const update = orgMutation({
       throw notFound("Pessoa");
     }
 
-    const updatedPerson = await validatePersonData(
-      ctx,
-      organizationId,
-      args,
-      args.personId,
-    );
+        const validator = personDataValidator(ctx, organizationId, {
+      excludePersonId: args.personId,
+    });
+    await validator.validate(args);
+
+    const updatedPerson = Person.fromDocument(args);
     const data = updatedPerson.toDocument();
 
     const now = Date.now();
     await ctx.db.patch(args.personId, {
       ...data,
-      bairro_id: args.bairro_id,
       papeis: args.papeis ?? person.papeis ?? [],
       atualizado_em: now,
       atualizado_por: actor._id,
@@ -303,7 +244,7 @@ export const checkDuplicate = orgQuery({
     const empty = { exists: false, nome: null as string | null };
     const result = { cpf: { ...empty }, rg: { ...empty } };
 
-    const cpf = args.cpf ? normalizeCpf(args.cpf) : "";
+    const cpf = args.cpf ? Cpf.normalize(args.cpf) : "";
     if (cpf.length === 11) {
       const match = await ctx.db
         .query("people")

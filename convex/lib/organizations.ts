@@ -1,7 +1,8 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { conflict, notFound, validationError } from "../errors";
-import { isValidCnpj, normalizeCnpj } from "../domainValidators";
+import { Cnpj, Slug } from "../domain/valueObjects";
+import { Organization } from "../domain/entities/Organization";
 
 type OrganizationCtx = QueryCtx | MutationCtx;
 
@@ -20,11 +21,11 @@ export type NewOrganization = {
  * so aceita minusculas, digitos e hifen — e nunca muda depois de divulgado.
  */
 export function normalizeSlug(raw: string): string {
-  return raw.trim().toLowerCase();
+  return Slug.normalize(raw);
 }
 
 export function isValidSlug(slug: string): boolean {
-  return /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/.test(slug);
+  return !Slug.validate(slug);
 }
 
 export async function findOrganizationBySlug(
@@ -41,7 +42,7 @@ export async function findOrganizationByCnpj(
   ctx: OrganizationCtx,
   cnpj: string,
 ): Promise<Doc<"organizations"> | null> {
-  const normalized = normalizeCnpj(cnpj);
+  const normalized = Cnpj.normalize(cnpj);
   if (!normalized) {
     return null;
   }
@@ -83,19 +84,14 @@ export async function resolvePublicOrganization(
 export function isOrganizationOperational(
   organization: Doc<"organizations">,
 ): boolean {
-  return organization.situacao === "ativa";
+  return Organization.fromDocument(organization).isOperational();
 }
 
 export async function insertOrganization(
   ctx: MutationCtx,
   input: NewOrganization,
 ): Promise<Id<"organizations">> {
-  const slug = normalizeSlug(input.slug);
-  if (!isValidSlug(slug)) {
-    throw validationError(
-      "Slug inválido: use de 3 a 40 caracteres entre letras minúsculas, dígitos e hífen.",
-    );
-  }
+  const slug = Slug.create(input.slug).value;
 
   const existing = await findOrganizationBySlug(ctx, slug);
   if (existing) {
@@ -104,10 +100,7 @@ export async function insertOrganization(
 
   let normalizedCnpj: string | undefined;
   if (input.cnpj && input.cnpj.trim() !== "") {
-    normalizedCnpj = normalizeCnpj(input.cnpj);
-    if (!isValidCnpj(normalizedCnpj)) {
-      throw validationError("CNPJ inválido.");
-    }
+    normalizedCnpj = Cnpj.create(input.cnpj).value;
     const existingCnpj = await findOrganizationByCnpj(ctx, normalizedCnpj);
     if (existingCnpj) {
       throw conflict("Já existe uma ONG com este CNPJ.");

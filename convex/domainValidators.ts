@@ -1,3 +1,14 @@
+import {
+  BrandColor,
+  Cep,
+  Cnpj,
+  Cpf,
+  Email,
+  Microchip,
+  Phone,
+  Rg,
+  Slug,
+} from "./domain/valueObjects";
 import { v } from "convex/values";
 
 export const MICROCHIP_LENGTH = 15;
@@ -207,71 +218,75 @@ export const membershipAcceptanceValidator = v.union(
 );
 
 export function isValidMicrochip(value: string): boolean {
-  return /^\d{15}$/.test(value);
+  return Microchip.isValid(value);
 }
 
 export function normalizeMicrochip(value: string): string {
-  return value.replace(/\D/g, "");
+  return Microchip.normalize(value);
+}
+
+export function isValidCpf(value: string): boolean {
+  return Cpf.isValid(value);
 }
 
 export function normalizeCpf(value: string): string {
-  return value.replace(/\D/g, "");
+  return Cpf.normalize(value);
 }
 
 export function isValidCnpj(value: string): boolean {
-  const digits = value.replace(/\D/g, "");
-  if (digits.length !== 14 || /^(\d)\1+$/.test(digits)) {
-    return false;
-  }
-
-  const calculateDigit = (slice: string, weights: number[]) => {
-    let total = 0;
-    for (let i = 0; i < slice.length; i++) {
-      total += Number(slice[i]) * weights[i];
-    }
-    const remainder = total % 11;
-    return remainder < 2 ? 0 : 11 - remainder;
-  };
-
-  const firstDigit = calculateDigit(digits.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
-  const secondDigit = calculateDigit(
-    digits.slice(0, 13),
-    [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2],
-  );
-  return firstDigit === Number(digits[12]) && secondDigit === Number(digits[13]);
+  return Cnpj.isValid(value);
 }
 
 export function normalizeCnpj(value: string): string {
-  return value.replace(/\D/g, "");
+  return Cnpj.normalize(value);
 }
 
-/**
- * A cor de marca da ONG e um **matiz**, nao uma paleta: o sistema deriva dela a
- * rampa de tokens preservando os contrastes do tema padrao. Guardamos em hex de
- * seis digitos, minusculo, porque e o formato que o seletor de cor do navegador
- * entrega e o unico que precisa atravessar a fronteira.
- */
 export function isValidBrandColor(value: string): boolean {
-  return /^#[0-9a-f]{6}$/i.test(value.trim());
+  return BrandColor.isValid(value);
 }
 
 export function normalizeBrandColor(value: string): string {
-  return value.trim().toLowerCase();
+  return BrandColor.normalize(value);
+}
+
+export function isValidPhone(value: string): boolean {
+  return Phone.isValid(value);
+}
+
+export function normalizePhone(value: string): string {
+  return Phone.normalize(value);
 }
 
 export function isValidEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+  return Email.isValid(value);
+}
+
+export function isValidCep(value: string): boolean {
+  return Cep.isValid(value);
+}
+
+export function normalizeCep(value: string): string {
+  return Cep.normalize(value);
+}
+
+export function normalizeRg(value: string): string {
+  return Rg.normalize(value);
+}
+
+export function isValidRg(value: string): boolean {
+  return Rg.isValid(value);
 }
 
 export const VALIDATION_MESSAGES = {
-  microchip: "Microchip deve ter exatamente 15 dígitos numéricos.",
-  cpf: "CPF inválido.",
-  cnpj: "CNPJ inválido.",
-  rg: "RG deve ter entre 5 e 9 caracteres.",
-  phone: "Telefone deve ter 10 ou 11 dígitos.",
-  email: "Email inválido.",
-  cep: "CEP deve ter 8 dígitos.",
-  brandColor: "Cor de marca inválida. Use um hexadecimal como #a8651f.",
-  surfaceColor: "Cor da barra lateral inválida. Use um hexadecimal como #1f5ca8.",
+  microchip: Microchip.MESSAGE,
+  cpf: Cpf.MESSAGE,
+  cnpj: Cnpj.MESSAGE,
+  rg: Rg.MESSAGE,
+  phone: Phone.MESSAGE,
+  email: Email.MESSAGE,
+  cep: Cep.MESSAGE,
+  brandColor: BrandColor.BRAND_MESSAGE,
+  surfaceColor: BrandColor.SURFACE_MESSAGE,
+  slug: Slug.MESSAGE,
   required: "Campo obrigatório.",
 } as const;
