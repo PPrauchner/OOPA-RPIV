@@ -20,6 +20,13 @@ interligadas que deixem visíveis os requisitos de multi-tenant (RF33–RF41).
 **P:** Quais contas a demo cria? (Pedido do usuário: uma conta que enxergue tudo de todos, vinculada a mais de uma ONG.)
 **R:** Uma conta que vê as ONGs ao mesmo tempo contraria D03 e o "não revelar", então foi descartada. No lugar: uma **conta do apresentador** com vínculo em várias ONGs, opção (b), com Administrador ONG em Bagé e Rio Grande e Leitura Restrita em Pelotas, para mostrar o seletor (RF40) e a permissão que muda com a ONG. O administrador da plataforma é uma conta separada, aberta numa janela anônima durante toda a apresentação. As outras contas viram figurantes que populam as telas de equipe (a veterinária e o agente da prefeitura vinculados a mais de uma ONG). O usuário pediu mais ONGs, se possível.
 
+> **Revisto na implementação (PR #129):** em Pelotas o apresentador entra como
+> **Gestão sem Animais** (perfil só da demo: Administrador ONG com Animais em
+> leitura), e não como Leitura Restrita. A Leitura Restrita nega Equipe, Bairros
+> e Modelos de permissão, que os atos 2.4, 4.1 e 4.3 do roteiro usam; o novo
+> perfil mantém o "botão de cadastrar some" do ato 3. A veterinária segue com
+> Leitura Restrita em Pelotas.
+
 ## P5 — ONGs a mais
 
 **P:** Quais ONGs a mais, além das três?
