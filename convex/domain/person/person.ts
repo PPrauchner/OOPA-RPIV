@@ -109,6 +109,11 @@ export class Person {
     return new Person(data);
   }
 
+  /**
+   * Reidrata um documento salvo **revalidando-o** com as regras atuais: um
+   * documento gravado antes de uma regra mais estrita lança `VALIDATION_ERROR`.
+   * Não use para ler pessoas já persistidas sem tratar esse erro.
+   */
   static fromDocument(document: PersonDocument): Person {
     return new Person(document);
   }
