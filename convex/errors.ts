@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import { PersonDomainError } from "./domain/person/errors";
 
 export const ERROR_CODES = {
   UNAUTHENTICATED: "UNAUTHENTICATED",
@@ -43,6 +44,13 @@ export function conflict(message: string) {
 
 export function validationError(message: string) {
   return new DomainError(ERROR_CODES.VALIDATION_ERROR, message);
+}
+
+export function throwPersonDomainError(error: unknown): never {
+  if (error instanceof PersonDomainError) {
+    throw new DomainError(error.data.code, error.data.message);
+  }
+  throw error;
 }
 
 export function unauthenticated(message = "Faça login para continuar.") {

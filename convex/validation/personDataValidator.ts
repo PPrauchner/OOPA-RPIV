@@ -7,12 +7,16 @@ import { Person, type PersonData } from "../domain/person/person";
 import type { DataValidator } from "./dataValidator";
 import { DataValidator as Validator } from "./dataValidator";
 
-export type PersonValidationInput = PersonData & {
+export type PersonValidationInput<TBairroId extends string = string> = Omit<
+  PersonData,
+  "bairro_id"
+> & {
+  bairro_id?: TBairroId;
   excludePersonId?: string;
   person?: Person;
 };
 
-export type PersonValidationDependencies = {
+export type PersonValidationDependencies<TBairroId extends string = string> = {
   isCpfUnique: (
     cpf: string | undefined,
     excludePersonId?: string,
@@ -21,13 +25,13 @@ export type PersonValidationDependencies = {
     rg: string | undefined,
     excludePersonId?: string,
   ) => Promise<boolean>;
-  getBairroStatus: (
-    bairroId: string | undefined,
-  ) => Promise<"active" | "inactive" | "missing">;
+  getBairroStatus: (bairroId: TBairroId | undefined) => Promise<"active" | "inactive" | "missing">;
 };
 
-class RequiredNameValidator extends Validator<PersonValidationInput> {
-  protected validateCurrent(input: PersonValidationInput): Promise<void> {
+class RequiredNameValidator<TBairroId extends string> extends Validator<
+  PersonValidationInput<TBairroId>
+> {
+  protected validateCurrent(input: PersonValidationInput<TBairroId>): Promise<void> {
     if (!input.nome_completo.trim()) {
       return Promise.reject(validationError("Nome completo obrigatório."));
     }
@@ -36,21 +40,26 @@ class RequiredNameValidator extends Validator<PersonValidationInput> {
   }
 }
 
-class PersonValueValidator extends Validator<PersonValidationInput> {
-  protected validateCurrent(input: PersonValidationInput): Promise<void> {
+class PersonValueValidator<TBairroId extends string> extends Validator<
+  PersonValidationInput<TBairroId>
+> {
+  protected validateCurrent(input: PersonValidationInput<TBairroId>): Promise<void> {
     input.person = Person.create(input);
     return Promise.resolve();
   }
 }
 
-class UniqueCpfValidator extends Validator<PersonValidationInput> {
-  constructor(
-    private readonly dependencies: PersonValidationDependencies,
-  ) {
+class UniqueCpfValidator<TBairroId extends string> extends Validator<
+  PersonValidationInput<TBairroId>
+> {
+  private readonly dependencies: PersonValidationDependencies<TBairroId>;
+
+  constructor(dependencies: PersonValidationDependencies<TBairroId>) {
     super();
+    this.dependencies = dependencies;
   }
 
-  protected async validateCurrent(input: PersonValidationInput): Promise<void> {
+  protected async validateCurrent(input: PersonValidationInput<TBairroId>): Promise<void> {
     const unique = await this.dependencies.isCpfUnique(
       input.person?.cpf?.value,
       input.excludePersonId,
@@ -61,14 +70,17 @@ class UniqueCpfValidator extends Validator<PersonValidationInput> {
   }
 }
 
-class UniqueRgValidator extends Validator<PersonValidationInput> {
-  constructor(
-    private readonly dependencies: PersonValidationDependencies,
-  ) {
+class UniqueRgValidator<TBairroId extends string> extends Validator<
+  PersonValidationInput<TBairroId>
+> {
+  private readonly dependencies: PersonValidationDependencies<TBairroId>;
+
+  constructor(dependencies: PersonValidationDependencies<TBairroId>) {
     super();
+    this.dependencies = dependencies;
   }
 
-  protected async validateCurrent(input: PersonValidationInput): Promise<void> {
+  protected async validateCurrent(input: PersonValidationInput<TBairroId>): Promise<void> {
     const unique = await this.dependencies.isRgUnique(
       input.person?.rg?.value,
       input.excludePersonId,
@@ -79,14 +91,17 @@ class UniqueRgValidator extends Validator<PersonValidationInput> {
   }
 }
 
-class ActiveBairroValidator extends Validator<PersonValidationInput> {
-  constructor(
-    private readonly dependencies: PersonValidationDependencies,
-  ) {
+class ActiveBairroValidator<TBairroId extends string> extends Validator<
+  PersonValidationInput<TBairroId>
+> {
+  private readonly dependencies: PersonValidationDependencies<TBairroId>;
+
+  constructor(dependencies: PersonValidationDependencies<TBairroId>) {
     super();
+    this.dependencies = dependencies;
   }
 
-  protected async validateCurrent(input: PersonValidationInput): Promise<void> {
+  protected async validateCurrent(input: PersonValidationInput<TBairroId>): Promise<void> {
     const status = await this.dependencies.getBairroStatus(input.bairro_id);
     if (status === "missing") {
       throw notFound("Bairro");
@@ -97,11 +112,11 @@ class ActiveBairroValidator extends Validator<PersonValidationInput> {
   }
 }
 
-export function personDataValidator(
-  dependencies: PersonValidationDependencies,
-): DataValidator<PersonValidationInput> {
-  const name = new RequiredNameValidator();
-  const values = new PersonValueValidator();
+export function personDataValidator<TBairroId extends string = string>(
+  dependencies: PersonValidationDependencies<TBairroId>,
+): DataValidator<PersonValidationInput<TBairroId>> {
+  const name = new RequiredNameValidator<TBairroId>();
+  const values = new PersonValueValidator<TBairroId>();
   const cpf = new UniqueCpfValidator(dependencies);
   const rg = new UniqueRgValidator(dependencies);
   const bairro = new ActiveBairroValidator(dependencies);

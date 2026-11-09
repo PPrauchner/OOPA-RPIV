@@ -8,24 +8,23 @@ import {
   personPapelValidator,
   severityValidator,
 } from "./domainValidators";
-import { forbidden, notFound } from "./errors";
+import { forbidden, notFound, throwPersonDomainError } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { normalizeCpf, normalizeRg } from "./domainValidators";
+import type { Person } from "./domain/person/person";
 import {
-  assertActiveBairro,
-  assertUniqueCpf,
-  assertUniqueRg,
   canReadSensitivePersonData,
   computePersonAlert,
   getAttributableOccurrences,
-  normalizePersonInput,
-  validatePersonInput,
-  type PersonInput,
 } from "./lib/people";
 import { hasPermission } from "./permissions";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import {
+  personDataValidator,
+  type PersonValidationInput,
+} from "./validation/personDataValidator";
 
 const personAlertLevelValidator = v.union(
   v.literal("none"),
@@ -124,29 +123,62 @@ const personDetailValidator = v.object({
   atualizado_em: v.optional(v.number()),
 });
 
-async function persistPerson(
+async function validatePersonData(
   ctx: MutationCtx,
-  input: PersonInput,
-): Promise<PersonInput> {
-  const normalized = normalizePersonInput(input);
-  validatePersonInput(normalized);
-  await assertActiveBairro(ctx, normalized.bairro_id);
-
-  return {
-    nome_completo: normalized.nome_completo,
-    cpf: normalized.cpf,
-    rg: normalized.rg,
-    telefone: normalized.telefone,
-    email: normalized.email,
-    endereco_logradouro: normalized.endereco_logradouro,
-    endereco_numero: normalized.endereco_numero,
-    endereco_complemento: normalized.endereco_complemento,
-    endereco_cep: normalized.endereco_cep,
-    bairro_id: normalized.bairro_id,
-    data_nascimento: normalized.data_nascimento,
-    data_cadastro_cadunico: normalized.data_cadastro_cadunico,
-    observacoes: normalized.observacoes,
+  organizationId: Id<"organizations">,
+  input: PersonValidationInput<Id<"bairros">>,
+  excludePersonId?: Id<"people">,
+): Promise<Person> {
+  const validationInput: PersonValidationInput<Id<"bairros">> = {
+    ...input,
+    excludePersonId,
   };
+
+  try {
+    await personDataValidator<Id<"bairros">>({
+      isCpfUnique: async (cpf, excludedId) => {
+        if (!cpf) {
+          return true;
+        }
+        const existing = await ctx.db
+          .query("people")
+          .withIndex("by_organization_and_cpf", (q) =>
+            q.eq("organization_id", organizationId).eq("cpf", cpf),
+          )
+          .unique();
+        return !existing || existing._id === excludedId;
+      },
+      isRgUnique: async (rg, excludedId) => {
+        if (!rg) {
+          return true;
+        }
+        const existing = await ctx.db
+          .query("people")
+          .withIndex("by_organization_and_rg", (q) =>
+            q.eq("organization_id", organizationId).eq("rg", rg),
+          )
+          .unique();
+        return !existing || existing._id === excludedId;
+      },
+      getBairroStatus: async (bairroId) => {
+        if (!bairroId) {
+          return "active";
+        }
+        const bairro = await ctx.db.get("bairros", bairroId);
+        if (!bairro) {
+          return "missing";
+        }
+        return bairro.ativo ? "active" : "inactive";
+      },
+    }).validate(validationInput);
+  } catch (error) {
+    throwPersonDomainError(error);
+  }
+
+  if (!validationInput.person) {
+    throw new Error("A validação de pessoa terminou sem criar a entidade.");
+  }
+  return validationInput.person;
 }
 
 async function getBairroNome(
@@ -168,15 +200,15 @@ export const create = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "people.create");
 
-    const data = await persistPerson(ctx, args);
-    await assertUniqueCpf(ctx, organizationId, data.cpf);
-    await assertUniqueRg(ctx, organizationId, data.rg);
+    const person = await validatePersonData(ctx, organizationId, args);
+    const data = person.toDocument();
 
     const now = Date.now();
     const personId = await ctx.db.insert("people", {
       organization_id: organizationId,
       ...data,
-      papeis: args.papeis ?? [],
+      bairro_id: args.bairro_id,
+      papeis: data.papeis ?? [],
       criado_em: now,
       criado_por: actor._id,
     });
@@ -209,13 +241,18 @@ export const update = orgMutation({
       throw notFound("Pessoa");
     }
 
-    const data = await persistPerson(ctx, args);
-    await assertUniqueCpf(ctx, organizationId, data.cpf, args.personId);
-    await assertUniqueRg(ctx, organizationId, data.rg, args.personId);
+    const updatedPerson = await validatePersonData(
+      ctx,
+      organizationId,
+      args,
+      args.personId,
+    );
+    const data = updatedPerson.toDocument();
 
     const now = Date.now();
     await ctx.db.patch(args.personId, {
       ...data,
+      bairro_id: args.bairro_id,
       papeis: args.papeis ?? person.papeis ?? [],
       atualizado_em: now,
       atualizado_por: actor._id,
