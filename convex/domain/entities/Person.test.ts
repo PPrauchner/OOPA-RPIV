@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { Id } from "../../_generated/dataModel";
 import { Address, Cpf, Email, Phone, Rg } from "../valueObjects";
 import { Person } from "./Person";
 
@@ -14,7 +15,7 @@ describe("Entidade Person", () => {
     endereco_numero: "123",
     endereco_complemento: "Apto 4",
     endereco_cep: "90000000",
-    bairro_id: "bairro_123",
+    bairro_id: "bairro_123" as Id<"bairros">,
     data_nascimento: 631152000000,
     data_cadastro_cadunico: 1609459200000,
     papeis: ["tutor"],
@@ -51,7 +52,7 @@ describe("Entidade Person", () => {
       endereco_numero: "123",
       endereco_complemento: "Apto 4",
       endereco_cep: "90000000",
-      bairro_id: "bairro_123",
+      bairro_id: "bairro_123" as Id<"bairros">,
       bairro_nome: "Centro",
       data_nascimento: 631152000000,
       observacoes: "Adotante responsável",

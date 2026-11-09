@@ -1,3 +1,4 @@
+import type { Id } from "../../_generated/dataModel";
 import { Address } from "../valueObjects/Address";
 import { Cpf } from "../valueObjects/Cpf";
 import { Email } from "../valueObjects/Email";
@@ -24,7 +25,7 @@ export type PersonProps = {
   phone?: Phone;
   email?: Email;
   address: Address;
-  bairroId?: string;
+  bairroId?: Id<"bairros">;
   dataNascimento?: number;
   dataCadastroCadunico?: number;
   papeis?: string[];
@@ -41,7 +42,7 @@ export type PersonDocument = {
   endereco_numero?: string;
   endereco_complemento?: string;
   endereco_cep?: string;
-  bairro_id?: string;
+  bairro_id?: Id<"bairros">;
   data_nascimento?: number;
   data_cadastro_cadunico?: number;
   papeis?: string[];
@@ -58,7 +59,7 @@ export type PersonSnapshot = {
   endereco_numero?: string;
   endereco_complemento?: string;
   endereco_cep?: string;
-  bairro_id?: string;
+  bairro_id?: Id<"bairros">;
   bairro_nome?: string;
   data_nascimento?: number;
   observacoes?: string;
@@ -75,7 +76,7 @@ export class Person {
   private _phone?: Phone;
   private _email?: Email;
   private _address: Address;
-  private _bairroId?: string;
+  private _bairroId?: Id<"bairros">;
   private _dataNascimento?: number;
   private _dataCadastroCadunico?: number;
   private _papeis: string[];
@@ -202,7 +203,7 @@ export class Person {
     return this._address;
   }
 
-  public get bairroId(): string | undefined {
+  public get bairroId(): Id<"bairros"> | undefined {
     return this._bairroId;
   }
 
