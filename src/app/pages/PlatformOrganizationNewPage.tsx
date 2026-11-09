@@ -12,13 +12,8 @@ import { Field } from "@/components/ui/field";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getErrorMessage } from "@/lib/auth-errors";
 import { maskCnpj, maskPhone } from "@/lib/masks";
-import {
-  validateCnpj,
-  validateEmail,
-  validatePhone,
-  validateRequired,
-  validateSlug,
-} from "@/lib/validations";
+import { Cnpj, Email, Phone, Slug } from "../../../convex/domain/valueObjects";
+import { validateRequired } from "@/lib/validations";
 
 function slugify(text: string): string {
   return text
@@ -103,14 +98,14 @@ export function PlatformOrganizationNewPage() {
       return;
     }
 
-    const slugErr = validateSlug(slug);
+    const slugErr = Slug.validate(slug);
     if (slugErr) {
       setSlugError(slugErr);
       return;
     }
 
     if (cnpj.trim() !== "") {
-      const cnpjErr = validateCnpj(cnpj);
+      const cnpjErr = Cnpj.validate(cnpj);
       if (cnpjErr) {
         setCnpjError(cnpjErr);
         return;
@@ -118,7 +113,7 @@ export function PlatformOrganizationNewPage() {
     }
 
     if (email.trim() !== "") {
-      const emailErr = validateEmail(email);
+      const emailErr = Email.validate(email);
       if (emailErr) {
         setGeneralError(emailErr);
         return;
@@ -126,7 +121,7 @@ export function PlatformOrganizationNewPage() {
     }
 
     if (telefone.trim() !== "") {
-      const telErr = validatePhone(telefone);
+      const telErr = Phone.validate(telefone);
       if (telErr) {
         setGeneralError(telErr);
         return;
@@ -139,13 +134,13 @@ export function PlatformOrganizationNewPage() {
         setGeneralError("Informe o nome do primeiro coordenador.");
         return;
       }
-      const coordEmailErr = validateEmail(coordEmail);
+      const coordEmailErr = Email.validate(coordEmail);
       if (coordEmailErr) {
         setGeneralError(coordEmailErr);
         return;
       }
       if (coordTelefone.trim() !== "") {
-        const coordTelErr = validatePhone(coordTelefone);
+        const coordTelErr = Phone.validate(coordTelefone);
         if (coordTelErr) {
           setGeneralError(coordTelErr);
           return;
@@ -264,7 +259,7 @@ export function PlatformOrganizationNewPage() {
                 onChange={handleSlugChange}
                 placeholder="ex: ong-protetora"
                 required
-                validate={validateSlug}
+                validate={Slug.validate}
                 value={slug}
               />
               <div className="flex items-center gap-1.5 rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
@@ -297,7 +292,7 @@ export function PlatformOrganizationNewPage() {
                 mask={maskCnpj}
                 onChange={handleCnpjChange}
                 placeholder="00.000.000/0000-00"
-                validate={(val) => (val.trim() ? validateCnpj(val) : null)}
+                validate={(val) => (val.trim() ? Cnpj.validate(val) : null)}
                 value={cnpj}
               />
             </div>
@@ -312,7 +307,7 @@ export function PlatformOrganizationNewPage() {
                 }}
                 placeholder="contato@ong.org.br"
                 type="email"
-                validate={(val) => (val.trim() ? validateEmail(val) : null)}
+                validate={(val) => (val.trim() ? Email.validate(val) : null)}
                 value={email}
               />
 
@@ -325,7 +320,7 @@ export function PlatformOrganizationNewPage() {
                   setGeneralError(null);
                 }}
                 placeholder="(00) 00000-0000"
-                validate={(val) => (val.trim() ? validatePhone(val) : null)}
+                validate={(val) => (val.trim() ? Phone.validate(val) : null)}
                 value={telefone}
               />
             </div>
@@ -362,7 +357,7 @@ export function PlatformOrganizationNewPage() {
                   }}
                   placeholder="coordenador@ong.org"
                   type="email"
-                  validate={(val) => (val.trim() ? validateEmail(val) : null)}
+                  validate={(val) => (val.trim() ? Email.validate(val) : null)}
                   value={coordEmail}
                 />
               </div>
@@ -376,7 +371,7 @@ export function PlatformOrganizationNewPage() {
                   setGeneralError(null);
                 }}
                 placeholder="(00) 00000-0000"
-                validate={(val) => (val.trim() ? validatePhone(val) : null)}
+                validate={(val) => (val.trim() ? Phone.validate(val) : null)}
                 value={coordTelefone}
               />
             </div>
