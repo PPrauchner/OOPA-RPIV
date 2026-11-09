@@ -329,9 +329,19 @@ describe(
           .query("occurrences")
           .withIndex("by_organization_and_date", (q) => q.eq("organization_id", bage))
           .collect();
-        expect(
-          occurrences.some((occurrence) => occurrence.original_id !== undefined),
-        ).toBe(true);
+        const retificacoes = occurrences.filter(
+          (occurrence) => occurrence.original_id !== undefined,
+        );
+        expect(retificacoes.length).toBeGreaterThan(0);
+        // Como no `rectify`: a pessoa vem da original e a retificação nunca
+        // acende alerta.
+        for (const retificacao of retificacoes) {
+          const original = occurrences.find(
+            (occurrence) => occurrence._id === retificacao.original_id,
+          );
+          expect(retificacao.pessoa_id).toEqual(original?.pessoa_id);
+          expect(retificacao.atribuivel_a_pessoa).toBe(false);
+        }
 
         // O tutor atual de cada animal é o do histórico vigente, e só ele.
         const dogs = await ctx.db

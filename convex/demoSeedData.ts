@@ -915,7 +915,8 @@ export type OccurrenceKey =
  * Uma ocorrência da história. A pessoa segue a regra do registro de verdade
  * (`createOccurrenceWithHistory`): na adoção é `newPerson`; nas outras,
  * `person` quando a ocorrência é atribuída a alguém, e senão o tutor atual do
- * animal.
+ * animal. A retificação (`original`) segue o `rectify`: copia a pessoa da
+ * original e nunca é atribuível.
  */
 export type StoryOccurrence = {
   key: OccurrenceKey;

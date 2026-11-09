@@ -436,9 +436,15 @@ async function seedOccurrences(
     // Lido de novo a cada ocorrência: as anteriores podem ter mudado o tutor.
     const dog = story.dog ? await ctx.db.get("dogs", ids.dogs.get(story.dog)!) : null;
     const newPessoaId = story.newPerson ? ids.people.get(story.newPerson) : undefined;
-    const pessoaId =
-      newPessoaId ??
-      (story.person ? ids.people.get(story.person) : dog?.pessoa_atual_id);
+    // A retificação segue o `rectify`: a pessoa vem da original, e ela nunca é
+    // atribuível, para não acender alerta.
+    const original = story.original
+      ? await ctx.db.get("occurrences", ids.occurrences.get(story.original)!)
+      : null;
+    const pessoaId = original
+      ? original.pessoa_id
+      : (newPessoaId ??
+        (story.person ? ids.people.get(story.person) : dog?.pessoa_atual_id));
     const occurredAt = now - story.daysAgo * DAY_MS;
     const isAdoption = story.typeName === "Adoção";
 
@@ -446,14 +452,20 @@ async function seedOccurrences(
       organization_id: organizationId,
       dog_id: dog?._id,
       pessoa_id: pessoaId,
-      pessoa_snapshot: pessoaId ? await buildPersonSnapshot(ctx, pessoaId) : undefined,
-      atribuivel_a_pessoa: defaultAtribuivelForCategory(type.categoria),
+      pessoa_snapshot: original
+        ? original.pessoa_snapshot
+        : pessoaId
+          ? await buildPersonSnapshot(ctx, pessoaId)
+          : undefined,
+      atribuivel_a_pessoa: original
+        ? false
+        : defaultAtribuivelForCategory(type.categoria),
       occurrence_type_id: type._id,
       gravidade: type.gravidade_padrao,
       data_ocorrencia: occurredAt,
       descricao: story.descricao,
       registrado_por: responsavelId,
-      original_id: story.original ? ids.occurrences.get(story.original) : undefined,
+      original_id: original?._id,
       adoption_payload: isAdoption
         ? {
             data_adocao: occurredAt,
