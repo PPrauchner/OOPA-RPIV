@@ -5,3 +5,6 @@ export * from "./Email";
 export * from "./Cep";
 export * from "./Address";
 export * from "./Microchip";
+export * from "./Cnpj";
+export * from "./Slug";
+export * from "./BrandColor";
