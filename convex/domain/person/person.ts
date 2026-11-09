@@ -58,9 +58,13 @@ export type AttributableOccurrence = {
   gravidade: string;
 };
 
-function digitsOnly(value: string | undefined): string | undefined {
-  const digits = value?.replace(/\D/g, "");
-  return digits || undefined;
+/** Campo opcional: só vira objeto de valor quando a normalização dele deixa algo. */
+function optionalValue<T>(
+  raw: string | undefined,
+  valueObject: { normalize(value: string): string; create(value: string): T },
+): T | undefined {
+  const normalized = raw === undefined ? "" : valueObject.normalize(raw);
+  return normalized ? valueObject.create(normalized) : undefined;
 }
 
 export class Person {
@@ -83,14 +87,10 @@ export class Person {
     }
 
     this.nome_completo = nome;
-    const cpf = digitsOnly(data.cpf);
-    const rg = data.rg?.toUpperCase().replace(/[^0-9X]/g, "") || undefined;
-    const telefone = digitsOnly(data.telefone);
-    const email = data.email?.trim() || undefined;
-    this.cpf = cpf ? Cpf.create(cpf) : undefined;
-    this.rg = rg ? Rg.create(rg) : undefined;
-    this.telefone = telefone ? Phone.create(telefone) : undefined;
-    this.email = email ? Email.create(email) : undefined;
+    this.cpf = optionalValue(data.cpf, Cpf);
+    this.rg = optionalValue(data.rg, Rg);
+    this.telefone = optionalValue(data.telefone, Phone);
+    this.email = optionalValue(data.email, Email);
     this.endereco = Address.create({
       logradouro: data.endereco_logradouro,
       numero: data.endereco_numero,

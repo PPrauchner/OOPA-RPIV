@@ -12,8 +12,9 @@ import { forbidden, notFound, throwPersonDomainError } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { normalizePaginationOpts } from "./lib/pagination";
-import { normalizeCpf, normalizeRg } from "./domainValidators";
+import { normalizeCpf } from "./domainValidators";
 import type { Person } from "./domain/person/person";
+import { Rg } from "./domain/person/rg";
 import {
   canReadSensitivePersonData,
   computePersonAlert,
@@ -315,7 +316,7 @@ export const checkDuplicate = orgQuery({
       }
     }
 
-    const rg = args.rg ? normalizeRg(args.rg) : "";
+    const rg = args.rg ? Rg.normalize(args.rg) : "";
     if (rg.length >= 5) {
       const match = await ctx.db
         .query("people")

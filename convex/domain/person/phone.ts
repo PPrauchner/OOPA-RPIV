@@ -2,10 +2,6 @@ import { validationError } from "./errors";
 
 const INVALID_PHONE_MESSAGE = "Telefone deve ter 10 ou 11 dígitos.";
 
-function normalize(value: string): string {
-  return value.replace(/\D/g, "");
-}
-
 export class Phone {
   readonly value: string;
 
@@ -14,8 +10,13 @@ export class Phone {
     Object.freeze(this);
   }
 
+  /** Forma canônica guardada no documento; vazia quando não sobra nada a guardar. */
+  static normalize(value: string): string {
+    return value.replace(/\D/g, "");
+  }
+
   static create(raw: string): Phone {
-    const value = normalize(raw);
+    const value = Phone.normalize(raw);
     const error = Phone.validate(value);
     if (error) {
       throw validationError(error);
@@ -24,7 +25,7 @@ export class Phone {
   }
 
   static validate(raw: string): string | null {
-    const digits = normalize(raw);
+    const digits = Phone.normalize(raw);
     if (digits.length < 10 || digits.length > 11) {
       return INVALID_PHONE_MESSAGE;
     }

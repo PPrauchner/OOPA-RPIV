@@ -2,10 +2,6 @@ import { validationError } from "./errors";
 
 const INVALID_RG_MESSAGE = "RG deve ter entre 5 e 9 caracteres.";
 
-function normalize(value: string): string {
-  return value.toUpperCase().replace(/[^0-9X]/g, "");
-}
-
 export class Rg {
   readonly value: string;
 
@@ -14,8 +10,13 @@ export class Rg {
     Object.freeze(this);
   }
 
+  /** Forma canônica guardada no documento; vazia quando não sobra nada a guardar. */
+  static normalize(value: string): string {
+    return value.toUpperCase().replace(/[^0-9X]/g, "");
+  }
+
   static create(raw: string): Rg {
-    const value = normalize(raw);
+    const value = Rg.normalize(raw);
     const error = Rg.validate(value);
     if (error) {
       throw validationError(error);
@@ -24,7 +25,7 @@ export class Rg {
   }
 
   static validate(raw: string): string | null {
-    const cleaned = normalize(raw);
+    const cleaned = Rg.normalize(raw);
     if (cleaned.length < 5 || cleaned.length > 9) {
       return INVALID_RG_MESSAGE;
     }

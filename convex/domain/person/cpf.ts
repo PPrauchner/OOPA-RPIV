@@ -2,10 +2,6 @@ import { validationError } from "./errors";
 
 const INVALID_CPF_MESSAGE = "CPF inválido.";
 
-function normalize(value: string): string {
-  return value.replace(/\D/g, "");
-}
-
 export class Cpf {
   readonly value: string;
 
@@ -14,8 +10,13 @@ export class Cpf {
     Object.freeze(this);
   }
 
+  /** Forma canônica guardada no documento; vazia quando não sobra nada a guardar. */
+  static normalize(value: string): string {
+    return value.replace(/\D/g, "");
+  }
+
   static create(raw: string): Cpf {
-    const value = normalize(raw);
+    const value = Cpf.normalize(raw);
     const error = Cpf.validate(value);
     if (error) {
       throw validationError(error);
@@ -24,7 +25,7 @@ export class Cpf {
   }
 
   static validate(raw: string): string | null {
-    const digits = normalize(raw);
+    const digits = Cpf.normalize(raw);
     if (digits.length !== 11 || /^(\d)\1+$/.test(digits)) {
       return INVALID_CPF_MESSAGE;
     }

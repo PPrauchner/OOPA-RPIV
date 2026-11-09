@@ -2,10 +2,6 @@ import { validationError } from "./errors";
 
 const INVALID_EMAIL_MESSAGE = "Email inválido.";
 
-function normalize(value: string): string {
-  return value.trim();
-}
-
 export class Email {
   readonly value: string;
 
@@ -14,8 +10,13 @@ export class Email {
     Object.freeze(this);
   }
 
+  /** Forma canônica guardada no documento; vazia quando não sobra nada a guardar. */
+  static normalize(value: string): string {
+    return value.trim();
+  }
+
   static create(raw: string): Email {
-    const value = normalize(raw);
+    const value = Email.normalize(raw);
     const error = Email.validate(value);
     if (error) {
       throw validationError(error);
@@ -24,7 +25,7 @@ export class Email {
   }
 
   static validate(raw: string): string | null {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalize(raw))) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(Email.normalize(raw))) {
       return INVALID_EMAIL_MESSAGE;
     }
     return null;
