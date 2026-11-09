@@ -1,5 +1,10 @@
-import { DogIcon } from "lucide-react";
-import { Link, Outlet } from "react-router-dom";
+import { useQuery } from "convex/react";
+import { Link, Outlet, useParams } from "react-router-dom";
+
+import { api } from "../../../convex/_generated/api";
+import { BrandMark } from "@/components/BrandMark";
+import { useBrandTheme } from "@/hooks/useBrandTheme";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 
 /**
  * Layout do canal publico de denuncias. Separado do `AuthLayout` porque o
@@ -7,22 +12,20 @@ import { Link, Outlet } from "react-router-dom";
  * cabecalho proprio e rodape com orientacao de emergencia.
  */
 export function PublicLayout() {
+  const { slug } = useParams<{ slug?: string }>();
+  const brand = useQuery(api.publicReports.publicBrand, slug ? { slug } : "skip");
+
+  useBrandTheme(brand?.cor_marca);
+  useDocumentTitle(brand?.nome_exibido);
+
+  const homeUrl = slug ? `/o/${slug}/denuncia` : "/denuncia";
+
   return (
     <div className="flex min-h-svh flex-col bg-background text-foreground">
       <header className="border-b bg-card/60 backdrop-blur">
         <div className="mx-auto flex w-full max-w-3xl items-center gap-2.5 px-4 py-4 sm:px-6">
-          <Link className="flex items-center gap-2.5 rounded-lg" to="/denuncia">
-            <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-              <DogIcon aria-hidden="true" className="size-5" />
-            </span>
-            <span className="leading-tight">
-              <span className="block font-heading text-lg font-bold tracking-tight">
-                oopa
-              </span>
-              <span className="block text-xs text-muted-foreground">
-                Canal de denúncias
-              </span>
-            </span>
+          <Link className="inline-block rounded-lg" to={homeUrl}>
+            <BrandMark brand={brand} subtitle="Canal de denúncias" />
           </Link>
         </div>
       </header>

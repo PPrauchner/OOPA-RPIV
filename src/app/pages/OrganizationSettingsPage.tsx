@@ -1,5 +1,9 @@
 import { useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { useEffect, useRef, useState } from "react";
+
+import { ArrowLeftIcon } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -55,55 +59,39 @@ export function OrganizationSettingsPage() {
     return <LoadingSkeleton rows={6} />;
   }
 
-  return <OrganizationSettingsForm initial={settings} key={settings?._id ?? "new"} />;
+  return <OrganizationSettingsForm initial={settings} key={settings._id ?? "new"} />;
 }
 
 type OrganizationSettingsFormProps = {
-  initial: {
-    _id: Id<"organization_settings">;
-    razao_social: string;
-    nome_fantasia?: string;
-    cnpj: string;
-    inscricao_estadual?: string;
-    endereco_logradouro?: string;
-    endereco_numero?: string;
-    endereco_complemento?: string;
-    endereco_cep?: string;
-    bairro_id?: Id<"bairros">;
-    bairro_nome: string | null;
-    telefone?: string;
-    email?: string;
-    logo_url: string | null;
-    logo_storage_id?: Id<"_storage">;
-    cor_marca: string | null;
-  } | null;
+  initial: FunctionReturnType<typeof api.organization.get>;
 };
 
 function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
   const updateOrganization = useMutation(api.organization.update);
   const bairroOptions = useQuery(api.bairros.search, { limit: 50 });
 
-  const [razaoSocial, setRazaoSocial] = useState(initial?.razao_social ?? "");
-  const [nomeFantasia, setNomeFantasia] = useState(initial?.nome_fantasia ?? "");
-  const [cnpj, setCnpj] = useState(initial?.cnpj ? maskCnpj(initial.cnpj) : "");
-  const [inscricaoEstadual, setInscricaoEstadual] = useState(initial?.inscricao_estadual ?? "");
+  const [razaoSocial, setRazaoSocial] = useState(initial.razao_social);
+  const [nomeFantasia, setNomeFantasia] = useState(initial.nome_fantasia ?? "");
+  const [cnpj, setCnpj] = useState(initial.cnpj ? maskCnpj(initial.cnpj) : "");
+  const [inscricaoEstadual, setInscricaoEstadual] = useState(initial.inscricao_estadual ?? "");
   const [telefone, setTelefone] = useState(
-    initial?.telefone ? maskPhone(initial.telefone) : "",
+    initial.telefone ? maskPhone(initial.telefone) : "",
   );
-  const [email, setEmail] = useState(initial?.email ?? "");
-  const [logradouro, setLogradouro] = useState(initial?.endereco_logradouro ?? "");
-  const [numero, setNumero] = useState(initial?.endereco_numero ?? "");
-  const [complemento, setComplemento] = useState(initial?.endereco_complemento ?? "");
-  const [cep, setCep] = useState(initial?.endereco_cep ? maskCep(initial.endereco_cep) : "");
-  const [bairroId, setBairroId] = useState<Id<"bairros"> | undefined>(initial?.bairro_id);
-  const [bairroLabel, setBairroLabel] = useState(initial?.bairro_nome ?? "");
+  const [email, setEmail] = useState(initial.email ?? "");
+  const [logradouro, setLogradouro] = useState(initial.endereco_logradouro ?? "");
+  const [numero, setNumero] = useState(initial.endereco_numero ?? "");
+  const [complemento, setComplemento] = useState(initial.endereco_complemento ?? "");
+  const [cep, setCep] = useState(initial.endereco_cep ? maskCep(initial.endereco_cep) : "");
+  const [bairroId, setBairroId] = useState<Id<"bairros"> | undefined>(initial.bairro_id);
+  const [bairroLabel, setBairroLabel] = useState(initial.bairro_nome ?? "");
   // O payload do `update` e a ficha inteira, entao o formulario precisa levar
   // o logo que ja esta la: sem isso, salvar qualquer outro campo o apagava.
   const [logoStorageId, setLogoStorageId] = useState<Id<"_storage"> | undefined>(
-    initial?.logo_storage_id,
+    initial.logo_storage_id,
   );
-  const [corMarca, setCorMarca] = useState(initial?.cor_marca ?? "");
-  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(initial?.logo_url ?? null);
+  const [corMarca, setCorMarca] = useState(initial.cor_marca ?? "");
+  const [corSuperficie, setCorSuperficie] = useState(initial.cor_superficie ?? "");
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(initial.logo_url ?? null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -207,6 +195,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
         email: email || undefined,
         logo_storage_id: logoStorageId ?? undefined,
         cor_marca: corMarca || undefined,
+        cor_superficie: corSuperficie || undefined,
       });
       setIsDirty(false);
       allowNavigation();
@@ -220,10 +209,26 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
 
   return (
     <section className="flex flex-col gap-6">
+      <div className="flex items-center gap-2">
+        <Button asChild size="sm" variant="ghost">
+          <Link to="/settings">
+            <ArrowLeftIcon aria-hidden="true" className="size-4" />
+            Voltar para Configurações
+          </Link>
+        </Button>
+      </div>
+
       <PageHeader
         description="Dados institucionais usados em comprovantes e documentos da ONG."
         title="Dados da ONG"
       />
+
+      {initial._id === null ? (
+        <p className="max-w-2xl rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm text-warning">
+          Estes dados foram preenchidos no cadastro da ONG na plataforma. Revise, complete e salve para que os
+          comprovantes saiam com a identificação certa da ONG.
+        </p>
+      ) : null}
 
       <form
         className="flex max-w-2xl flex-col gap-5"
@@ -365,14 +370,40 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
               Usar o tema padrão
             </Button>
           ) : null}
+          <Field
+            hint="Vazia, a barra lateral segue a cor de marca. Cinza deixa a barra neutra."
+            id="cor-superficie"
+            label="Cor da barra lateral"
+            onChange={setCorSuperficie}
+            type="color"
+            value={corSuperficie || corMarca || COR_DO_TEMA_PADRAO}
+          />
+          {corSuperficie ? (
+            <Button
+              className="min-h-11 self-start"
+              onClick={() => {
+                setCorSuperficie("");
+                setIsDirty(true);
+              }}
+              type="button"
+              variant="ghost"
+            >
+              Seguir a cor de marca
+            </Button>
+          ) : null}
         </Section>
 
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         {saved ? <p className="text-sm text-success">Dados da ONG salvos.</p> : null}
 
-        <Button className="min-h-11 self-start" disabled={submitting} type="submit">
-          {submitting ? "Salvando..." : "Salvar dados da ONG"}
-        </Button>
+        <div className="flex items-center gap-3">
+          <Button className="min-h-11 self-start" disabled={submitting} type="submit">
+            {submitting ? "Salvando..." : "Salvar dados da ONG"}
+          </Button>
+          <Button asChild className="min-h-11" type="button" variant="outline">
+            <Link to="/settings">Cancelar</Link>
+          </Button>
+        </div>
       </form>
       <UnsavedChangesDialog blocker={blocker} />
     </section>

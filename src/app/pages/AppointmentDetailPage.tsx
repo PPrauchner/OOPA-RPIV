@@ -1,3 +1,4 @@
+import { FileLink } from "@/components/PrivateFile";
 import { useMutation, useQuery } from "convex/react";
 import { ArrowLeftIcon, FileTextIcon, PrinterIcon } from "lucide-react";
 import { useState } from "react";
@@ -265,7 +266,7 @@ export function AppointmentDetailPage() {
               </div>
             </div>
             <Button asChild className="min-h-10" variant="outline">
-              <a href={appointment.nota_fiscal_url} rel="noreferrer" target="_blank">Abrir nota fiscal</a>
+              <FileLink href={appointment.nota_fiscal_url} rel="noreferrer" target="_blank">Abrir nota fiscal</FileLink>
             </Button>
           </div>
         ) : (

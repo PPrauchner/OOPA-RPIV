@@ -34,7 +34,10 @@ export type NavItemConfig = {
   icon: NavIcon;
   /** Rótulo curto usado na barra inferior, quando o do menu é longo demais. */
   mobileLabel?: string;
-  /** Abre fora do app (portal público de denúncia). */
+  /**
+   * Abre fora do app, no portal público da ONG ativa: `to` é relativo a
+   * `/o/{slug}`, porque o visitante não tem sessão e a URL é o que carrega a ONG.
+   */
   external?: boolean;
   canAccess: (access: NavAccess) => boolean;
 };

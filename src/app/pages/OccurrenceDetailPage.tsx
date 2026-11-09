@@ -1,3 +1,4 @@
+import { FileImage, FileLink } from "@/components/PrivateFile";
 import { useQuery } from "convex/react";
 import { Link, useParams } from "react-router-dom";
 
@@ -115,8 +116,30 @@ export function OccurrenceDetailPage() {
       {occurrence.original_id ? (
         <div className="rounded-xl bg-info/10 p-4 text-sm">
           <p className="font-medium text-info">Retificação de ocorrência anterior</p>
-          <p className="mt-0.5 text-muted-foreground">{occurrence.original_summary ?? occurrence.original_id}</p>
+          <p className="mt-0.5 text-muted-foreground">
+            {occurrence.original_summary ?? occurrence.original_id}
+          </p>
         </div>
+      ) : null}
+
+      {occurrence.rectifications.length > 0 ? (
+        <section className="border-t pt-6">
+          <h3 className="mb-3 font-semibold">Retificações registradas</h3>
+          <div className="flex flex-col divide-y rounded-lg border bg-card">
+            {occurrence.rectifications.map((rectification) => (
+              <Link
+                className="flex flex-col gap-1 px-4 py-3 text-sm transition-colors hover:bg-muted/50"
+                key={rectification._id}
+                to={linkedDogId ? `/dogs/${linkedDogId}/occurrences/${rectification._id}` : `/occurrences/${rectification._id}`}
+              >
+                <span className="font-medium">{formatDate(rectification.data_ocorrencia)}</span>
+                <span className="line-clamp-2 text-muted-foreground">
+                  {rectification.descricao}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
       ) : null}
 
       {occurrence.adoption_payload ? (
@@ -143,14 +166,14 @@ export function OccurrenceDetailPage() {
             ) : null}
           </dl>
           {occurrence.adoption_payload.termo_adocao_url ? (
-            <a
+            <FileLink
               className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary underline underline-offset-4"
               href={occurrence.adoption_payload.termo_adocao_url}
               rel="noreferrer"
               target="_blank"
             >
               Ver termo de adoção (PDF)
-            </a>
+            </FileLink>
           ) : (
             <p className="mt-3 text-sm text-muted-foreground">
               Nenhum arquivo de termo foi anexado a esta adoção.
@@ -218,7 +241,7 @@ export function OccurrenceDetailPage() {
           <div className="flex flex-wrap gap-3">
             {occurrence.photos.map((photo) =>
               photo.url ? (
-                <img
+                <FileImage
                   alt="Foto da ocorrência"
                   className="size-32 rounded-xl border object-cover"
                   key={photo._id}

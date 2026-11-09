@@ -2,9 +2,14 @@ import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
+// Builder interno (ADR 0001, issue #72): `runInitialSeeds` e `syncBairros`
+// recebem a ONG explícita do provisionamento, que roda fora de qualquer
+// sessão de ONG. `seedAll` e as queries seguem em `orgQuery`/`orgMutation`.
+// eslint-disable-next-line no-restricted-imports -- ver comentário acima
 import { internalMutation } from "./_generated/server";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { requirePermission } from "./lib/auth";
+import { organizationStatusValidator } from "./domainValidators";
 import {
   moduleMapToPermissions,
   modulePermissionMapValidator,
@@ -388,3 +393,34 @@ export const getPermissionTemplateMaps = orgQuery({
     }));
   },
 });
+
+/**
+ * Utilitário de desenvolvimento/testes para alternar a situação de uma ONG pelo slug,
+ * ou criá-la se ainda não existir.
+ */
+export const toggleOrgSituacao = internalMutation({
+  args: {
+    slug: v.string(),
+    situacao: organizationStatusValidator,
+  },
+  returns: v.string(),
+  handler: async (ctx, args) => {
+    const org = await ctx.db
+      .query("organizations")
+      .withIndex("by_slug", (q) => q.eq("slug", args.slug))
+      .unique();
+    if (!org) {
+      await ctx.db.insert("organizations", {
+        nome: "ONG " + args.slug.toUpperCase(),
+        cidade: "Bagé",
+        slug: args.slug,
+        situacao: args.situacao,
+        criado_em: Date.now(),
+      });
+      return `Criada ONG ${args.slug} com situacao ${args.situacao}`;
+    }
+    await ctx.db.patch(org._id, { situacao: args.situacao });
+    return `Atualizada ONG ${args.slug} para ${args.situacao}`;
+  },
+});
+

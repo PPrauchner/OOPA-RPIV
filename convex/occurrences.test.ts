@@ -160,9 +160,18 @@ test("retificacao cria ocorrencia com original_id", async () => {
   const rectification = await asUser(t, adminId, async (client) =>
     client.query(api.occurrences.get, { occurrenceId: rectificationId }),
   );
+  const original = await asUser(t, adminId, async (client) =>
+    client.query(api.occurrences.get, { occurrenceId: originalId }),
+  );
+  const storedOriginal = await t.run(async (ctx) => ctx.db.get(originalId));
+  const storedRectification = await t.run(async (ctx) => ctx.db.get(rectificationId));
 
   expect(rectification?.original_id).toBe(originalId);
   expect(rectification?.type_nome).toBe("Correção/Retificação");
+  expect(rectification?.can_rectify).toBe(false);
+  expect(storedRectification?.organization_id).toBe(storedOriginal?.organization_id);
+  expect(original?.descricao).toBe("Consulta original");
+  expect(original?.rectifications.map((item) => item._id)).toContain(rectificationId);
 });
 
 test("adocao atualiza historico vigente e pessoa atual", async () => {

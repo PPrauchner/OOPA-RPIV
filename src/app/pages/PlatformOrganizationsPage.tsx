@@ -1,5 +1,6 @@
-import { useMutation, useQuery } from "convex/react";
-import { Building2Icon, PauseIcon, PlayIcon, PlusIcon } from "lucide-react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { Building2Icon, MailIcon, PauseIcon, PlayIcon, PlusIcon, SendIcon, UserPlusIcon } from "lucide-react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
@@ -21,8 +22,20 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { maskCnpj } from "@/lib/masks";
+import { getErrorMessage } from "@/lib/auth-errors";
+import { maskCnpj, maskPhone } from "@/lib/masks";
+import { cn } from "@/lib/utils";
+import { validateEmail, validatePhone, validateRequired } from "@/lib/validations";
 
 export function PlatformOrganizationsPage() {
   const { user, isLoading: userLoading } = useCurrentUser();
@@ -34,8 +47,35 @@ export function PlatformOrganizationsPage() {
     isPlatformAdmin ? {} : "skip",
   );
 
+  const inviteCoordinator = useAction(api.platform.inviteFirstCoordinator);
+  const resendInvite = useAction(api.platform.resendFirstCoordinatorInvite);
   const suspend = useMutation(api.platform.suspendOrganization);
   const reactivate = useMutation(api.platform.reactivateOrganization);
+
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [resendingOrgId, setResendingOrgId] = useState<string | null>(null);
+
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [selectedOrg, setSelectedOrg] = useState<{
+    _id: Id<"organizations">;
+    nome: string;
+  } | null>(null);
+  const [coordNome, setCoordNome] = useState("");
+  const [coordEmail, setCoordEmail] = useState("");
+  const [coordTelefone, setCoordTelefone] = useState("");
+  const [submittingInvite, setSubmittingInvite] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+
+  async function handleSuspend(organizationId: Id<"organizations">) {
+    await suspend({ organizationId });
+  }
+
+  async function handleReactivate(organizationId: Id<"organizations">) {
+    await reactivate({ organizationId });
+  }
 
   if (!userLoading && !isPlatformAdmin) {
     return (
@@ -55,13 +95,81 @@ export function PlatformOrganizationsPage() {
     );
   }
 
-  async function handleSuspend(organizationId: Id<"organizations">) {
-    await suspend({ organizationId });
-  }
+  const handleOpenInviteDialog = (org: { _id: Id<"organizations">; nome: string }) => {
+    setSelectedOrg(org);
+    setCoordNome("");
+    setCoordEmail("");
+    setCoordTelefone("");
+    setInviteError(null);
+    setDialogOpen(true);
+  };
 
-  async function handleReactivate(organizationId: Id<"organizations">) {
-    await reactivate({ organizationId });
-  }
+  const handleSendInvite = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedOrg) return;
+
+    const nomeErr = validateRequired(coordNome);
+    if (nomeErr) {
+      setInviteError("Informe o nome do coordenador.");
+      return;
+    }
+
+    const emailErr = validateEmail(coordEmail);
+    if (emailErr) {
+      setInviteError(emailErr);
+      return;
+    }
+
+    if (coordTelefone.trim() !== "") {
+      const telErr = validatePhone(coordTelefone);
+      if (telErr) {
+        setInviteError(telErr);
+        return;
+      }
+    }
+
+    setSubmittingInvite(true);
+    setInviteError(null);
+    try {
+      await inviteCoordinator({
+        organizationId: selectedOrg._id,
+        nome: coordNome.trim(),
+        email: coordEmail.trim(),
+        telefone: coordTelefone.trim() || undefined,
+      });
+
+      setDialogOpen(false);
+      setActionFeedback({
+        type: "success",
+        message: `Convite enviado com sucesso para ${coordEmail.trim()}!`,
+      });
+    } catch (error) {
+      setInviteError(getErrorMessage(error, "Falha ao enviar convite do coordenador."));
+    } finally {
+      setSubmittingInvite(false);
+    }
+  };
+
+  const handleResend = async (orgId: Id<"organizations">, email?: string) => {
+    setResendingOrgId(orgId);
+    setActionFeedback(null);
+    try {
+      await resendInvite({ organizationId: orgId });
+      setActionFeedback({
+        type: "success",
+        message: email
+          ? `Convite reenviado com sucesso para ${email}!`
+          : "Convite reenviado com sucesso!",
+      });
+    } catch (error) {
+      setActionFeedback({
+        type: "error",
+        message: getErrorMessage(error, "Falha ao reenviar convite."),
+      });
+    } finally {
+      setResendingOrgId(null);
+    }
+  };
 
   return (
     <section className="flex flex-col gap-6">
@@ -77,6 +185,27 @@ export function PlatformOrganizationsPage() {
         description="Organizações cadastradas, seus identificadores públicos (slug) e situação operacional."
         title="Organizações"
       />
+
+      {actionFeedback ? (
+        <div
+          className={cn(
+            "flex items-center justify-between rounded-lg p-3 text-sm",
+            actionFeedback.type === "success"
+              ? "bg-success/10 text-success border border-success/20"
+              : "bg-destructive/10 text-destructive border border-destructive/20",
+          )}
+          role="alert"
+        >
+          <span>{actionFeedback.message}</span>
+          <button
+            className="text-xs font-semibold underline hover:opacity-80"
+            onClick={() => setActionFeedback(null)}
+            type="button"
+          >
+            Fechar
+          </button>
+        </div>
+      ) : null}
 
       {organizations.length === 0 ? (
         <EmptyState
@@ -106,6 +235,9 @@ export function PlatformOrganizationsPage() {
                   </th>
                   <th className="px-4 py-3 sm:px-6" scope="col">
                     Situação
+                  </th>
+                  <th className="px-4 py-3 sm:px-6" scope="col">
+                    Primeiro Coordenador
                   </th>
                   <th className="px-4 py-3 sm:px-6" scope="col">
                     Ação
@@ -150,14 +282,77 @@ export function PlatformOrganizationsPage() {
                       </Badge>
                     </td>
                     <td className="px-4 py-4 sm:px-6">
+                      {org.coordenador?.status === "ativo" ? (
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex items-center gap-1.5">
+                            <Badge
+                              className="bg-success/15 text-success hover:bg-success/20"
+                              variant="secondary"
+                            >
+                              Ativo
+                            </Badge>
+                            <span className="font-medium text-foreground text-xs">
+                              {org.coordenador.nome}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-muted-foreground">
+                            {org.coordenador.email}
+                          </span>
+                        </div>
+                      ) : org.coordenador?.status === "pendente" ||
+                        org.coordenador?.status === "expirado" ? (
+                        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex flex-col">
+                            <div className="flex items-center gap-1.5">
+                              <Badge
+                                className={
+                                  org.coordenador.status === "expirado"
+                                    ? "bg-destructive/15 text-destructive hover:bg-destructive/20"
+                                    : "bg-warning/15 text-warning hover:bg-warning/20"
+                                }
+                                variant="secondary"
+                              >
+                                {org.coordenador.status === "expirado" ? "Expirado" : "Pendente"}
+                              </Badge>
+                              <span className="text-xs text-foreground font-medium">
+                                {org.coordenador.email}
+                              </span>
+                            </div>
+                            {org.coordenador.nome ? (
+                              <span className="text-[11px] text-muted-foreground mt-0.5">
+                                {org.coordenador.nome}
+                              </span>
+                            ) : null}
+                          </div>
+                          <Button
+                            disabled={resendingOrgId === org._id}
+                            onClick={() => void handleResend(org._id, org.coordenador?.email)}
+                            size="sm"
+                            variant="outline"
+                          >
+                            <SendIcon aria-hidden="true" className="size-3.5 mr-1" />
+                            {resendingOrgId === org._id ? "Reenviando..." : "Reenviar"}
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs text-muted-foreground">Não convidado</span>
+                          <Button
+                            onClick={() => handleOpenInviteDialog(org)}
+                            size="sm"
+                            variant="outline"
+                          >
+                            <UserPlusIcon aria-hidden="true" className="size-3.5 mr-1" />
+                            Convidar
+                          </Button>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-4 sm:px-6">
                       {org.situacao === "ativa" ? (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
-                            <Button
-                              className="gap-1.5 text-destructive hover:text-destructive"
-                              size="sm"
-                              variant="ghost"
-                            >
+                            <Button className="gap-1.5 text-destructive hover:text-destructive" size="sm" variant="ghost">
                               <PauseIcon aria-hidden="true" className="size-3.5" />
                               Suspender
                             </Button>
@@ -166,47 +361,22 @@ export function PlatformOrganizationsPage() {
                             <AlertDialogHeader>
                               <AlertDialogTitle>Suspender {org.nome}?</AlertDialogTitle>
                               <AlertDialogDescription>
-                                Os membros não conseguirão acessar a plataforma enquanto a
-                                organização estiver suspensa. Os dados são preservados e a ONG pode
-                                ser reativada a qualquer momento.
+                                Os membros não conseguirão acessar a plataforma enquanto a organização estiver suspensa.
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
                               <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                              <AlertDialogAction
-                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                onClick={() => void handleSuspend(org._id)}
-                              >
+                              <AlertDialogAction onClick={() => void handleSuspend(org._id)}>
                                 Suspender
                               </AlertDialogAction>
                             </AlertDialogFooter>
                           </AlertDialogContent>
                         </AlertDialog>
                       ) : (
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button className="gap-1.5 text-success hover:text-success" size="sm" variant="ghost">
-                              <PlayIcon aria-hidden="true" className="size-3.5" />
-                              Reativar
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>Reativar {org.nome}?</AlertDialogTitle>
-                              <AlertDialogDescription>
-                                Os membros voltarão a conseguir acessar a plataforma normalmente.
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                              <AlertDialogAction
-                                onClick={() => void handleReactivate(org._id)}
-                              >
-                                Reativar
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
+                        <Button className="gap-1.5 text-success hover:text-success" onClick={() => void handleReactivate(org._id)} size="sm" variant="ghost">
+                          <PlayIcon aria-hidden="true" className="size-3.5" />
+                          Reativar
+                        </Button>
                       )}
                     </td>
                   </tr>
@@ -216,6 +386,86 @@ export function PlatformOrganizationsPage() {
           </div>
         </div>
       )}
+
+      <Dialog onOpenChange={setDialogOpen} open={dialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Convidar Primeiro Coordenador</DialogTitle>
+            <DialogDescription>
+              Envie um convite com perfil de Administrador da ONG ({selectedOrg?.nome}) para o responsável gerenciar a equipe e operar a organização.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            className="flex flex-col gap-4"
+            noValidate
+            onSubmit={(event) => void handleSendInvite(event)}
+          >
+            {inviteError ? (
+              <div
+                className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive"
+                role="alert"
+              >
+                {inviteError}
+              </div>
+            ) : null}
+
+            <Field
+              id="coordNome"
+              label="Nome do Coordenador"
+              onChange={(val) => {
+                setCoordNome(val);
+                setInviteError(null);
+              }}
+              placeholder="Ex: Maria da Silva"
+              required
+              value={coordNome}
+            />
+
+            <Field
+              id="coordEmail"
+              label="Email do Coordenador"
+              onChange={(val) => {
+                setCoordEmail(val);
+                setInviteError(null);
+              }}
+              placeholder="coordenador@ong.org"
+              required
+              type="email"
+              validate={(val) => (val.trim() ? validateEmail(val) : null)}
+              value={coordEmail}
+            />
+
+            <Field
+              id="coordTelefone"
+              label="Telefone (opcional)"
+              mask={maskPhone}
+              onChange={(val) => {
+                setCoordTelefone(val);
+                setInviteError(null);
+              }}
+              placeholder="(00) 00000-0000"
+              validate={(val) => (val.trim() ? validatePhone(val) : null)}
+              value={coordTelefone}
+            />
+
+            <DialogFooter>
+              <Button
+                disabled={submittingInvite}
+                onClick={() => setDialogOpen(false)}
+                type="button"
+                variant="outline"
+              >
+                Cancelar
+              </Button>
+              <Button disabled={submittingInvite} type="submit">
+                <MailIcon aria-hidden="true" className="size-4 mr-1.5" />
+                {submittingInvite ? "Enviando..." : "Enviar Convite"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

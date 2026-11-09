@@ -1,3 +1,4 @@
+import { FileImage } from "@/components/PrivateFile";
 import { AlertTriangleIcon } from "lucide-react";
 import { Link } from "react-router-dom";
 
@@ -33,7 +34,7 @@ export function DogCard({
   const content = (
     <>
       {fotoUrl ? (
-        <img
+        <FileImage
           alt={`Foto de ${nome}`}
           className="size-20 min-h-20 min-w-20 rounded-lg object-cover"
           src={fotoUrl}

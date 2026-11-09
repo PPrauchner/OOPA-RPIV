@@ -129,6 +129,17 @@ const ACTION_LABELS: Record<string, AuditActionInfo> = {
     tone: "security",
   },
 
+  "platform.invite_coordinator": {
+    label: "Primeiro coordenador convidado",
+    icon: UserPlusIcon,
+    tone: "create",
+  },
+  "platform.resend_coordinator_invite": {
+    label: "Convite de coordenador reenviado",
+    icon: UserPlusIcon,
+    tone: "update",
+  },
+
   "notifications.reportDogNotFound": {
     label: "Animal reportado como não encontrado",
     icon: BellIcon,

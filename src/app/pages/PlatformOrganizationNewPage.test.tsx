@@ -6,7 +6,9 @@ import { PlatformOrganizationNewPage } from "@/app/pages/PlatformOrganizationNew
 
 const mockUseCurrentUser = vi.fn();
 const mockUseMutation = vi.fn();
+const mockUseAction = vi.fn();
 const mockCreateOrganization = vi.fn();
+const mockInviteFirstCoordinator = vi.fn();
 
 vi.mock("@/hooks/useCurrentUser", () => ({
   useCurrentUser: (): ReturnType<typeof mockUseCurrentUser> => mockUseCurrentUser(),
@@ -14,6 +16,7 @@ vi.mock("@/hooks/useCurrentUser", () => ({
 
 vi.mock("convex/react", () => ({
   useMutation: (): ReturnType<typeof mockUseMutation> => mockUseMutation(),
+  useAction: (): ReturnType<typeof mockUseAction> => mockUseAction(),
 }));
 
 function renderPage() {
@@ -34,7 +37,9 @@ describe("PlatformOrganizationNewPage", () => {
       organizationId: "org1",
       slug: "ong-teste",
     });
+    mockInviteFirstCoordinator.mockReset().mockResolvedValue(null);
     mockUseMutation.mockReturnValue(mockCreateOrganization);
+    mockUseAction.mockReturnValue(mockInviteFirstCoordinator);
     mockUseCurrentUser.mockReturnValue({
       user: { _id: "u1", nome: "Admin Plataforma", platform_admin: true },
       isLoading: false,
@@ -109,8 +114,57 @@ describe("PlatformOrganizationNewPage", () => {
       email: undefined,
       telefone: undefined,
     });
+    expect(mockInviteFirstCoordinator).not.toHaveBeenCalled();
 
     expect(await screen.findByText("Lista de Organizações")).toBeInTheDocument();
+  });
+
+  it("cadastra organização e convida primeiro coordenador quando campos são informados", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderPage();
+
+    await user.type(screen.getByLabelText(/nome da organização/i), "ONG Esperança");
+    await user.type(screen.getByLabelText(/cidade/i), "Porto Alegre");
+    await user.type(screen.getByLabelText(/^cnpj/i), "11444777000161");
+
+    await user.type(screen.getByLabelText(/nome do coordenador/i), "Roberto Silva");
+    await user.type(screen.getByLabelText(/email do coordenador/i), "roberto@esperanca.org");
+
+    await user.click(screen.getByRole("button", { name: /cadastrar organização/i }));
+
+    expect(mockCreateOrganization).toHaveBeenCalledWith({
+      nome: "ONG Esperança",
+      cidade: "Porto Alegre",
+      slug: "ong-esperanca",
+      cnpj: "11.444.777/0001-61",
+      email: undefined,
+      telefone: undefined,
+    });
+
+    expect(mockInviteFirstCoordinator).toHaveBeenCalledWith({
+      organizationId: "org1",
+      nome: "Roberto Silva",
+      email: "roberto@esperanca.org",
+      telefone: undefined,
+    });
+
+    expect(await screen.findByText("Lista de Organizações")).toBeInTheDocument();
+  });
+
+  it("bloqueia envio se e-mail do coordenador foi informado sem o nome", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderPage();
+
+    await user.type(screen.getByLabelText(/nome da organização/i), "ONG Esperança");
+    await user.type(screen.getByLabelText(/cidade/i), "Porto Alegre");
+    await user.type(screen.getByLabelText(/^cnpj/i), "11444777000161");
+
+    await user.type(screen.getByLabelText(/email do coordenador/i), "roberto@esperanca.org");
+
+    await user.click(screen.getByRole("button", { name: /cadastrar organização/i }));
+
+    expect(screen.getByText("Informe o nome do primeiro coordenador.")).toBeInTheDocument();
+    expect(mockCreateOrganization).not.toHaveBeenCalled();
   });
 
   it("aponta colisão de slug no campo correspondente sem perder outros dados preenchidos", async () => {

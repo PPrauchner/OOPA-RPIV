@@ -25,7 +25,8 @@ import {
  *
  * Superficie (`--background`, `--card`, `--sidebar`) e cor de dado
  * (`--chart-*`, severidade) nao entram: o papel quente e o vermelho de uma
- * ocorrencia grave nao sao assunto de marca.
+ * ocorrencia grave nao sao assunto de marca. A casca escura (`--sidebar`) tem
+ * matiz proprio, a cor de superficie da ONG, derivado em `brandTheme.ts`.
  */
 
 /** Matiz do `--primary` do tema claro padrao. */

@@ -2,7 +2,7 @@ import { v } from "convex/values";
 
 import { findOrganizationBySlug, insertOrganization } from "./lib/organizations";
 // Seed de desenvolvimento: cria organização e bairros para teste manual no navegador sem login prévio
-// eslint-disable-next-line no-restricted-imports
+// eslint-disable-next-line no-restricted-imports -- seed de dev, roda antes de existir conta ou vínculo
 import { mutation } from "./_generated/server";
 
 export const seedDev = mutation({

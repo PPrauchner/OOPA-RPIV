@@ -6,6 +6,7 @@ import { requirePermission } from "./lib/auth";
 import { MAX_GALLERY_PHOTOS, validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import { filePath, registerPrivateFile } from "./lib/privateFiles";
 
 const galleryPhotoValidator = v.object({
   _id: v.id("dog_photos"),
@@ -42,16 +43,14 @@ export const listByDog = orgQuery({
       .order("desc")
       .collect();
 
-    const enriched = await Promise.all(
-      photos.map(async (photo) => ({
+    const enriched = photos.map((photo) => ({
         _id: photo._id,
         dog_id: photo.dog_id,
         storage_id: photo.storage_id,
-        url: await ctx.storage.getUrl(photo.storage_id),
+        url: filePath("dog_photo", photo._id),
         descricao: photo.descricao,
         criado_em: photo.criado_em,
-      })),
-    );
+    }));
 
     return {
       photos: enriched,
@@ -78,6 +77,7 @@ export const add = orgMutation({
     }
 
     await validateImageStorage(ctx, args.storageId);
+    await registerPrivateFile(ctx, organizationId, args.storageId, "dog_photo_asset");
 
     const existing = await ctx.db
       .query("dog_photos")

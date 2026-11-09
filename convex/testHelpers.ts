@@ -119,10 +119,13 @@ export async function storeTestImage(
   });
 }
 
-export async function storeTestPdf(t: ConvexTestClient): Promise<Id<"_storage">> {
+export async function storeTestPdf(
+  t: ConvexTestClient,
+  marker = 0,
+): Promise<Id<"_storage">> {
   return await t.run(async (ctx) => {
     const file = new File(
-      [new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])],
+      [new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52, marker])],
       "termo.pdf",
       {
         type: "application/pdf",
