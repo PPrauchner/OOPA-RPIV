@@ -151,7 +151,7 @@ export const update = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "organization.manage");
 
-    const validator = organizationDataValidator(ctx, "settings_update");
+    const validator = organizationDataValidator(ctx, "settings_update", { excludeOrgId: organizationId });
     await validator.validate(args);
 
     const razaoSocial = args.razao_social.trim();

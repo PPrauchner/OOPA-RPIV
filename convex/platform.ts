@@ -155,22 +155,11 @@ export const createOrganization = mutation({
   handler: async (ctx, args) => {
     const actor = await requirePlatformAdmin(ctx);
 
+    const validator = organizationDataValidator(ctx, "platform_create");
+    await validator.validate(args);
+
     const nome = args.nome.trim();
-    if (nome.length < 2) {
-      throw validationError("Nome da organização deve ter no mínimo 2 caracteres.");
-    }
-
     const cidade = args.cidade.trim();
-    if (!cidade) {
-      throw validationError("Cidade é obrigatória.");
-    }
-
-    if (args.email && args.email.trim() !== "") {
-      const email = args.email.trim().toLowerCase();
-      if (!isValidEmail(email)) {
-        throw validationError("Email de contato inválido.");
-      }
-    }
 
     const organizationId = await insertOrganization(ctx, {
       nome,
@@ -215,11 +204,12 @@ export const suspendOrganization = mutation({
     if (!org) {
       throw notFound("Organização");
     }
-    if (org.situacao === "suspensa") {
+    const organization = Organization.fromDocument(org);
+    if (!organization.isOperational()) {
       throw validationError("A organização já está suspensa.");
     }
-
-    await patchOrganization(ctx, args.organizationId, { situacao: "suspensa" });
+    organization.suspend();
+    await patchOrganization(ctx, args.organizationId, { situacao: organization.situacao });
     return null;
   },
 });
@@ -528,11 +518,12 @@ export const reactivateOrganization = mutation({
     if (!org) {
       throw notFound("Organização");
     }
-    if (org.situacao === "ativa") {
+    const organization = Organization.fromDocument(org);
+    if (organization.isOperational()) {
       throw validationError("A organização já está ativa.");
     }
-
-    await patchOrganization(ctx, args.organizationId, { situacao: "ativa" });
+    organization.reactivate();
+    await patchOrganization(ctx, args.organizationId, { situacao: organization.situacao });
     return null;
   },
 });
