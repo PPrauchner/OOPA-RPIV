@@ -13,6 +13,7 @@ import {
   ensureTestOrganization,
   seedAdmin,
   seedBairro,
+  seedTwoOrganizations,
   seedUser,
 } from "./testHelpers";
 import schema from "./schema";
@@ -118,6 +119,69 @@ test("create exige RG unico (normalizado)", async () => {
       });
     }),
   ).rejects.toThrow(/rg/i);
+});
+
+test("formato inválido é recusado antes de conferir CPF duplicado", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+
+  await asUser(t, adminId, async (client) =>
+    client.mutation(api.people.create, FIXTURE_PERSON_WITHOUT_ALERT),
+  );
+
+  await expect(
+    asUser(t, adminId, async (client) =>
+      client.mutation(api.people.create, {
+        ...FIXTURE_PERSON_WITHOUT_ALERT,
+        rg: "123",
+      }),
+    ),
+  ).rejects.toMatchObject({
+    data: { code: "VALIDATION_ERROR", message: "RG deve ter entre 5 e 9 caracteres." },
+  });
+});
+
+test("CPF cadastrado em outra ONG não é revelado nem impede o cadastro", async () => {
+  const t = convexTest(schema, modules);
+  const { a, b } = await seedTwoOrganizations(t);
+  const cpf = "52998224725";
+
+  await t.run(async (ctx) => {
+    await ctx.db.insert("people", {
+      organization_id: b.organizationId,
+      nome_completo: "Pessoa da outra ONG",
+      cpf,
+      papeis: [],
+      criado_em: Date.now(),
+    });
+  });
+
+  const duplicate = await asUser(t, a.adminId, async (client) =>
+    client.query(api.people.checkDuplicate, { cpf }),
+  );
+  expect(duplicate.cpf).toEqual({ exists: false, nome: null });
+
+  const personId = await asUser(t, a.adminId, async (client) =>
+    client.mutation(api.people.create, { nome_completo: "Pessoa da ONG A", cpf }),
+  );
+  expect(personId).toBeTruthy();
+});
+
+test("update aceita o próprio CPF sem colisão", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const personId = await asUser(t, adminId, async (client) =>
+    client.mutation(api.people.create, FIXTURE_PERSON_WITHOUT_ALERT),
+  );
+
+  await expect(
+    asUser(t, adminId, async (client) =>
+      client.mutation(api.people.update, {
+        personId,
+        ...FIXTURE_PERSON_WITHOUT_ALERT,
+      }),
+    ),
+  ).resolves.toBeNull();
 });
 
 test("checkDuplicate sinaliza CPF e RG ja cadastrados", async () => {
