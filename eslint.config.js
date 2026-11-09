@@ -125,4 +125,36 @@ export default defineConfig([
       ],
     },
   },
+  {
+    // Camada de Dominio (PRD #130): objetos de valor e entidades sao TypeScript
+    // puro. Nao conhecem o servidor do Convex, `ctx`, React nem a
+    // infraestrutura -- e essa pureza que deixa o frontend importar as mesmas
+    // regras e mensagens que o backend aplica. As cadeias de DataValidator,
+    // que consultam o banco, ficam fora daqui, em convex/validation/.
+    files: ["convex/domain/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            { name: "convex/server", message: "O Dominio nao depende do servidor do Convex." },
+            { name: "react", message: "O Dominio nao depende de React." },
+            { name: "react-dom", message: "O Dominio nao depende de React." },
+          ],
+          patterns: [
+            {
+              group: ["**/_generated/*", "**/_generated/**"],
+              message:
+                "O Dominio nao importa codigo gerado do Convex: declare a forma do documento na propria entidade.",
+            },
+            {
+              group: ["**/lib/*", "**/lib/**", "**/validation/*", "**/validation/**", "@/*"],
+              message:
+                "O Dominio nao depende da infraestrutura (convex/lib), das cadeias de validacao nem do frontend.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);
