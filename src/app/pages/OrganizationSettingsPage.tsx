@@ -6,6 +6,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
+import { Cep, Cnpj, Email, Phone } from "../../../convex/domain/valueObjects";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { BairroAutocomplete } from "@/components/BairroAutocomplete";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
@@ -20,13 +21,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { getErrorMessage } from "@/lib/auth-errors";
 import { fetchAddressByCep, normalizeBairroName } from "@/lib/cep";
 import { maskCep, maskCnpj, maskPhone } from "@/lib/masks";
-import {
-  validateCep,
-  validateCnpj,
-  validateEmail,
-  validatePhone,
-  validateRequired,
-} from "@/lib/validations";
+import { validateRequired } from "@/lib/validations";
 
 /** O caramelo do tema padrao, so para o seletor abrir em algum lugar. */
 const COR_DO_TEMA_PADRAO = "#a8651f";
@@ -168,10 +163,10 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
 
     const checks = [
       validateRequired(razaoSocial),
-      validateCnpj(cnpj),
-      telefone ? validatePhone(telefone) : null,
-      email ? validateEmail(email) : null,
-      cep ? validateCep(cep) : null,
+      Cnpj.validate(cnpj),
+      telefone ? Phone.validate(telefone) : null,
+      email ? Email.validate(email) : null,
+      cep ? Cep.validate(cep) : null,
     ];
     const firstError = checks.find((message) => message);
     if (firstError) {
@@ -258,7 +253,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
               mask={maskCnpj}
               onChange={setCnpj}
               required
-              validate={validateCnpj}
+              validate={Cnpj.validate}
               value={cnpj}
             />
             <Field
@@ -278,7 +273,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
               label="Telefone"
               mask={maskPhone}
               onChange={setTelefone}
-              validate={optional(validatePhone)}
+              validate={optional(Phone.validate)}
               value={telefone}
             />
             <Field
@@ -286,7 +281,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
               label="Email"
               onChange={setEmail}
               type="email"
-              validate={optional(validateEmail)}
+              validate={optional(Email.validate)}
               value={email}
             />
           </div>
@@ -304,7 +299,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
                 setCep(value);
                 setCepError(null);
               }}
-              validate={optional(validateCep)}
+              validate={optional(Cep.validate)}
               value={cep}
             />
             {cepError ? <p className="text-sm text-destructive">{cepError}</p> : null}

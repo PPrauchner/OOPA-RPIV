@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
+import { Email, Phone } from "../../../convex/domain/valueObjects";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
@@ -35,7 +36,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getErrorMessage } from "@/lib/auth-errors";
 import { maskCnpj, maskPhone } from "@/lib/masks";
 import { cn } from "@/lib/utils";
-import { validateEmail, validatePhone, validateRequired } from "@/lib/validations";
+import { validateRequired } from "@/lib/validations";
 
 export function PlatformOrganizationsPage() {
   const { user, isLoading: userLoading } = useCurrentUser();
@@ -114,14 +115,14 @@ export function PlatformOrganizationsPage() {
       return;
     }
 
-    const emailErr = validateEmail(coordEmail);
+    const emailErr = Email.validate(coordEmail);
     if (emailErr) {
       setInviteError(emailErr);
       return;
     }
 
     if (coordTelefone.trim() !== "") {
-      const telErr = validatePhone(coordTelefone);
+      const telErr = Phone.validate(coordTelefone);
       if (telErr) {
         setInviteError(telErr);
         return;
@@ -432,7 +433,7 @@ export function PlatformOrganizationsPage() {
               placeholder="coordenador@ong.org"
               required
               type="email"
-              validate={(val) => (val.trim() ? validateEmail(val) : null)}
+              validate={(val) => (val.trim() ? Email.validate(val) : null)}
               value={coordEmail}
             />
 
@@ -445,7 +446,7 @@ export function PlatformOrganizationsPage() {
                 setInviteError(null);
               }}
               placeholder="(00) 00000-0000"
-              validate={(val) => (val.trim() ? validatePhone(val) : null)}
+              validate={(val) => (val.trim() ? Phone.validate(val) : null)}
               value={coordTelefone}
             />
 

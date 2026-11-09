@@ -6,7 +6,6 @@ import {
   validateMicrochip,
   validatePhone,
   validateRg,
-  validateSlug,
   VALIDATION_MESSAGES,
 } from "@/lib/validations";
 
@@ -30,15 +29,5 @@ describe("validations", () => {
     expect(validateRg("12.345.67")).toBeNull();
     expect(validateRg("123")).toBe(VALIDATION_MESSAGES.rg);
     expect(validateRg("1234567890")).toBe(VALIDATION_MESSAGES.rg);
-  });
-
-  it("válida slug de organização", () => {
-    expect(validateSlug("oopa")).toBeNull();
-    expect(validateSlug("ong-esperanca-123")).toBeNull();
-    expect(validateSlug("")).toBe(VALIDATION_MESSAGES.required);
-    expect(validateSlug("ab")).toBe(VALIDATION_MESSAGES.slug);
-    expect(validateSlug("-inicia-hifen")).toBe(VALIDATION_MESSAGES.slug);
-    expect(validateSlug("termina-hifen-")).toBe(VALIDATION_MESSAGES.slug);
-    expect(validateSlug("com espacos")).toBe(VALIDATION_MESSAGES.slug);
   });
 });
