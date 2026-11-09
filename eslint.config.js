@@ -125,4 +125,38 @@ export default defineConfig([
       ],
     },
   },
+  {
+    // Fronteira da Camada de Dominio (Issue #130):
+    // Objetos de valor e entidades sao TypeScript puro para que o frontend
+    // possa importa-los sem dependencias de servidor, ctx ou infraestrutura.
+    files: [
+      "convex/domain/valueObjects/**/*.{ts,tsx}",
+      "convex/domain/entities/**/*.{ts,tsx}",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["convex/server", "**/_generated/server", "**/_generated/server.js"],
+              message:
+                "Objetos de valor e entidades de Dominio devem ser TypeScript puro e nao podem depender do servidor Convex.",
+            },
+            {
+              group: ["react", "react-dom", "react/*", "react-dom/*"],
+              message:
+                "A camada de Dominio nao pode depender de React ou de bibliotecas de UI.",
+            },
+            {
+              group: ["**/lib/**", "../lib/**", "../../lib/**"],
+              message:
+                "A camada de Dominio nao pode depender de modulos de Infraestrutura (convex/lib).",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);
+
