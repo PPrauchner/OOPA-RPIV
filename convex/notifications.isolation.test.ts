@@ -14,10 +14,19 @@ import schema from "./schema";
 const modules = import.meta.glob("./**/*.ts");
 
 /**
- * Notificações por ONG (issue #50). A listagem e a leitura passam pelo
- * contrato de isolamento; o que o contrato não alcança — uma mesma conta com
- * dois vínculos, trocando de ONG ativa — é afirmado à parte, porque é o caso
- * que a tabela `notifications` ganhou `organization_id` para resolver.
+ * Notificações por ONG (issue #50).
+ *
+ * `listMine` já filtra por `user_id`, então uma notificação de *outro usuário*
+ * da ONG B nunca apareceria para o ator da A, com ou sem filtro por ONG — a
+ * sonda não mediria o escopo da organização. Por isso o alvo da ONG B, no
+ * contrato, pertence ao **próprio ator** (que tem vínculo nas duas ONGs): só o
+ * `organization_id` o separa da lista, do contador e da escrita.
+ *
+ * As funções que o contrato alcança (`listMine`, `unreadCount`, `markRead`,
+ * `markAllRead`) entram na tabela de sondas. `reportDogNotFound` não tem alvo
+ * por id — o que ela precisa provar é **quem recebe** o aviso —, então é
+ * afirmada à parte, no mesmo estilo do alerta de resgate. A conta com dois
+ * vínculos trocando de ONG ativa também é afirmada à parte.
  */
 
 type NotificationTarget = { notificationId: Id<"notifications"> };
@@ -60,6 +69,17 @@ test("notifications respeita o contrato de isolamento entre ONGs", async () => {
   const { a, b } = await seedTwoOrganizations(t, populate);
   const missing = await missingTarget(t, a.organizationId, a.adminId);
 
+  // O ator (admin da A) também é membro da B e tem lá uma notificação sua.
+  const foreign = await t.run(async (ctx) => {
+    await insertMembership(ctx, {
+      user_id: a.adminId,
+      organization_id: b.organizationId,
+      permissions: ["dogs.read"],
+    });
+    await ctx.db.patch(a.adminId, { active_organization_id: a.organizationId });
+    return await populate(ctx, b.organizationId, a.adminId);
+  });
+
   const probes: Probe<NotificationTarget>[] = [
     {
       name: "notifications.listMine",
@@ -68,15 +88,30 @@ test("notifications respeita o contrato de isolamento entre ONGs", async () => {
         client.query(api.notifications.listMine, { paginationOpts: firstPage }),
       resultIds: pageIds,
     },
+    // A lista de não lidas e o contador saem juntos: o contador que não fecha
+    // com a lista é vazamento sem entrega de registro.
     {
-      name: "notifications.listMine (não lidas)",
+      name: "notifications.listMine (não lidas) + unreadCount",
       form: "does-not-list",
-      call: (client) =>
-        client.query(api.notifications.listMine, {
+      call: async (client) => ({
+        list: await client.query(api.notifications.listMine, {
           paginationOpts: firstPage,
           readFilter: "unread",
         }),
-      resultIds: pageIds,
+        unread: await client.query(api.notifications.unreadCount, {}),
+      }),
+      resultIds: (result) => pageIds((result as { list: unknown }).list),
+      count: (result) => (result as { unread: number }).unread,
+    },
+    // `markAllRead` não recebe alvo: o que importa é o que ela *não* toca. A
+    // notificação do ator na ONG B tem que continuar não lida.
+    {
+      name: "notifications.markAllRead",
+      form: "does-not-alter",
+      call: async (client) => {
+        await client.mutation(api.notifications.markAllRead, {});
+        return null;
+      },
     },
     {
       name: "notifications.markRead",
@@ -92,13 +127,14 @@ test("notifications respeita o contrato de isolamento entre ONGs", async () => {
     domain: "notifications",
     actor: a.adminId,
     ownTarget: a.extra,
-    otherOrgTarget: b.extra,
+    otherOrgTarget: foreign,
     missingTarget: missing,
     targetId: (target) => target.notificationId,
     probes,
     targetState: () =>
       t.run(async (ctx) => ({
-        notification: await ctx.db.get(b.extra.notificationId),
+        foreign: await ctx.db.get(foreign.notificationId),
+        otherAdmin: await ctx.db.get(b.extra.notificationId),
         notificationsOfB: (await ctx.db.query("notifications").collect()).filter(
           (notification) => notification.organization_id === b.organizationId,
         ).length,
@@ -215,4 +251,53 @@ test("marcar como lida não afeta notificação de outra ONG", async () => {
     expect(await readIn(m.organizationAId)).toEqual([m.inA]);
     expect(await readIn(m.organizationBId)).toEqual([]);
   });
+});
+
+test("reportDogNotFound avisa só membros da ONG de quem reporta", async () => {
+  const t = convexTest(schema, modules);
+  const { a, b } = await seedTwoOrganizations(t);
+
+  const { reporterId, managerId } = await t.run(async (ctx) => {
+    const insertUser = async (nome: string, email: string) =>
+      await ctx.db.insert("users", {
+        nome,
+        name: nome,
+        email,
+        organizacao: "ONG OOPA",
+        ativo: true,
+        criado_em: Date.now(),
+      });
+    const reporterId = await insertUser("Voluntária", "voluntaria-a@ong.local");
+    await insertMembership(ctx, {
+      user_id: reporterId,
+      organization_id: a.organizationId,
+      permissions: ["dogs.read"],
+    });
+    // Gestora com permissão de receber o aviso nas duas ONGs.
+    const managerId = await insertUser("Gestora Dupla", "gestora-dupla@ong.local");
+    for (const organizationId of [a.organizationId, b.organizationId]) {
+      await insertMembership(ctx, {
+        user_id: managerId,
+        organization_id: organizationId,
+        permissions: ["dogs.read", "dogs.create"],
+      });
+    }
+    return { reporterId, managerId };
+  });
+
+  await asUser(t, reporterId, (client) =>
+    client.mutation(api.notifications.reportDogNotFound, { microchip: "956000013141707" }),
+  );
+
+  const unreadIn = async (userId: Id<"users">, organizationId: Id<"organizations">) =>
+    await asUser(t, userId, async (client) => {
+      await client.mutation(api.users.setActiveOrganization, { organizationId });
+      return await client.query(api.notifications.unreadCount, {});
+    });
+
+  expect(await unreadIn(a.adminId, a.organizationId)).toBe(1);
+  expect(await unreadIn(managerId, a.organizationId)).toBe(1);
+  // Nada chega à ONG B: nem ao admin dela, nem à gestora quando está nela.
+  expect(await unreadIn(b.adminId, b.organizationId)).toBe(0);
+  expect(await unreadIn(managerId, b.organizationId)).toBe(0);
 });
