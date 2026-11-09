@@ -4,3 +4,4 @@ export * from "./Phone";
 export * from "./Email";
 export * from "./Cep";
 export * from "./Address";
+export * from "./Microchip";
