@@ -125,4 +125,59 @@ export default defineConfig([
       ],
     },
   },
+  {
+    files: ["convex/domain/**/*.ts"],
+    ignores: ["convex/domain/**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "convex",
+              message:
+                "O Domínio deve ser TypeScript puro; mantenha dependências Convex na borda do backend.",
+            },
+            {
+              name: "react",
+              message:
+                "O Domínio deve ser TypeScript puro; mantenha dependências React na interface.",
+            },
+            {
+              name: "react-dom",
+              message:
+                "O Domínio deve ser TypeScript puro; mantenha dependências React na interface.",
+            },
+          ],
+          patterns: [
+            {
+              group: [
+                "convex/*",
+                "convex/**",
+                "convex-helpers",
+                "convex-helpers/**",
+                "convex-test",
+                "@convex-dev/*",
+                "@convex-dev/**",
+                "@auth/*",
+                "@auth/**",
+                "react/*",
+                "react-dom/*",
+                "**/_generated/**",
+                "../**",
+                "@/lib/**",
+                "@/components/**",
+                "@/hooks/**",
+                "@/app/**",
+                "@/**",
+                "src/**",
+              ],
+              message:
+                "O Domínio não pode importar Convex, ctx, React ou infraestrutura; mantenha essas dependências na borda do backend.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);

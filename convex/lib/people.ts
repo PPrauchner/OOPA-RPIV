@@ -12,6 +12,7 @@ import {
   normalizeRg,
   VALIDATION_MESSAGES,
 } from "../domainValidators";
+import { Person } from "../domain/person/person";
 import { conflict, notFound, validationError } from "../errors";
 import { hasPermission } from "../permissions";
 
@@ -80,24 +81,11 @@ export async function getAttributableOccurrences(
 export function computePersonAlertFromOccurrences(
   occurrences: readonly Doc<"occurrences">[],
 ): PersonAlertSummary {
-  const attributable = occurrences.filter(
-    (occurrence) => occurrence.atribuivel_a_pessoa,
+  return Person.alertLevel(
+    occurrences
+      .filter((occurrence) => occurrence.atribuivel_a_pessoa)
+      .map((occurrence) => ({ gravidade: occurrence.gravidade })),
   );
-  const altaCount = attributable.filter(
-    (occurrence) => occurrence.gravidade === "alta",
-  ).length;
-  const mediaCount = attributable.filter(
-    (occurrence) => occurrence.gravidade === "media",
-  ).length;
-
-  let level: PersonAlertLevel = "none";
-  if (altaCount > 0) {
-    level = "red";
-  } else if (mediaCount > 0) {
-    level = "yellow";
-  }
-
-  return { level, altaCount, mediaCount };
 }
 
 export async function computePersonAlert(
