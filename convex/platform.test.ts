@@ -372,3 +372,32 @@ test("cadastro recusa e-mail de contato inválido", async () => {
     }),
   ).rejects.toThrow(/Email inválido/);
 });
+
+test("suspender e reativar funcionam em ONG gravada com slug e CNPJ fora da regra atual", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  // Linha legada, gravada direto no banco antes da regra de hoje.
+  const organizationId = await t.run(async (ctx) =>
+    ctx.db.insert("organizations", {
+      nome: "ONG Legada",
+      cidade: "Bagé",
+      slug: "ONG Legada",
+      cnpj: "123",
+      situacao: "ativa",
+      criado_em: Date.now(),
+    }),
+  );
+
+  await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.suspendOrganization, { organizationId }),
+  );
+  const afterSuspend = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
+  expect(afterSuspend?.situacao).toBe("suspensa");
+
+  await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.reactivateOrganization, { organizationId }),
+  );
+  const afterReactivate = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
+  expect(afterReactivate?.situacao).toBe("ativa");
+});

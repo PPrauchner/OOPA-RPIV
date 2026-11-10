@@ -2,7 +2,6 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { conflict, notFound, validationError } from "../errors";
 import { Cnpj, Slug } from "../domain/valueObjects";
-import { Organization } from "../domain/entities/Organization";
 
 type OrganizationCtx = QueryCtx | MutationCtx;
 
@@ -80,11 +79,17 @@ export async function resolvePublicOrganization(
  * (`resolveActiveMembership`, em `lib/memberships.ts`) e não numa checagem de
  * permissão — permissão responde o que a pessoa pode fazer, e aqui o que está
  * fechado é a organização inteira.
+ *
+ * Lê só a situação, sem reidratar a entidade `Organization`: esta checagem
+ * roda em toda requisição autenticada e no canal público, e reidratar
+ * revalidaria slug e CNPJ gravados — uma linha legada fora da regra atual
+ * derrubaria a sessão de todos os membros, e a plataforma nem conseguiria
+ * suspendê-la ou reativá-la.
  */
 export function isOrganizationOperational(
   organization: Doc<"organizations">,
 ): boolean {
-  return Organization.fromDocument(organization).isOperational();
+  return (organization.situacao ?? "ativa") === "ativa";
 }
 
 export async function insertOrganization(

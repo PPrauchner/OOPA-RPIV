@@ -7,13 +7,12 @@ import type { Id } from "./_generated/dataModel";
 // eslint-disable-next-line no-restricted-imports -- console da plataforma e funções internas do fluxo de convite
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
-import { Organization } from "./domain/entities/Organization";
 import { organizationDataValidator } from "./domain/validation/organizationDataValidator";
 import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
 import { hasTeamAccess, requirePlatformAdmin } from "./lib/auth";
 import { insertMembership, isMembershipEffective } from "./lib/memberships";
-import { insertOrganization, patchOrganization } from "./lib/organizations";
+import { insertOrganization, isOrganizationOperational, patchOrganization } from "./lib/organizations";
 import { generateRawToken, hashToken, INVITE_TTL_MS } from "./lib/tokens";
 import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
 import { provisionNewOrganization } from "./seeds";
@@ -204,12 +203,10 @@ export const suspendOrganization = mutation({
     if (!org) {
       throw notFound("Organização");
     }
-    const organization = Organization.fromDocument(org);
-    if (!organization.isOperational()) {
+    if (!isOrganizationOperational(org)) {
       throw validationError("A organização já está suspensa.");
     }
-    organization.suspend();
-    await patchOrganization(ctx, args.organizationId, { situacao: organization.situacao });
+    await patchOrganization(ctx, args.organizationId, { situacao: "suspensa" });
     return null;
   },
 });
@@ -518,12 +515,10 @@ export const reactivateOrganization = mutation({
     if (!org) {
       throw notFound("Organização");
     }
-    const organization = Organization.fromDocument(org);
-    if (organization.isOperational()) {
+    if (isOrganizationOperational(org)) {
       throw validationError("A organização já está ativa.");
     }
-    organization.reactivate();
-    await patchOrganization(ctx, args.organizationId, { situacao: organization.situacao });
+    await patchOrganization(ctx, args.organizationId, { situacao: "ativa" });
     return null;
   },
 });
