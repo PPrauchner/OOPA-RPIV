@@ -1,32 +1,36 @@
 import { validationError } from "../../errors";
 
 /**
- * Identificador público da ONG, usado na rota do portal (`/o/{slug}/denuncia`).
- * De 3 a 40 caracteres, só minúsculas, dígitos e hífen, sem hífen nas pontas.
- * É imutável depois de divulgado, por isso não tem operação de troca.
+ * Objeto de Valor imutável para Slug de identificação pública da ONG na URL.
+ * 3 a 40 caracteres com letras minúsculas, números e hífen, sem hífen nas pontas.
  */
 export class Slug {
-  static readonly MESSAGE =
+  public static readonly MESSAGE =
     "Slug inválido: use de 3 a 40 caracteres com letras minúsculas, números e hífen.";
 
-  private static readonly PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
-
-  readonly value: string;
+  private readonly normalizedValue: string;
 
   private constructor(value: string) {
-    this.value = value;
+    this.normalizedValue = value;
   }
 
-  static normalize(raw: string): string {
+  public static normalize(this: void, raw: string): string {
     return raw.trim().toLowerCase();
   }
 
-  // Arrow: pode ser passada solta como `validate={Slug.validate}` sem perder a classe.
-  static readonly validate = (raw: string): string | null => {
-    return Slug.PATTERN.test(Slug.normalize(raw)) ? null : Slug.MESSAGE;
-  };
+  public static isValid(this: void, raw: string): boolean {
+    return Slug.validate(raw) === null;
+  }
 
-  static create(raw: string): Slug {
+  public static validate(this: void, raw: string): string | null {
+    const slug = Slug.normalize(raw);
+    if (!/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/.test(slug)) {
+      return Slug.MESSAGE;
+    }
+    return null;
+  }
+
+  public static create(this: void, raw: string): Slug {
     const error = Slug.validate(raw);
     if (error) {
       throw validationError(error);
@@ -34,11 +38,22 @@ export class Slug {
     return new Slug(Slug.normalize(raw));
   }
 
-  formatted(): string {
-    return this.value;
+  public get value(): string {
+    return this.normalizedValue;
   }
 
-  equals(other: Slug): boolean {
-    return this.value === other.value;
+  public formatted(): string {
+    return this.normalizedValue;
+  }
+
+  public equals(other: Slug | null | undefined): boolean {
+    if (!other) {
+      return false;
+    }
+    return this.normalizedValue === other.normalizedValue;
+  }
+
+  public toString(): string {
+    return this.normalizedValue;
   }
 }

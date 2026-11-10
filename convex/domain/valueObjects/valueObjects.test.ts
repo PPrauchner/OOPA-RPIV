@@ -1,119 +1,211 @@
 import { describe, expect, it } from "vitest";
 
-import { Address, BrandColor, Cep, Cnpj, Email, Phone, Slug } from "./index";
+import { Address, Cep, Cpf, Email, Phone, Rg } from "./index";
 
-const VALID_CNPJ = "11444777000161";
+describe("Value Objects - Pessoa e Contato", () => {
+  describe("Cpf", () => {
+    const validCpf = "52998224725";
+    const formattedValidCpf = "529.982.247-25";
 
-describe("Cnpj", () => {
-  it("normaliza para dígitos e formata para exibição", () => {
-    const cnpj = Cnpj.create("11.444.777/0001-61");
-    expect(cnpj.value).toBe(VALID_CNPJ);
-    expect(cnpj.formatted()).toBe("11.444.777/0001-61");
-  });
-
-  it("recusa dígito verificador errado, tamanho errado e sequência repetida", () => {
-    for (const raw of ["11444777000162", "1144477700016", "11111111111111", ""]) {
-      expect(Cnpj.validate(raw)).toBe(Cnpj.MESSAGE);
-      expect(() => Cnpj.create(raw)).toThrow(Cnpj.MESSAGE);
-    }
-  });
-
-  it("compara pelo valor normalizado", () => {
-    expect(Cnpj.create(VALID_CNPJ).equals(Cnpj.create("11.444.777/0001-61"))).toBe(true);
-  });
-});
-
-describe("Slug", () => {
-  it("aceita minúsculas, números e hífen, normalizando caixa e espaços", () => {
-    expect(Slug.create("  OOPA  ").value).toBe("oopa");
-    expect(Slug.validate("ong-esperanca-123")).toBeNull();
-  });
-
-  it("recusa curto, longo, hífen nas pontas e caracteres fora da regra", () => {
-    for (const raw of ["ab", "a".repeat(41), "-inicia-hifen", "termina-hifen-", "com espacos", ""]) {
-      expect(Slug.validate(raw)).toBe(Slug.MESSAGE);
-      expect(() => Slug.create(raw)).toThrow(Slug.MESSAGE);
-    }
-  });
-
-  it("compara pelo valor normalizado", () => {
-    expect(Slug.create("OOPA").equals(Slug.create("oopa"))).toBe(true);
-  });
-});
-
-describe("BrandColor", () => {
-  it("normaliza em minúsculas", () => {
-    expect(BrandColor.create(" #A8651F ").value).toBe("#a8651f");
-  });
-
-  it("recusa o que não é #rrggbb, com a mensagem do campo", () => {
-    for (const raw of ["a8651f", "#a865", "#a8651g", "red"]) {
-      expect(BrandColor.validate(raw)).toBe(BrandColor.MESSAGES.marca);
-      expect(BrandColor.validate(raw, "superficie")).toBe(BrandColor.MESSAGES.superficie);
-      expect(() => BrandColor.create(raw, "superficie")).toThrow(BrandColor.MESSAGES.superficie);
-    }
-  });
-
-  it("compara pelo valor normalizado", () => {
-    expect(BrandColor.create("#A8651F").equals(BrandColor.create("#a8651f"))).toBe(true);
-  });
-});
-
-describe("Phone", () => {
-  it("aceita 10 e 11 dígitos e formata", () => {
-    expect(Phone.create("(55) 3421-0000").formatted()).toBe("(55) 3421-0000");
-    expect(Phone.create("(11) 98888-0001").value).toBe("11988880001");
-    expect(Phone.create("11988880001").formatted()).toBe("(11) 98888-0001");
-  });
-
-  it("recusa outros tamanhos", () => {
-    expect(Phone.validate("123456789")).toBe(Phone.MESSAGE);
-    expect(() => Phone.create("123456789012")).toThrow(Phone.MESSAGE);
-  });
-});
-
-describe("Email", () => {
-  it("aceita o formato e compara sem diferenciar maiúsculas", () => {
-    expect(Email.validate("admin@ong.local")).toBeNull();
-    expect(Email.create("Admin@ONG.local").equals(Email.create("admin@ong.local"))).toBe(true);
-  });
-
-  it("recusa sem @ ou sem domínio", () => {
-    expect(Email.validate("invalido")).toBe(Email.MESSAGE);
-    expect(() => Email.create("a@b")).toThrow(Email.MESSAGE);
-  });
-});
-
-describe("Cep", () => {
-  it("normaliza e formata", () => {
-    const cep = Cep.create("01001-000");
-    expect(cep.value).toBe("01001000");
-    expect(cep.formatted()).toBe("01001-000");
-  });
-
-  it("recusa outro tamanho", () => {
-    expect(Cep.validate("0100100")).toBe(Cep.MESSAGE);
-  });
-});
-
-describe("Address", () => {
-  it("ida e volta pelos campos planos do banco, sem perda", () => {
-    const fields = {
-      endereco_logradouro: "Rua A",
-      endereco_numero: "10",
-      endereco_complemento: "Sala 2",
-      endereco_cep: "97540000",
-    };
-    expect(Address.create(fields).toFields()).toEqual(fields);
-  });
-
-  it("aceita endereço vazio e recusa CEP inválido", () => {
-    expect(Address.create({}).toFields()).toEqual({
-      endereco_logradouro: undefined,
-      endereco_numero: undefined,
-      endereco_complemento: undefined,
-      endereco_cep: undefined,
+    it("cria e normaliza CPF válido", () => {
+      const cpf = Cpf.create(formattedValidCpf);
+      expect(cpf.value).toBe(validCpf);
+      expect(cpf.formatted()).toBe(formattedValidCpf);
     });
-    expect(() => Address.create({ endereco_cep: "123" })).toThrow(Cep.MESSAGE);
+
+    it("validate devolve null para CPF válido", () => {
+      expect(Cpf.validate(formattedValidCpf)).toBeNull();
+      expect(Cpf.validate(validCpf)).toBeNull();
+    });
+
+    it("recusa dígitos verificadores inválidos", () => {
+      expect(Cpf.validate("52998224726")).toBe(Cpf.MESSAGE);
+      expect(() => Cpf.create("52998224726")).toThrow(Cpf.MESSAGE);
+    });
+
+    it("recusa CPFs com todos os dígitos iguais", () => {
+      expect(Cpf.validate("111.111.111-11")).toBe(Cpf.MESSAGE);
+      expect(() => Cpf.create("11111111111")).toThrow(Cpf.MESSAGE);
+    });
+
+    it("recusa tamanho diferente de 11 dígitos", () => {
+      expect(Cpf.validate("1234567890")).toBe(Cpf.MESSAGE);
+      expect(Cpf.validate("123456789012")).toBe(Cpf.MESSAGE);
+    });
+
+    it("compara igualdade por valor normalizado", () => {
+      const a = Cpf.create("529.982.247-25");
+      const b = Cpf.create("52998224725");
+      const c = Cpf.create("11144477735"); // CPF válido diferente
+
+      expect(a.equals(b)).toBe(true);
+      expect(a.equals(c)).toBe(false);
+      expect(a.equals(null)).toBe(false);
+    });
+  });
+
+  describe("Rg", () => {
+    it("aceita e normaliza RG de 5 a 9 caracteres", () => {
+      const rg5 = Rg.create("12345");
+      expect(rg5.value).toBe("12345");
+
+      const rg9 = Rg.create("12.345.678-9");
+      expect(rg9.value).toBe("123456789");
+      expect(rg9.formatted()).toBe("12.345.678-9");
+    });
+
+    it("aceita RG com dígito verificador X", () => {
+      const rgX = Rg.create("12.345.678-x");
+      expect(rgX.value).toBe("12345678X");
+      expect(rgX.formatted()).toBe("12.345.678-X");
+    });
+
+    it("recusa RG com menos de 5 ou mais de 9 caracteres", () => {
+      expect(Rg.validate("1234")).toBe(Rg.MESSAGE);
+      expect(Rg.validate("1234567890")).toBe(Rg.MESSAGE);
+      expect(() => Rg.create("1234")).toThrow(Rg.MESSAGE);
+    });
+
+    it("compara igualdade estrutural", () => {
+      const a = Rg.create("12.345.678-9");
+      const b = Rg.create("123456789");
+      expect(a.equals(b)).toBe(true);
+    });
+  });
+
+  describe("Phone", () => {
+    it("aceita telefone de 10 dígitos (fixo)", () => {
+      const phone = Phone.create("(51) 3333-4444");
+      expect(phone.value).toBe("5133334444");
+      expect(phone.formatted()).toBe("(51) 3333-4444");
+    });
+
+    it("aceita telefone de 11 dígitos (celular)", () => {
+      const phone = Phone.create("(51) 98888-7777");
+      expect(phone.value).toBe("51988887777");
+      expect(phone.formatted()).toBe("(51) 98888-7777");
+    });
+
+    it("recusa números com menos de 10 ou mais de 11 dígitos", () => {
+      expect(Phone.validate("519999999")).toBe(Phone.MESSAGE);
+      expect(Phone.validate("519999999999")).toBe(Phone.MESSAGE);
+      expect(() => Phone.create("123")).toThrow(Phone.MESSAGE);
+    });
+
+    it("compara igualdade", () => {
+      const a = Phone.create("51988887777");
+      const b = Phone.create("(51) 98888-7777");
+      expect(a.equals(b)).toBe(true);
+    });
+  });
+
+  describe("Email", () => {
+    it("normaliza email para minúsculas e remove espaços", () => {
+      const email = Email.create("  Tutor@Exemplo.COM  ");
+      expect(email.value).toBe("tutor@exemplo.com");
+      expect(email.formatted()).toBe("tutor@exemplo.com");
+    });
+
+    it("recusa email sem @ ou sem domínio", () => {
+      expect(Email.validate("invalido")).toBe(Email.MESSAGE);
+      expect(Email.validate("invalido@")).toBe(Email.MESSAGE);
+      expect(Email.validate("@dominio.com")).toBe(Email.MESSAGE);
+      expect(Email.validate("invalido@dominio")).toBe(Email.MESSAGE);
+      expect(() => Email.create("invalido")).toThrow(Email.MESSAGE);
+    });
+
+    it("compara igualdade", () => {
+      const a = Email.create("test@domain.com");
+      const b = Email.create("TEST@domain.com");
+      expect(a.equals(b)).toBe(true);
+    });
+  });
+
+  describe("Cep", () => {
+    it("aceita CEP de 8 dígitos e formata corretamente", () => {
+      const cep = Cep.create("90000-000");
+      expect(cep.value).toBe("90000000");
+      expect(cep.formatted()).toBe("90000-000");
+    });
+
+    it("recusa CEP com tamanho diferente de 8 dígitos", () => {
+      expect(Cep.validate("9000-000")).toBe(Cep.MESSAGE);
+      expect(Cep.validate("900000000")).toBe(Cep.MESSAGE);
+      expect(() => Cep.create("9000000")).toThrow(Cep.MESSAGE);
+    });
+
+    it("compara igualdade", () => {
+      const a = Cep.create("90000-000");
+      const b = Cep.create("90000000");
+      expect(a.equals(b)).toBe(true);
+    });
+  });
+
+  describe("Address", () => {
+    it("cria endereço vazio quando nenhum dado é fornecido", () => {
+      const addr = Address.create();
+      expect(addr.logradouro).toBeUndefined();
+      expect(addr.cep).toBeUndefined();
+      expect(addr.formatted()).toBe("");
+      expect(addr.toFlatFields()).toEqual({
+        endereco_logradouro: undefined,
+        endereco_numero: undefined,
+        endereco_complemento: undefined,
+        endereco_cep: undefined,
+      });
+    });
+
+    it("cria endereço completo com conversão e formatação", () => {
+      const addr = Address.create({
+        logradouro: "Rua das Flores",
+        numero: "123",
+        complemento: "Apto 4",
+        cep: "90000-000",
+      });
+
+      expect(addr.logradouro).toBe("Rua das Flores");
+      expect(addr.numero).toBe("123");
+      expect(addr.complemento).toBe("Apto 4");
+      expect(addr.cep?.value).toBe("90000000");
+      expect(addr.formatted()).toBe("Rua das Flores, 123 - Apto 4 - CEP 90000-000");
+
+      expect(addr.toFlatFields()).toEqual({
+        endereco_logradouro: "Rua das Flores",
+        endereco_numero: "123",
+        endereco_complemento: "Apto 4",
+        endereco_cep: "90000000",
+      });
+    });
+
+    it("fromFlatFields reconstroi o endereço exatamente", () => {
+      const flat = {
+        endereco_logradouro: "Av. Ipiranga",
+        endereco_numero: "6681",
+        endereco_complemento: "Prédio 32",
+        endereco_cep: "90619900",
+      };
+
+      const addr = Address.fromFlatFields(flat);
+      expect(addr.toFlatFields()).toEqual(flat);
+      expect(addr.cep?.formatted()).toBe("90619-900");
+    });
+
+    it("recusa CEP inválido ao montar endereço", () => {
+      expect(() =>
+        Address.create({
+          logradouro: "Rua A",
+          cep: "123",
+        }),
+      ).toThrow(Cep.MESSAGE);
+    });
+
+    it("compara igualdade de endereços", () => {
+      const a = Address.create({ logradouro: "Rua A", numero: "10", cep: "90000-000" });
+      const b = Address.create({ logradouro: "Rua A", numero: "10", cep: "90000000" });
+      const c = Address.create({ logradouro: "Rua B", numero: "10", cep: "90000000" });
+
+      expect(a.equals(b)).toBe(true);
+      expect(a.equals(c)).toBe(false);
+    });
   });
 });

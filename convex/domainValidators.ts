@@ -1,3 +1,14 @@
+import {
+  BrandColor,
+  Cep,
+  Cnpj,
+  Cpf,
+  Email,
+  Microchip,
+  Phone,
+  Rg,
+  Slug,
+} from "./domain/valueObjects";
 import { v } from "convex/values";
 
 export const MICROCHIP_LENGTH = 15;
@@ -207,82 +218,75 @@ export const membershipAcceptanceValidator = v.union(
 );
 
 export function isValidMicrochip(value: string): boolean {
-  return /^\d{15}$/.test(value);
+  return Microchip.isValid(value);
 }
 
 export function normalizeMicrochip(value: string): string {
-  return value.replace(/\D/g, "");
+  return Microchip.normalize(value);
 }
 
 export function isValidCpf(value: string): boolean {
-  const digits = value.replace(/\D/g, "");
-  if (digits.length !== 11 || /^(\d)\1+$/.test(digits)) {
-    return false;
-  }
-
-  const calculateDigit = (slice: string, factor: number) => {
-    let total = 0;
-    for (const char of slice) {
-      total += Number(char) * factor--;
-    }
-    const remainder = (total * 10) % 11;
-    return remainder === 10 ? 0 : remainder;
-  };
-
-  const firstDigit = calculateDigit(digits.slice(0, 9), 10);
-  const secondDigit = calculateDigit(digits.slice(0, 10), 11);
-  return firstDigit === Number(digits[9]) && secondDigit === Number(digits[10]);
+  return Cpf.isValid(value);
 }
 
 export function normalizeCpf(value: string): string {
-  return value.replace(/\D/g, "");
+  return Cpf.normalize(value);
+}
+
+export function isValidCnpj(value: string): boolean {
+  return Cnpj.isValid(value);
+}
+
+export function normalizeCnpj(value: string): string {
+  return Cnpj.normalize(value);
+}
+
+export function isValidBrandColor(value: string): boolean {
+  return BrandColor.isValid(value);
+}
+
+export function normalizeBrandColor(value: string): string {
+  return BrandColor.normalize(value);
 }
 
 export function isValidPhone(value: string): boolean {
-  const digits = value.replace(/\D/g, "");
-  return digits.length >= 10 && digits.length <= 11;
+  return Phone.isValid(value);
 }
 
 export function normalizePhone(value: string): string {
-  return value.replace(/\D/g, "");
+  return Phone.normalize(value);
 }
 
 export function isValidEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+  return Email.isValid(value);
 }
 
 export function isValidCep(value: string): boolean {
-  return /^\d{8}$/.test(value.replace(/\D/g, ""));
+  return Cep.isValid(value);
 }
 
 export function normalizeCep(value: string): string {
-  return value.replace(/\D/g, "");
+  return Cep.normalize(value);
 }
 
-/**
- * RG normalizado: apenas dígitos e um eventual dígito verificador "X" final.
- * O formato do RG varia entre estados, então mantemos a validação flexível.
- */
 export function normalizeRg(value: string): string {
-  return value.toUpperCase().replace(/[^0-9X]/g, "");
+  return Rg.normalize(value);
 }
 
 export function isValidRg(value: string): boolean {
-  const cleaned = normalizeRg(value);
-  return cleaned.length >= 5 && cleaned.length <= 9;
+  return Rg.isValid(value);
 }
 
-/**
- * CNPJ, slug e cor de marca saíram daqui (issue #135): a regra e a mensagem
- * moram nos objetos de valor em `domain/valueObjects`. As funções que sobram
- * migram na etapa de fim da duplicação (#136).
- */
 export const VALIDATION_MESSAGES = {
-  microchip: "Microchip deve ter exatamente 15 dígitos numéricos.",
-  cpf: "CPF inválido.",
-  rg: "RG deve ter entre 5 e 9 caracteres.",
-  phone: "Telefone deve ter 10 ou 11 dígitos.",
-  email: "Email inválido.",
-  cep: "CEP deve ter 8 dígitos.",
+  microchip: Microchip.MESSAGE,
+  cpf: Cpf.MESSAGE,
+  cnpj: Cnpj.MESSAGE,
+  rg: Rg.MESSAGE,
+  phone: Phone.MESSAGE,
+  email: Email.MESSAGE,
+  cep: Cep.MESSAGE,
+  brandColor: BrandColor.BRAND_MESSAGE,
+  surfaceColor: BrandColor.SURFACE_MESSAGE,
+  slug: Slug.MESSAGE,
   required: "Campo obrigatório.",
 } as const;

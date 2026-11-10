@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
-import { Cnpj, Email, Phone, Slug } from "../../../convex/domain/valueObjects";
 import { PageHeader } from "@/components/PageHeader";
 import { PermissionDenied } from "@/components/PermissionDenied";
 import { Button } from "@/components/ui/button";
@@ -13,12 +12,8 @@ import { Field } from "@/components/ui/field";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getErrorMessage } from "@/lib/auth-errors";
 import { maskCnpj, maskPhone } from "@/lib/masks";
+import { Cnpj, Email, Phone, Slug } from "../../../convex/domain/valueObjects";
 import { validateRequired } from "@/lib/validations";
-
-/** Slug é obrigatório no cadastro; o formato vem do objeto de valor `Slug`. */
-function validateSlugField(value: string): string | null {
-  return validateRequired(value) ?? Slug.validate(value);
-}
 
 function slugify(text: string): string {
   return text
@@ -103,7 +98,7 @@ export function PlatformOrganizationNewPage() {
       return;
     }
 
-    const slugErr = validateSlugField(slug);
+    const slugErr = Slug.validate(slug);
     if (slugErr) {
       setSlugError(slugErr);
       return;
@@ -264,7 +259,7 @@ export function PlatformOrganizationNewPage() {
                 onChange={handleSlugChange}
                 placeholder="ex: ong-protetora"
                 required
-                validate={validateSlugField}
+                validate={Slug.validate}
                 value={slug}
               />
               <div className="flex items-center gap-1.5 rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">

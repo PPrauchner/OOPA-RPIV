@@ -1,24 +1,33 @@
 import { validationError } from "../../errors";
 
+/**
+ * Objeto de Valor imutável para Email.
+ */
 export class Email {
-  static readonly MESSAGE = "Email inválido.";
+  public static readonly MESSAGE = "Email inválido.";
 
-  readonly value: string;
+  private readonly normalizedValue: string;
 
   private constructor(value: string) {
-    this.value = value;
+    this.normalizedValue = value;
   }
 
-  static normalize(raw: string): string {
-    return raw.trim();
+  public static normalize(this: void, raw: string): string {
+    return raw.trim().toLowerCase();
   }
 
-  // Arrow: pode ser passada solta como `validate={Email.validate}` sem perder a classe.
-  static readonly validate = (raw: string): string | null => {
-    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(Email.normalize(raw)) ? null : Email.MESSAGE;
-  };
+  public static isValid(this: void, raw: string): boolean {
+    return Email.validate(raw) === null;
+  }
 
-  static create(raw: string): Email {
+  public static validate(this: void, raw: string): string | null {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim())) {
+      return Email.MESSAGE;
+    }
+    return null;
+  }
+
+  public static create(this: void, raw: string): Email {
     const error = Email.validate(raw);
     if (error) {
       throw validationError(error);
@@ -26,12 +35,22 @@ export class Email {
     return new Email(Email.normalize(raw));
   }
 
-  formatted(): string {
-    return this.value;
+  public get value(): string {
+    return this.normalizedValue;
   }
 
-  /** E-mail não diferencia maiúsculas na comparação. */
-  equals(other: Email): boolean {
-    return this.value.toLowerCase() === other.value.toLowerCase();
+  public formatted(): string {
+    return this.normalizedValue;
+  }
+
+  public equals(other: Email | null | undefined): boolean {
+    if (!other) {
+      return false;
+    }
+    return this.normalizedValue === other.normalizedValue;
+  }
+
+  public toString(): string {
+    return this.normalizedValue;
   }
 }

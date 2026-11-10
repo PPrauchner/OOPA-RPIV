@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
-import { Email, Phone } from "../../../convex/domain/valueObjects";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
@@ -36,6 +35,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getErrorMessage } from "@/lib/auth-errors";
 import { maskCnpj, maskPhone } from "@/lib/masks";
 import { cn } from "@/lib/utils";
+import { Email, Phone } from "../../../convex/domain/valueObjects";
 import { validateRequired } from "@/lib/validations";
 
 export function PlatformOrganizationsPage() {

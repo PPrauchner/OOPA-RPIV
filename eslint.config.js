@@ -126,31 +126,41 @@ export default defineConfig([
     },
   },
   {
-    // Camada de Dominio (PRD #130): objetos de valor e entidades sao TypeScript
-    // puro. Nao conhecem o servidor do Convex, `ctx`, React nem a
-    // infraestrutura -- e essa pureza que deixa o frontend importar as mesmas
-    // regras e mensagens que o backend aplica. As cadeias de DataValidator,
-    // que consultam o banco, ficam fora daqui, em convex/validation/.
-    files: ["convex/domain/**/*.ts"],
+    // Fronteira da Camada de Dominio (Issue #130):
+    // Objetos de valor e entidades sao TypeScript puro para que o frontend
+    // possa importa-los sem dependencias de servidor, ctx ou infraestrutura.
+    files: [
+      "convex/domain/valueObjects/**/*.{ts,tsx}",
+      "convex/domain/entities/**/*.{ts,tsx}",
+    ],
     rules: {
       "no-restricted-imports": [
         "error",
         {
-          paths: [
-            { name: "convex/server", message: "O Dominio nao depende do servidor do Convex." },
-            { name: "react", message: "O Dominio nao depende de React." },
-            { name: "react-dom", message: "O Dominio nao depende de React." },
-          ],
           patterns: [
             {
-              group: ["**/_generated/*", "**/_generated/**"],
+              group: ["convex/server", "**/_generated/server", "**/_generated/server.js"],
               message:
-                "O Dominio nao importa codigo gerado do Convex: declare a forma do documento na propria entidade.",
+                "Objetos de valor e entidades de Dominio devem ser TypeScript puro e nao podem depender do servidor Convex.",
             },
             {
-              group: ["**/lib/*", "**/lib/**", "**/validation/*", "**/validation/**", "@/*"],
+              group: ["react", "react-dom", "react/*", "react-dom/*"],
               message:
-                "O Dominio nao depende da infraestrutura (convex/lib), das cadeias de validacao nem do frontend.",
+                "A camada de Dominio nao pode depender de React ou de bibliotecas de UI.",
+            },
+            {
+              group: ["**/lib/**", "../lib/**", "../../lib/**"],
+              message:
+                "A camada de Dominio nao pode depender de modulos de Infraestrutura (convex/lib).",
+            },
+            {
+              // Objetos de valor e entidades sao o nucleo: as cadeias de
+              // DataValidator (convex/domain/validation) consultam o banco e
+              // dependem deles, nunca o contrario. E o frontend (`@/`) nunca
+              // entra no Dominio -- e ele que importa o Dominio.
+              group: ["**/validation/**", "../validation/*", "../../validation/*", "@/*"],
+              message:
+                "Objetos de valor e entidades nao dependem das cadeias de validacao (convex/domain/validation) nem do frontend.",
             },
           ],
         },
@@ -158,3 +168,4 @@ export default defineConfig([
     },
   },
 ]);
+

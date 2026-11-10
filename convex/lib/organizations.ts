@@ -1,9 +1,8 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { Organization } from "../domain/entities/Organization";
-import { Cnpj } from "../domain/valueObjects/Cnpj";
-import { Slug } from "../domain/valueObjects/Slug";
 import { conflict, notFound, validationError } from "../errors";
+import { Cnpj, Slug } from "../domain/valueObjects";
+import { Organization } from "../domain/entities/Organization";
 
 type OrganizationCtx = QueryCtx | MutationCtx;
 
@@ -18,19 +17,19 @@ export type NewOrganization = {
 };
 
 /**
- * O slug e o que aparece na rota publica da ONG (`/o/{slug}/denuncia`). A regra
- * mora no objeto de valor `Slug`; estes dois atalhos so delegam a ele.
+ * O slug e o que aparece na rota publica da ONG (`/o/{slug}/denuncia`), entao
+ * so aceita minusculas, digitos e hifen — e nunca muda depois de divulgado.
  */
 export function normalizeSlug(raw: string): string {
   return Slug.normalize(raw);
 }
 
 export function isValidSlug(slug: string): boolean {
-  return Slug.validate(slug) === null;
+  return !Slug.validate(slug);
 }
 
 export async function findOrganizationBySlug(
-  ctx: Pick<QueryCtx, "db">,
+  ctx: OrganizationCtx,
   slug: string,
 ): Promise<Doc<"organizations"> | null> {
   return await ctx.db
@@ -40,7 +39,7 @@ export async function findOrganizationBySlug(
 }
 
 export async function findOrganizationByCnpj(
-  ctx: Pick<QueryCtx, "db">,
+  ctx: OrganizationCtx,
   cnpj: string,
 ): Promise<Doc<"organizations"> | null> {
   const normalized = Cnpj.normalize(cnpj);
@@ -92,20 +91,30 @@ export async function insertOrganization(
   ctx: MutationCtx,
   input: NewOrganization,
 ): Promise<Id<"organizations">> {
-  // Formato de slug e CNPJ: a entidade nao existe invalida.
-  const organization = Organization.create(input);
+  const slug = Slug.create(input.slug).value;
 
-  // Unicidade: guarda de integridade para todo chamador (seeds, testes e o
-  // console da plataforma, que ja passou por `organizationDataValidator`).
-  if (await findOrganizationBySlug(ctx, organization.slug.value)) {
+  const existing = await findOrganizationBySlug(ctx, slug);
+  if (existing) {
     throw conflict("Já existe uma ONG com este slug.");
   }
-  if (organization.cnpj && (await findOrganizationByCnpj(ctx, organization.cnpj.value))) {
-    throw conflict("Já existe uma ONG com este CNPJ.");
+
+  let normalizedCnpj: string | undefined;
+  if (input.cnpj && input.cnpj.trim() !== "") {
+    normalizedCnpj = Cnpj.create(input.cnpj).value;
+    const existingCnpj = await findOrganizationByCnpj(ctx, normalizedCnpj);
+    if (existingCnpj) {
+      throw conflict("Já existe uma ONG com este CNPJ.");
+    }
   }
 
   return await ctx.db.insert("organizations", {
-    ...organization.toDocument(),
+    nome: input.nome.trim(),
+    cidade: input.cidade.trim(),
+    slug,
+    cnpj: normalizedCnpj,
+    email: input.email?.trim() || undefined,
+    telefone: input.telefone?.trim() || undefined,
+    situacao: "ativa",
     criado_em: Date.now(),
     criado_por: input.criado_por,
   });

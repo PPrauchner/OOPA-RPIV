@@ -1,26 +1,34 @@
 import { validationError } from "../../errors";
 
-/** Telefone com DDD: 10 (fixo) ou 11 (celular) dígitos. */
+/**
+ * Objeto de Valor imutável para Telefone (10 ou 11 dígitos com DDD).
+ */
 export class Phone {
-  static readonly MESSAGE = "Telefone deve ter 10 ou 11 dígitos.";
+  public static readonly MESSAGE = "Telefone deve ter 10 ou 11 dígitos.";
 
-  readonly value: string;
+  private readonly normalizedValue: string;
 
   private constructor(value: string) {
-    this.value = value;
+    this.normalizedValue = value;
   }
 
-  static normalize(raw: string): string {
+  public static normalize(this: void, raw: string): string {
     return raw.replace(/\D/g, "");
   }
 
-  // Arrow: pode ser passada solta como `validate={Phone.validate}` sem perder a classe.
-  static readonly validate = (raw: string): string | null => {
-    const digits = Phone.normalize(raw);
-    return digits.length >= 10 && digits.length <= 11 ? null : Phone.MESSAGE;
-  };
+  public static isValid(this: void, raw: string): boolean {
+    return Phone.validate(raw) === null;
+  }
 
-  static create(raw: string): Phone {
+  public static validate(this: void, raw: string): string | null {
+    const digits = Phone.normalize(raw);
+    if (digits.length < 10 || digits.length > 11) {
+      return Phone.MESSAGE;
+    }
+    return null;
+  }
+
+  public static create(this: void, raw: string): Phone {
     const error = Phone.validate(raw);
     if (error) {
       throw validationError(error);
@@ -28,13 +36,30 @@ export class Phone {
     return new Phone(Phone.normalize(raw));
   }
 
-  formatted(): string {
-    return this.value.length === 11
-      ? this.value.replace(/^(\d{2})(\d{5})(\d{4})$/, "($1) $2-$3")
-      : this.value.replace(/^(\d{2})(\d{4})(\d{4})$/, "($1) $2-$3");
+  public get value(): string {
+    return this.normalizedValue;
   }
 
-  equals(other: Phone): boolean {
-    return this.value === other.value;
+  public formatted(): string {
+    const digits = this.normalizedValue;
+    if (digits.length <= 2) return digits;
+    if (digits.length <= 6) {
+      return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+    }
+    if (digits.length <= 10) {
+      return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+    }
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  }
+
+  public equals(other: Phone | null | undefined): boolean {
+    if (!other) {
+      return false;
+    }
+    return this.normalizedValue === other.normalizedValue;
+  }
+
+  public toString(): string {
+    return this.formatted();
   }
 }

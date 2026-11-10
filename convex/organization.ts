@@ -1,11 +1,11 @@
 import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
-import { OrganizationProfile } from "./domain/entities/OrganizationProfile";
+import { BrandColor, Cnpj } from "./domain/valueObjects";
+import { organizationDataValidator } from "./domain/validation/organizationDataValidator";
 import { requirePermission } from "./lib/auth";
 import { validateImageStorage } from "./lib/storage";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
-import { organizationProfileDataValidator } from "./validation/organization/organizationDataValidator";
 
 const organizationValidator = v.object({
   /** `null` enquanto a ONG nao salvou a propria ficha cadastral. */
@@ -150,18 +150,38 @@ export const update = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "organization.manage");
 
-    await organizationProfileDataValidator(ctx).validate(args);
+    const validator = organizationDataValidator(ctx, "settings_update", { excludeOrgId: organizationId });
+    await validator.validate(args);
+
+    const razaoSocial = args.razao_social.trim();
+    const cnpj = Cnpj.normalize(args.cnpj);
+    const corMarca = args.cor_marca?.trim()
+      ? BrandColor.normalize(args.cor_marca)
+      : undefined;
+    const corSuperficie = args.cor_superficie?.trim()
+      ? BrandColor.normalize(args.cor_superficie)
+      : undefined;
 
     if (args.logo_storage_id) {
       await validateImageStorage(ctx, args.logo_storage_id);
     }
 
-    const profile = OrganizationProfile.create(args);
     const payload = {
-      ...profile.toDocument(),
       organization_id: organizationId,
+      razao_social: razaoSocial,
+      nome_fantasia: args.nome_fantasia?.trim() || undefined,
+      cnpj,
+      inscricao_estadual: args.inscricao_estadual?.trim() || undefined,
+      endereco_logradouro: args.endereco_logradouro?.trim() || undefined,
+      endereco_numero: args.endereco_numero?.trim() || undefined,
+      endereco_complemento: args.endereco_complemento?.trim() || undefined,
+      endereco_cep: args.endereco_cep?.trim() || undefined,
       bairro_id: args.bairro_id,
+      telefone: args.telefone?.trim() || undefined,
+      email: args.email?.trim() || undefined,
       logo_storage_id: args.logo_storage_id,
+      cor_marca: corMarca,
+      cor_superficie: corSuperficie,
       atualizado_em: Date.now(),
       atualizado_por: actor._id,
     };
@@ -185,7 +205,7 @@ export const update = orgMutation({
       action: "organization.update",
       entityType: "organization_settings",
       entityId: settingsId,
-      summary: `Dados da ONG atualizados: ${profile.razaoSocial}`,
+      summary: `Dados da ONG atualizados: ${razaoSocial}`,
     });
 
     return settingsId;

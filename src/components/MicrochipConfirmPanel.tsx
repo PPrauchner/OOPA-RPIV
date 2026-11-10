@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { maskMicrochipInput } from "@/lib/masks";
+import { Microchip } from "../../convex/domain/valueObjects";
 
 type MicrochipConfirmPanelProps = {
   value: string;
@@ -20,8 +21,7 @@ export function MicrochipConfirmPanel({
   onCancel,
   confirmLabel = "Confirmar e buscar",
 }: MicrochipConfirmPanelProps) {
-  const digits = value.replace(/\D/g, "");
-  const canConfirm = digits.length === 15;
+  const canConfirm = !Microchip.validate(value);
 
   return (
     <div className="flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-xs sm:p-5">
