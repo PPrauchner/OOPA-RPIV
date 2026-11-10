@@ -1,6 +1,42 @@
 import { describe, expect, it } from "vitest";
 
-import { Address, Cep, Cpf, Email, Phone, Rg } from "./index";
+import { Address, Cep, Cpf, Email, Microchip, Phone, Rg } from "./index";
+
+describe("Value Objects - Animal", () => {
+  describe("Microchip", () => {
+    const validMicrochip = "123456789012345";
+
+    it("mantém a mensagem de formato que o backend e o formulário já usavam", () => {
+      expect(Microchip.MESSAGE).toBe("Microchip deve ter exatamente 15 dígitos numéricos.");
+    });
+
+    it("validate devolve null para 15 dígitos e a mensagem para menos", () => {
+      expect(Microchip.validate(validMicrochip)).toBeNull();
+      expect(Microchip.validate("123")).toBe(Microchip.MESSAGE);
+    });
+
+    it("create lança a mesma mensagem que validate devolve", () => {
+      expect(() => Microchip.create("123")).toThrow(Microchip.validate("123") ?? "");
+    });
+
+    it("isValid concorda com validate", () => {
+      expect(Microchip.isValid(validMicrochip)).toBe(true);
+      expect(Microchip.isValid("123")).toBe(false);
+      expect(Microchip.isValid("1234567890123456")).toBe(false);
+    });
+
+    it("guarda só os dígitos, ignorando a máscara de digitação", () => {
+      expect(Microchip.create("123 456 789 012 345").value).toBe(validMicrochip);
+    });
+
+    it("equals distingue microchips diferentes", () => {
+      const a = Microchip.create(validMicrochip);
+      expect(a.equals(Microchip.create("123 456 789 012 345"))).toBe(true);
+      expect(a.equals(Microchip.create("999888777666555"))).toBe(false);
+      expect(a.equals(undefined)).toBe(false);
+    });
+  });
+});
 
 describe("Value Objects - Pessoa e Contato", () => {
   describe("Cpf", () => {
