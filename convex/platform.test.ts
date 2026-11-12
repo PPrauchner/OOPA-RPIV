@@ -331,3 +331,73 @@ test("reativar ONG já ativa lança erro de validação", async () => {
     ),
   ).rejects.toThrow(/já está ativa/i);
 });
+
+test("cadastro recusa formato inválido antes de consultar a unicidade", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  await asUser(t, platformAdminId, async (client) => {
+    await client.mutation(api.platform.createOrganization, {
+      nome: "Primeira ONG",
+      cidade: "Bagé",
+      slug: "primeira-ong",
+    });
+  });
+
+  // Slug repetido e CNPJ inválido: a cadeia acusa o formato, não o conflito.
+  await expect(
+    asUser(t, platformAdminId, async (client) => {
+      await client.mutation(api.platform.createOrganization, {
+        nome: "Outra ONG",
+        cidade: "Bagé",
+        slug: "primeira-ong",
+        cnpj: "00000000000000",
+      });
+    }),
+  ).rejects.toThrow(/CNPJ inválido/);
+});
+
+test("cadastro recusa e-mail de contato inválido", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  await expect(
+    asUser(t, platformAdminId, async (client) => {
+      await client.mutation(api.platform.createOrganization, {
+        nome: "ONG",
+        cidade: "Bagé",
+        slug: "ong-email",
+        email: "sem-arroba",
+      });
+    }),
+  ).rejects.toThrow(/Email inválido/);
+});
+
+test("suspender e reativar funcionam em ONG gravada com slug e CNPJ fora da regra atual", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  // Linha legada, gravada direto no banco antes da regra de hoje.
+  const organizationId = await t.run(async (ctx) =>
+    ctx.db.insert("organizations", {
+      nome: "ONG Legada",
+      cidade: "Bagé",
+      slug: "ONG Legada",
+      cnpj: "123",
+      situacao: "ativa",
+      criado_em: Date.now(),
+    }),
+  );
+
+  await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.suspendOrganization, { organizationId }),
+  );
+  const afterSuspend = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
+  expect(afterSuspend?.situacao).toBe("suspensa");
+
+  await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.reactivateOrganization, { organizationId }),
+  );
+  const afterReactivate = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
+  expect(afterReactivate?.situacao).toBe("ativa");
+});

@@ -153,6 +153,15 @@ export default defineConfig([
               message:
                 "A camada de Dominio nao pode depender de modulos de Infraestrutura (convex/lib).",
             },
+            {
+              // Objetos de valor e entidades sao o nucleo: as cadeias de
+              // DataValidator (convex/domain/validation) consultam o banco e
+              // dependem deles, nunca o contrario. E o frontend (`@/`) nunca
+              // entra no Dominio -- e ele que importa o Dominio.
+              group: ["**/validation/**", "../validation/*", "../../validation/*", "@/*"],
+              message:
+                "Objetos de valor e entidades nao dependem das cadeias de validacao (convex/domain/validation) nem do frontend.",
+            },
           ],
         },
       ],

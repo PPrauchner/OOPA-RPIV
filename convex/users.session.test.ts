@@ -457,3 +457,29 @@ test("trocar para ONG suspensa é recusado", async () => {
   await expect(trocarPara(t, userId, suspensaId)).rejects.toThrow();
   expect((await ongAtiva(t, userId))?.slug).toBe("operante");
 });
+
+test("ONG gravada com slug e CNPJ fora da regra atual ainda abre sessão", async () => {
+  const t = convexTest(schema, modules);
+
+  // Linha legada: gravada antes da regra de hoje, direto no banco. Checar a
+  // situação da ONG não pode revalidar o resto da linha.
+  const userId = await t.run(async (ctx) => {
+    const organizationId = await ctx.db.insert("organizations", {
+      nome: "ONG Legada",
+      cidade: "Alegrete",
+      slug: "ONG Legada",
+      cnpj: "123",
+      situacao: "ativa",
+      criado_em: Date.now(),
+    });
+    const userId = await criarConta(ctx, "legada@ong.local");
+    await insertMembership(ctx, {
+      user_id: userId,
+      organization_id: organizationId,
+      permissions: PERMISSOES_ADMIN,
+    });
+    return userId;
+  });
+
+  expect(await ongAtiva(t, userId)).not.toBeNull();
+});
