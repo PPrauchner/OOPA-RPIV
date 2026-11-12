@@ -34,6 +34,15 @@ export class BrandColor {
     return null;
   }
 
+  /**
+   * Valor que já está gravado no banco. Não revalida: o dado foi validado
+   * quando entrou, e uma regra de formato que mudou depois não pode impedir
+   * a leitura de um registro antigo (regra 4 do PRD #147).
+   */
+  public static fromPersisted(this: void, value: string): BrandColor {
+    return new BrandColor(value);
+  }
+
   public static create(this: void, raw: string, type: ColorType = "brand"): BrandColor {
     const error = BrandColor.validate(raw, type);
     if (error) {
