@@ -1,61 +1,151 @@
 import { Cep } from "./Cep";
 
-/**
- * Endereço como um conceito só, em vez de quatro campos soltos. Todos os
- * campos são opcionais, como hoje. O banco continua guardando os campos planos
- * (`endereco_*`); a conversão é feita por `fromFields`/`toFields`.
- */
-export type AddressFields = {
+export type AddressProps = {
+  logradouro?: string;
+  numero?: string;
+  complemento?: string;
+  cep?: Cep;
+};
+
+export type AddressInput = {
+  logradouro?: string;
+  numero?: string;
+  complemento?: string;
+  cep?: Cep | string;
+};
+
+export type FlatAddressFields = {
   endereco_logradouro?: string;
   endereco_numero?: string;
   endereco_complemento?: string;
   endereco_cep?: string;
 };
 
+/**
+ * Objeto de Valor composto para Endereço.
+ * Agrupa logradouro, número, complemento e CEP (todos opcionais).
+ */
 export class Address {
-  readonly logradouro?: string;
-  readonly numero?: string;
-  readonly complemento?: string;
-  readonly cep?: Cep;
+  private readonly _logradouro?: string;
+  private readonly _numero?: string;
+  private readonly _complemento?: string;
+  private readonly _cep?: Cep;
 
-  private constructor(
-    logradouro?: string,
-    numero?: string,
-    complemento?: string,
-    cep?: Cep,
-  ) {
-    this.logradouro = logradouro;
-    this.numero = numero;
-    this.complemento = complemento;
-    this.cep = cep;
+  private constructor(props: AddressProps) {
+    this._logradouro = props.logradouro;
+    this._numero = props.numero;
+    this._complemento = props.complemento;
+    this._cep = props.cep;
   }
 
-  /** Monta a partir da entrada do formulário: o CEP, se vier, precisa ser válido. */
-  static create(fields: AddressFields): Address {
-    const cep = fields.endereco_cep?.trim();
-    return new Address(
-      fields.endereco_logradouro?.trim() || undefined,
-      fields.endereco_numero?.trim() || undefined,
-      fields.endereco_complemento?.trim() || undefined,
-      cep ? Cep.create(cep) : undefined,
-    );
+  /**
+   * Fábrica estática para construir um Address a partir de dados brutos ou outros VOs.
+   * Valida o CEP se fornecido.
+   */
+  public static create(input?: AddressInput): Address {
+    if (!input) {
+      return new Address({});
+    }
+
+    const logradouro = input.logradouro?.trim() || undefined;
+    const numero = input.numero?.trim() || undefined;
+    const complemento = input.complemento?.trim() || undefined;
+
+    let cep: Cep | undefined;
+    if (input.cep instanceof Cep) {
+      cep = input.cep;
+    } else if (typeof input.cep === "string" && input.cep.trim().length > 0) {
+      cep = Cep.create(input.cep);
+    }
+
+    return new Address({
+      logradouro,
+      numero,
+      complemento,
+      cep,
+    });
   }
 
-  toFields(): AddressFields {
+  /**
+   * Constrói a partir dos campos planos usados no banco de dados.
+   */
+  public static fromFlatFields(fields: FlatAddressFields): Address {
+    return Address.create({
+      logradouro: fields.endereco_logradouro,
+      numero: fields.endereco_numero,
+      complemento: fields.endereco_complemento,
+      cep: fields.endereco_cep,
+    });
+  }
+
+  /**
+   * Converte para o formato de campos planos persistidos no esquema do Convex.
+   */
+  public toFlatFields(): FlatAddressFields {
     return {
-      endereco_logradouro: this.logradouro,
-      endereco_numero: this.numero,
-      endereco_complemento: this.complemento,
-      endereco_cep: this.cep?.value,
+      endereco_logradouro: this._logradouro,
+      endereco_numero: this._numero,
+      endereco_complemento: this._complemento,
+      endereco_cep: this._cep?.value,
     };
   }
 
-  equals(other: Address): boolean {
+  public get logradouro(): string | undefined {
+    return this._logradouro;
+  }
+
+  public get numero(): string | undefined {
+    return this._numero;
+  }
+
+  public get complemento(): string | undefined {
+    return this._complemento;
+  }
+
+  public get cep(): Cep | undefined {
+    return this._cep;
+  }
+
+  /**
+   * Formatação amigável do endereço completo.
+   */
+  public formatted(): string {
+    const parts: string[] = [];
+    if (this._logradouro) {
+      parts.push(this._numero ? `${this._logradouro}, ${this._numero}` : this._logradouro);
+    } else if (this._numero) {
+      parts.push(`Nº ${this._numero}`);
+    }
+
+    if (this._complemento) {
+      parts.push(this._complemento);
+    }
+
+    if (this._cep) {
+      parts.push(`CEP ${this._cep.formatted()}`);
+    }
+
+    return parts.join(" - ");
+  }
+
+  public equals(other: Address | null | undefined): boolean {
+    if (!other) {
+      return false;
+    }
+
+    const cepEqual =
+      (!this._cep && !other._cep) ||
+      (this._cep !== undefined && this._cep.equals(other._cep));
+
     return (
-      this.logradouro === other.logradouro &&
-      this.numero === other.numero &&
-      this.complemento === other.complemento &&
-      (this.cep && other.cep ? this.cep.equals(other.cep) : this.cep === other.cep)
+      this._logradouro === other._logradouro &&
+      this._numero === other._numero &&
+      this._complemento === other._complemento &&
+      cepEqual
     );
+  }
+
+  public toString(): string {
+    return this.formatted();
   }
 }

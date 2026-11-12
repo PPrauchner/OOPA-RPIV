@@ -1,24 +1,34 @@
 import { validationError } from "../../errors";
 
+/**
+ * Objeto de Valor imutável para CEP (8 dígitos numéricos).
+ */
 export class Cep {
-  static readonly MESSAGE = "CEP deve ter 8 dígitos.";
+  public static readonly MESSAGE = "CEP deve ter 8 dígitos.";
 
-  readonly value: string;
+  private readonly normalizedValue: string;
 
   private constructor(value: string) {
-    this.value = value;
+    this.normalizedValue = value;
   }
 
-  static normalize(raw: string): string {
+  public static normalize(this: void, raw: string): string {
     return raw.replace(/\D/g, "");
   }
 
-  // Arrow: pode ser passada solta como `validate={Cep.validate}` sem perder a classe.
-  static readonly validate = (raw: string): string | null => {
-    return /^\d{8}$/.test(Cep.normalize(raw)) ? null : Cep.MESSAGE;
-  };
+  public static isValid(this: void, raw: string): boolean {
+    return Cep.validate(raw) === null;
+  }
 
-  static create(raw: string): Cep {
+  public static validate(this: void, raw: string): string | null {
+    const digits = Cep.normalize(raw);
+    if (!/^\d{8}$/.test(digits)) {
+      return Cep.MESSAGE;
+    }
+    return null;
+  }
+
+  public static create(this: void, raw: string): Cep {
     const error = Cep.validate(raw);
     if (error) {
       throw validationError(error);
@@ -26,11 +36,23 @@ export class Cep {
     return new Cep(Cep.normalize(raw));
   }
 
-  formatted(): string {
-    return this.value.replace(/^(\d{5})(\d{3})$/, "$1-$2");
+  public get value(): string {
+    return this.normalizedValue;
   }
 
-  equals(other: Cep): boolean {
-    return this.value === other.value;
+  public formatted(): string {
+    const digits = this.normalizedValue;
+    return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+  }
+
+  public equals(other: Cep | null | undefined): boolean {
+    if (!other) {
+      return false;
+    }
+    return this.normalizedValue === other.normalizedValue;
+  }
+
+  public toString(): string {
+    return this.formatted();
   }
 }

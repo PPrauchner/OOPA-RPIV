@@ -25,7 +25,8 @@ import { dateInputToTimestamp, todayAsDateInput } from "@/lib/dates";
 import { getErrorMessage } from "@/lib/auth-errors";
 import { formatDate, formatMicrochip } from "@/lib/formatters";
 import { maskCpf } from "@/lib/masks";
-import { validateCpf, validateRequired } from "@/lib/validations";
+import { Cpf } from "../../../convex/domain/valueObjects";
+import { validateRequired } from "@/lib/validations";
 import { cn } from "@/lib/utils";
 
 const STEPS = ["Animal", "Tutor", "Avaliação", "Dados", "Revisão"] as const;
@@ -155,7 +156,7 @@ export function AdoptionNewPage() {
       return;
     }
     if (miniPersonCpf) {
-      const cpfError = validateCpf(miniPersonCpf);
+      const cpfError = Cpf.validate(miniPersonCpf);
       if (cpfError) {
         setError(cpfError);
         return;
@@ -166,7 +167,7 @@ export function AdoptionNewPage() {
     try {
       const personId = await createPerson({
         nome_completo: miniPersonNome.trim(),
-        cpf: miniPersonCpf.replace(/\D/g, "") || undefined,
+        cpf: miniPersonCpf ? Cpf.normalize(miniPersonCpf) : undefined,
         bairro_id: miniPersonBairroId,
       });
       setSelectedPersonId(personId);

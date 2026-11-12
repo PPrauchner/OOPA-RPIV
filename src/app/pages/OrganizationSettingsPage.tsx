@@ -6,7 +6,6 @@ import { ArrowLeftIcon } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
-import { Cep, Cnpj, Email, Phone } from "../../../convex/domain/valueObjects";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { BairroAutocomplete } from "@/components/BairroAutocomplete";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
@@ -21,6 +20,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { getErrorMessage } from "@/lib/auth-errors";
 import { fetchAddressByCep, normalizeBairroName } from "@/lib/cep";
 import { maskCep, maskCnpj, maskPhone } from "@/lib/masks";
+import { Cep, Cnpj, Email, Phone } from "../../../convex/domain/valueObjects";
 import { validateRequired } from "@/lib/validations";
 
 /** O caramelo do tema padrao, so para o seletor abrir em algum lugar. */

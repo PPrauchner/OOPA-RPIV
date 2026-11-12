@@ -7,13 +7,12 @@ import type { Id } from "./_generated/dataModel";
 // eslint-disable-next-line no-restricted-imports -- console da plataforma e funções internas do fluxo de convite
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
+import { organizationDataValidator } from "./domain/validation/organizationDataValidator";
 import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
 import { hasTeamAccess, requirePlatformAdmin } from "./lib/auth";
 import { insertMembership, isMembershipEffective } from "./lib/memberships";
-import { Organization } from "./domain/entities/Organization";
-import { insertOrganization, patchOrganization } from "./lib/organizations";
-import { organizationDataValidator } from "./validation/organization/organizationDataValidator";
+import { insertOrganization, isOrganizationOperational, patchOrganization } from "./lib/organizations";
 import { generateRawToken, hashToken, INVITE_TTL_MS } from "./lib/tokens";
 import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
 import { provisionNewOrganization } from "./seeds";
@@ -155,11 +154,15 @@ export const createOrganization = mutation({
   handler: async (ctx, args) => {
     const actor = await requirePlatformAdmin(ctx);
 
-    await organizationDataValidator(ctx).validate(args);
+    const validator = organizationDataValidator(ctx, "platform_create");
+    await validator.validate(args);
+
+    const nome = args.nome.trim();
+    const cidade = args.cidade.trim();
 
     const organizationId = await insertOrganization(ctx, {
-      nome: args.nome,
-      cidade: args.cidade,
+      nome,
+      cidade,
       slug: args.slug,
       cnpj: args.cnpj,
       email: args.email?.trim() || undefined,
@@ -200,8 +203,10 @@ export const suspendOrganization = mutation({
     if (!org) {
       throw notFound("Organização");
     }
-    const suspended = Organization.fromDocument(org).suspend();
-    await patchOrganization(ctx, args.organizationId, { situacao: suspended.situacao });
+    if (!isOrganizationOperational(org)) {
+      throw validationError("A organização já está suspensa.");
+    }
+    await patchOrganization(ctx, args.organizationId, { situacao: "suspensa" });
     return null;
   },
 });
@@ -510,8 +515,10 @@ export const reactivateOrganization = mutation({
     if (!org) {
       throw notFound("Organização");
     }
-    const reactivated = Organization.fromDocument(org).reactivate();
-    await patchOrganization(ctx, args.organizationId, { situacao: reactivated.situacao });
+    if (isOrganizationOperational(org)) {
+      throw validationError("A organização já está ativa.");
+    }
+    await patchOrganization(ctx, args.organizationId, { situacao: "ativa" });
     return null;
   },
 });

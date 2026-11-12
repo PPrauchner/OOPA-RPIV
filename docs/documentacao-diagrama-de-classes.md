@@ -96,3 +96,250 @@ Nas associações, `1` significa exatamente um, `0..1` significa zero ou um, e `
 `ConfiguracaoONG` reúne razão social, nome fantasia, CNPJ, inscrição estadual, endereço, telefone, e-mail, logotipo e data de atualização. Os campos opcionais estão identificados por `[0..1]` na imagem. As operações `atualizarDadosInstitucionais()` e `alterarLogo()` representam a manutenção dessas informações.
 
 Cada configuração está localizada em exatamente um bairro; um bairro pode estar associado a várias configurações. O atributo `ativo` de `Bairro` permite controlar sua disponibilidade no cadastro.
+
+
+## 7. Refatoração Orientada a Objetos (RP IV — Issue #130)
+
+Em resposta à avaliação de RP IV, o sistema superou a obsessão por tipos primitivos soltos e a concentração de validações em escadas de `if/throw` nas mutações. A refatoração introduziu classes de domínio puras, objetos de valor imutáveis e o padrão de projeto Cadeia de Responsabilidade (*Chain of Responsibility*), com separação formal em quatro camadas arquiteturais.
+
+```mermaid
+classDiagram
+    direction TB
+
+    %% Value Objects
+    class Cpf {
+        -String normalizedValue
+        +normalize(raw) String$
+        +validate(raw) String?
+        +isValid(raw) Boolean$
+        +create(raw) Cpf$
+        +value String
+        +formatted() String
+        +equals(other) Boolean
+    }
+
+    class Cnpj {
+        -String normalizedValue
+        +normalize(raw) String$
+        +validate(raw) String?
+        +isValid(raw) Boolean$
+        +create(raw) Cnpj$
+        +value String
+        +formatted() String
+        +equals(other) Boolean
+    }
+
+    class Rg {
+        -String normalizedValue
+        +normalize(raw) String$
+        +validate(raw) String?
+        +isValid(raw) Boolean$
+        +create(raw) Rg$
+        +value String
+        +formatted() String
+        +equals(other) Boolean
+    }
+
+    class Phone {
+        -String normalizedValue
+        +normalize(raw) String$
+        +validate(raw) String?
+        +isValid(raw) Boolean$
+        +create(raw) Phone$
+        +value String
+        +formatted() String
+        +equals(other) Boolean
+    }
+
+    class Email {
+        -String normalizedValue
+        +normalize(raw) String$
+        +validate(raw) String?
+        +isValid(raw) Boolean$
+        +create(raw) Email$
+        +value String
+        +equals(other) Boolean
+    }
+
+    class Cep {
+        -String normalizedValue
+        +normalize(raw) String$
+        +validate(raw) String?
+        +isValid(raw) Boolean$
+        +create(raw) Cep$
+        +value String
+        +formatted() String
+        +equals(other) Boolean
+    }
+
+    class Address {
+        -String logradouro
+        -String numero
+        -String complemento
+        -Cep cep
+        +create(logradouro, numero, complemento, cep) Address$
+        +logradouro String
+        +numero String
+        +complemento String
+        +cep Cep
+        +formatted() String
+        +equals(other) Boolean
+    }
+
+    class Microchip {
+        -String normalizedValue
+        +normalize(raw) String$
+        +validate(raw) String?
+        +isValid(raw) Boolean$
+        +create(raw) Microchip$
+        +value String
+        +formatted() String
+        +equals(other) Boolean
+    }
+
+    class Slug {
+        -String normalizedValue
+        +normalize(raw) String$
+        +validate(raw) String?
+        +isValid(raw) Boolean$
+        +create(raw) Slug$
+        +value String
+        +equals(other) Boolean
+    }
+
+    class BrandColor {
+        -String normalizedValue
+        +normalize(raw) String$
+        +validate(raw, type) String?
+        +isValid(raw, type) Boolean$
+        +create(raw, type) BrandColor$
+        +value String
+        +formatted() String
+        +equals(other) Boolean
+    }
+
+    %% Entities
+    class Person {
+        -String nome
+        -Cpf cpf
+        -Rg rg
+        -Phone telefone
+        -Email email
+        -Address endereco
+        -Id bairroId
+        -Number dataNascimento
+        -String observacoes
+        +fromDocument(doc) Person$
+        +toDocument() PersonDocument
+        +snapshot(bairroNome) PersonSnapshot
+        +alertLevel(occurrences) AlertLevel
+    }
+
+    class Dog {
+        -String nome
+        -String especie
+        -String sexo
+        -String porte
+        -String statusAtual
+        -Microchip microchip
+        -Number dataNascimentoAproximada
+        -Boolean castrado
+        -Boolean vacinasEmDia
+        +fromDocument(doc) Dog$
+        +toDocument() DogDocument
+        +changeStatus(newStatus) StatusTransitionResult
+    }
+
+    class Organization {
+        -String nome
+        -String razaoSocial
+        -String cidade
+        -Slug slug
+        -Cnpj cnpj
+        -Phone telefone
+        -Email email
+        -Cep cep
+        -BrandColor corMarca
+        -BrandColor corSuperficie
+        -String status
+        +fromDocument(doc) Organization$
+        +toDocument() OrganizationDocument
+        +isOperational() Boolean
+        +suspend() Boolean
+        +reactivate() Boolean
+    }
+
+    %% Chain of Responsibility
+    class DataValidator~T~ {
+        <<abstract>>
+        -DataValidator~T~ next
+        +setNext(next) DataValidator~T~
+        +validate(data) Promise~void~
+        #handle(data)* Promise~void~
+    }
+
+    %% Compositions
+    Person *-- Cpf : compõe
+    Person *-- Rg : compõe
+    Person *-- Phone : compõe
+    Person *-- Email : compõe
+    Person *-- Address : compõe
+    Address *-- Cep : compõe
+
+    Dog *-- Microchip : compõe
+
+    Organization *-- Slug : compõe
+    Organization *-- Cnpj : compõe
+    Organization *-- Phone : compõe
+    Organization *-- Email : compõe
+    Organization *-- Cep : compõe
+    Organization *-- BrandColor : compõe
+```
+
+### 7.1 Objetos de Valor (Value Objects)
+
+Cada propriedade com regras próprias de formato, normalização e apresentação deixou de ser tratada como tipo primitivo solto (`string`) e passou a ser modelada como uma classe imutável que **não pode existir em estado inválido**.
+
+| Objeto de Valor | Responsabilidades e Invariantes | Operações Principais |
+|---|---|---|
+| `Cpf` | 11 dígitos numéricos com validação dos dígitos verificadores módulo 11 e rejeição de sequências repetidas. | `create`, `validate`, `isValid`, `normalize`, `formatted`, `equals` |
+| `Cnpj` | 14 dígitos numéricos com cálculo ponderado dos dois dígitos verificadores módulo 11. | `create`, `validate`, `isValid`, `normalize`, `formatted`, `equals` |
+| `Rg` | 5 a 9 caracteres (dígitos e dígito verificador 'X' final opcional). | `create`, `validate`, `isValid`, `normalize`, `formatted`, `equals` |
+| `Phone` | 10 ou 11 dígitos numéricos com DDD brasileiro. | `create`, `validate`, `isValid`, `normalize`, `formatted`, `equals` |
+| `Email` | Endereço eletrônico compatível com especificação RFC básica de formulários. | `create`, `validate`, `isValid`, `normalize`, `equals` |
+| `Cep` | 8 dígitos numéricos no padrão de endereçamento postal brasileiro. | `create`, `validate`, `isValid`, `normalize`, `formatted`, `equals` |
+| `Address` | Composição imutável de logradouro, número, complemento e `Cep`. | `create`, `formatted`, `equals` |
+| `Microchip` | Exatamente 15 dígitos numéricos para identificação animal. | `create`, `validate`, `isValid`, `normalize`, `formatted`, `equals` |
+| `Slug` | Identificador textual em minúsculas (3 a 40 caracteres, sem hífen nas pontas) para rotas multi-tenant. | `create`, `validate`, `isValid`, `normalize`, `equals` |
+| `BrandColor` | Cor em formato hexadecimal (#rrggbb) para tema institucional e barra lateral. | `create`, `validate`, `isValid`, `normalize`, `equals` |
+
+### 7.2 Entidades de Domínio com Operações Ricas
+
+As entidades deixaram de ser meros tipos anêmicos ou contêineres de dados, passando a encapsular o próprio estado e comportamentos puros do domínio:
+
+- **`Person`**:
+  - Composta por `Cpf`, `Rg`, `Phone`, `Email`, `Address`.
+  - Operação `snapshot(bairroNome)`: congela os dados para persistência legal em ocorrências sem consultar o banco.
+  - Operação `alertLevel(occurrences)`: calcula o risco consolidado da pessoa (`"vermelho"`, `"amarelo"` ou `"nenhum"`) com base na gravidade das ocorrências atribuídas.
+- **`Dog`**:
+  - Composto por `Microchip` e atributos zootécnicos.
+  - Operação `changeStatus(newStatus)`: gerencia a máquina de estados do animal e retorna `StatusTransitionResult`, evitando auditorias e transições espúrias quando o status não for alterado.
+- **`Organization`**:
+  - Composta por `Slug`, `Cnpj`, `Phone`, `Email`, `Cep`, `BrandColor`.
+  - Operações `isOperational()`, `suspend()`, `reactivate()`: governam o ciclo de vida institucional da ONG garantindo que ONGs suspensas não recebam operações de rotina.
+
+### 7.3 Cadeia de Responsabilidade (Chain of Responsibility)
+
+A validação de regras de negócio em operações de escrita foi refatorada para o padrão Cadeia de Responsabilidade:
+
+- **Classe Abstrata `DataValidator<T>`**:
+  - Define o método `setNext(next: DataValidator<T>)` para encadeamento fluente.
+  - Implementa o método de template `validate(data: T): Promise<void>`, que executa o método abstrato protegido `#handle(data: T)` e propaga a execução para o próximo elo.
+  - Interrompe a execução no primeiro erro lançado (`validationError`, `conflict` ou `notFound`).
+- **Elos Concretos**:
+  - *Elos rápidos e sem banco* (validação de formato dos Value Objects, obrigatoriedade de campos).
+  - *Elos com consulta ao banco* (unicidade de CPF por ONG, unicidade de RG por ONG, unicidade de Microchip por ONG, unicidade global de CNPJ, unicidade global de Slug, bairro ativo).
+- **Cadeias Montadas**:
+  - `personDataValidator(ctx, organizationId, options)`
+  - `dogDataValidator(ctx, organizationId, options)`
+  - `organizationDataValidator(ctx, mode, options)`

@@ -1,48 +1,63 @@
 import { validationError } from "../../errors";
 
+export type ColorType = "brand" | "surface";
+
 /**
- * Cor da ONG em hexadecimal `#rrggbb`, guardada em minúsculas. É um matiz, não
- * uma paleta: o tema deriva dela a rampa de tokens preservando os contrastes.
- *
- * Serve à cor de marca e à cor da barra lateral (superfície): a regra é a
- * mesma, só a mensagem muda, para o erro apontar o campo certo.
+ * Objeto de Valor imutável para cor hexadecimal (#rrggbb).
+ * Utilizado para a cor de marca da ONG e cor de superfície da barra lateral.
  */
-export type BrandColorKind = "marca" | "superficie";
-
 export class BrandColor {
-  static readonly MESSAGES: Record<BrandColorKind, string> = {
-    marca: "Cor de marca inválida. Use um hexadecimal como #a8651f.",
-    superficie: "Cor da barra lateral inválida. Use um hexadecimal como #1f5ca8.",
-  };
+  public static readonly BRAND_MESSAGE =
+    "Cor de marca inválida. Use um hexadecimal como #a8651f.";
+  public static readonly SURFACE_MESSAGE =
+    "Cor da barra lateral inválida. Use um hexadecimal como #1f5ca8.";
 
-  readonly value: string;
+  private readonly normalizedValue: string;
 
   private constructor(value: string) {
-    this.value = value;
+    this.normalizedValue = value;
   }
 
-  static normalize(raw: string): string {
+  public static normalize(this: void, raw: string): string {
     return raw.trim().toLowerCase();
   }
 
-  // Arrow: pode ser passada solta como `validate={BrandColor.validate}` sem perder a classe.
-  static readonly validate = (raw: string, kind: BrandColorKind = "marca"): string | null => {
-    return /^#[0-9a-f]{6}$/.test(BrandColor.normalize(raw)) ? null : BrandColor.MESSAGES[kind];
-  };
+  public static isValid(this: void, raw: string, type: ColorType = "brand"): boolean {
+    return BrandColor.validate(raw, type) === null;
+  }
 
-  static create(raw: string, kind: BrandColorKind = "marca"): BrandColor {
-    const error = BrandColor.validate(raw, kind);
+  public static validate(this: void, raw: string, type: ColorType = "brand"): string | null {
+    const hex = BrandColor.normalize(raw);
+    if (!/^#[0-9a-f]{6}$/.test(hex)) {
+      return type === "surface" ? BrandColor.SURFACE_MESSAGE : BrandColor.BRAND_MESSAGE;
+    }
+    return null;
+  }
+
+  public static create(this: void, raw: string, type: ColorType = "brand"): BrandColor {
+    const error = BrandColor.validate(raw, type);
     if (error) {
       throw validationError(error);
     }
     return new BrandColor(BrandColor.normalize(raw));
   }
 
-  formatted(): string {
-    return this.value;
+  public get value(): string {
+    return this.normalizedValue;
   }
 
-  equals(other: BrandColor): boolean {
-    return this.value === other.value;
+  public formatted(): string {
+    return this.normalizedValue;
+  }
+
+  public equals(other: BrandColor | null | undefined): boolean {
+    if (!other) {
+      return false;
+    }
+    return this.normalizedValue === other.normalizedValue;
+  }
+
+  public toString(): string {
+    return this.normalizedValue;
   }
 }
