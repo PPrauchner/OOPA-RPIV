@@ -259,3 +259,67 @@ test("list sem filtro sai do mais recente, e nao agrupado por status", async () 
 
   expect(result.page.map((dog) => dog._id)).toEqual([ultimoId, primeiroId]);
 });
+
+test("create recusa microchip com formato invalido pela mensagem de formato, nao pela de unicidade", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const storageId = await storeTestImage(t);
+
+  await asUser(t, adminId, async (client) => {
+    await client.mutation(api.dogs.create, {
+      ...baseDogInput,
+      microchip: FIXTURE_MICROCHIP,
+      foto_perfil_storage_id: storageId,
+    });
+  });
+
+  await expect(
+    asUser(t, adminId, async (client) => {
+      await client.mutation(api.dogs.create, {
+        ...baseDogInput,
+        microchip: `${FIXTURE_MICROCHIP}6`,
+        foto_perfil_storage_id: storageId,
+      });
+    }),
+  ).rejects.toThrow("Microchip deve ter exatamente 15 dígitos numéricos.");
+
+  const dogs = await t.run(async (ctx) => ctx.db.query("dogs").collect());
+  expect(dogs).toHaveLength(1);
+});
+
+test("changeStatus para a mesma situacao nao grava auditoria nem altera o animal", async () => {
+  const t = convexTest(schema, modules);
+  const adminId = await seedAdmin(t);
+  const storageId = await storeTestImage(t);
+
+  const dogId = await asUser(t, adminId, async (client) =>
+    client.mutation(api.dogs.create, {
+      ...baseDogInput,
+      microchip: FIXTURE_MICROCHIP,
+      foto_perfil_storage_id: storageId,
+    }),
+  );
+
+  const statusAudits = async () =>
+    t.run(async (ctx) =>
+      (await ctx.db.query("audit_logs").collect()).filter(
+        (log) => log.action === "dogs.change_status",
+      ),
+    );
+
+  await asUser(t, adminId, async (client) => {
+    await client.mutation(api.dogs.changeStatus, { dogId, status: "na_ong" });
+  });
+
+  expect(await statusAudits()).toHaveLength(0);
+  const unchanged = await t.run(async (ctx) => ctx.db.get(dogId));
+  expect(unchanged?.atualizado_em).toBeUndefined();
+
+  await asUser(t, adminId, async (client) => {
+    await client.mutation(api.dogs.changeStatus, { dogId, status: "adotado" });
+  });
+
+  const audits = await statusAudits();
+  expect(audits).toHaveLength(1);
+  expect(audits[0]?.metadata).toEqual({ from: "na_ong", to: "adotado" });
+});
