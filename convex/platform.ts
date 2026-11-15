@@ -8,7 +8,8 @@ import type { Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
 import { organizationDataValidator } from "./domain/validation/organizationDataValidator";
-import { isValidEmail, organizationStatusValidator } from "./domainValidators";
+import { Email } from "./domain/valueObjects/Email";
+import { organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
 import { hasTeamAccess, requirePlatformAdmin } from "./lib/auth";
 import { insertMembership, isMembershipEffective } from "./lib/memberships";
@@ -420,10 +421,7 @@ export const inviteFirstCoordinator = action({
       throw validationError("Nome do coordenador deve ter pelo menos 2 caracteres.");
     }
 
-    const email = args.email.trim().toLowerCase();
-    if (!isValidEmail(email)) {
-      throw validationError("Email inválido.");
-    }
+    const email = Email.create(args.email).value;
 
     const rawToken = generateRawToken();
 
