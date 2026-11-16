@@ -1,17 +1,46 @@
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { validationError } from "../../errors";
 import { Microchip } from "../valueObjects/Microchip";
 
-export type DogStatus =
-  | "na_ong"
-  | "adotado"
-  | "desaparecido"
-  | "falecido"
-  | "transferido"
-  | "comunitario";
+type SystemField = "_id" | "_creationTime";
+type ControlField =
+  | "organization_id"
+  | "criado_em"
+  | "criado_por"
+  | "atualizado_em"
+  | "atualizado_por";
 
-export type DogSpecies = "cao" | "gato";
-export type DogSex = "macho" | "femea";
-export type DogSize = "pequeno" | "medio" | "grande";
+/** Campos da tabela `dogs` que a entidade guarda. O compilador acusa campo novo no schema. */
+export type DogDocument = Omit<Doc<"dogs">, SystemField | ControlField>;
+
+export type DogStatus = DogDocument["status_atual"];
+export type DogSpecies = NonNullable<DogDocument["especie"]>;
+export type DogSex = DogDocument["sexo"];
+export type DogSize = DogDocument["porte"];
+
+/** O que a tela informa ao cadastrar: a situação começa em `na_ong` se vier vazia. */
+export type DogInput = Omit<DogDocument, "status_atual"> & {
+  status_atual?: DogStatus;
+};
+
+/** O que a tela informa ao editar. Campo opcional que não vem mantém o valor atual. */
+export type DogProfileChanges = Pick<
+  DogDocument,
+  "nome" | "especie" | "sexo" | "porte" | "castrado" | "vacinas_em_dia"
+> &
+  Partial<
+    Pick<
+      DogDocument,
+      | "data_nascimento_aproximada"
+      | "raca_aparente"
+      | "cor_pelagem"
+      | "caracteristicas_visuais"
+      | "caracteristicas_comportamentais"
+      | "condicoes_saude"
+      | "foto_perfil_storage_id"
+      | "observacoes"
+    >
+  >;
 
 export type DogProps = {
   nome: string;
@@ -33,31 +62,15 @@ export type DogProps = {
   observacoes?: string;
 };
 
-export type DogDocument = {
-  nome: string;
-  especie?: DogSpecies;
-  sexo: DogSex;
-  porte: DogSize;
-  status_atual: DogStatus;
-  microchip?: string;
-  data_nascimento_aproximada?: number;
-  raca_aparente?: string;
-  cor_pelagem?: string;
-  caracteristicas_visuais?: string;
-  caracteristicas_comportamentais?: string;
-  condicoes_saude?: string;
-  castrado: boolean;
-  vacinas_em_dia: boolean;
-  foto_perfil_storage_id?: Id<"_storage">;
-  pessoa_atual_id?: Id<"people">;
-  observacoes?: string;
-};
-
 export type StatusTransitionResult = {
   changed: boolean;
   previousStatus: DogStatus;
   currentStatus: DogStatus;
 };
+
+function clean(value: string | undefined): string | undefined {
+  return value?.trim() || undefined;
+}
 
 /**
  * Entidade de Domínio Dog (Animal).
@@ -90,27 +103,64 @@ export class Dog {
     this._statusAtual = props.statusAtual ?? "na_ong";
     this._microchip = props.microchip;
     this._dataNascimentoAproximada = props.dataNascimentoAproximada;
-    this._racaAparente = props.racaAparente?.trim() || undefined;
-    this._corPelagem = props.corPelagem?.trim() || undefined;
-    this._caracteristicasVisuais = props.caracteristicasVisuais?.trim() || undefined;
-    this._caracteristicasComportamentais =
-      props.caracteristicasComportamentais?.trim() || undefined;
-    this._condicoesSaude = props.condicoesSaude?.trim() || undefined;
+    this._racaAparente = clean(props.racaAparente);
+    this._corPelagem = clean(props.corPelagem);
+    this._caracteristicasVisuais = clean(props.caracteristicasVisuais);
+    this._caracteristicasComportamentais = clean(props.caracteristicasComportamentais);
+    this._condicoesSaude = clean(props.condicoesSaude);
     this._castrado = props.castrado;
     this._vacinasEmDia = props.vacinasEmDia;
     this._fotoPerfilStorageId = props.fotoPerfilStorageId;
     this._pessoaAtualId = props.pessoaAtualId;
-    this._observacoes = props.observacoes?.trim() || undefined;
+    this._observacoes = clean(props.observacoes);
   }
 
-  public static fromDocument(doc: Partial<DogDocument> & { nome: string; sexo: DogSex; porte: DogSize; castrado: boolean; vacinas_em_dia: boolean }): Dog {
+  /**
+   * Cria um animal novo, conferindo presença e formato na ordem de sempre:
+   * nome, foto de perfil (só no cadastro pela tela) e microchip.
+   * Quem cadastra pela tela exige a foto; a castração cria o animal sem ela.
+   */
+  public static create(
+    input: DogInput,
+    options: { requireProfilePhoto?: boolean } = {},
+  ): Dog {
+    if (!input.nome || !input.nome.trim()) {
+      throw validationError("Nome obrigatório.");
+    }
+    if (options.requireProfilePhoto && !input.foto_perfil_storage_id) {
+      throw validationError("Foto de perfil obrigatória.");
+    }
+
+    return new Dog({
+      nome: input.nome,
+      especie: input.especie,
+      sexo: input.sexo,
+      porte: input.porte,
+      statusAtual: input.status_atual,
+      microchip: input.microchip ? Microchip.create(input.microchip) : undefined,
+      dataNascimentoAproximada: input.data_nascimento_aproximada,
+      racaAparente: input.raca_aparente,
+      corPelagem: input.cor_pelagem,
+      caracteristicasVisuais: input.caracteristicas_visuais,
+      caracteristicasComportamentais: input.caracteristicas_comportamentais,
+      condicoesSaude: input.condicoes_saude,
+      castrado: input.castrado,
+      vacinasEmDia: input.vacinas_em_dia,
+      fotoPerfilStorageId: input.foto_perfil_storage_id,
+      pessoaAtualId: input.pessoa_atual_id,
+      observacoes: input.observacoes,
+    });
+  }
+
+  /** Reidrata o que está no banco, sem conferir o formato de novo. */
+  public static fromDocument(doc: DogDocument): Dog {
     return new Dog({
       nome: doc.nome,
       especie: doc.especie,
       sexo: doc.sexo,
       porte: doc.porte,
       statusAtual: doc.status_atual,
-      microchip: doc.microchip ? Microchip.create(doc.microchip) : undefined,
+      microchip: doc.microchip ? Microchip.fromPersisted(doc.microchip) : undefined,
       dataNascimentoAproximada: doc.data_nascimento_aproximada,
       racaAparente: doc.raca_aparente,
       corPelagem: doc.cor_pelagem,
@@ -126,7 +176,7 @@ export class Dog {
   }
 
   public toDocument(): DogDocument {
-    return {
+    const document = {
       nome: this._nome,
       especie: this._especie,
       sexo: this._sexo,
@@ -144,7 +194,50 @@ export class Dog {
       foto_perfil_storage_id: this._fotoPerfilStorageId,
       pessoa_atual_id: this._pessoaAtualId,
       observacoes: this._observacoes,
-    };
+    } satisfies Record<keyof DogDocument, unknown>;
+    return document;
+  }
+
+  /**
+   * Edição da ficha. O nome continua obrigatório; o microchip, a situação e a
+   * pessoa atual não mudam por aqui. Campo opcional que não vem mantém o atual.
+   */
+  public updateProfile(changes: DogProfileChanges): void {
+    if (!changes.nome || !changes.nome.trim()) {
+      throw validationError("Nome obrigatório.");
+    }
+
+    this._nome = changes.nome.trim();
+    this._especie = changes.especie;
+    this._sexo = changes.sexo;
+    this._porte = changes.porte;
+    this._castrado = changes.castrado;
+    this._vacinasEmDia = changes.vacinas_em_dia;
+
+    if (changes.data_nascimento_aproximada !== undefined) {
+      this._dataNascimentoAproximada = changes.data_nascimento_aproximada;
+    }
+    if (changes.raca_aparente !== undefined) {
+      this._racaAparente = clean(changes.raca_aparente);
+    }
+    if (changes.cor_pelagem !== undefined) {
+      this._corPelagem = clean(changes.cor_pelagem);
+    }
+    if (changes.caracteristicas_visuais !== undefined) {
+      this._caracteristicasVisuais = clean(changes.caracteristicas_visuais);
+    }
+    if (changes.caracteristicas_comportamentais !== undefined) {
+      this._caracteristicasComportamentais = clean(changes.caracteristicas_comportamentais);
+    }
+    if (changes.condicoes_saude !== undefined) {
+      this._condicoesSaude = clean(changes.condicoes_saude);
+    }
+    if (changes.foto_perfil_storage_id !== undefined) {
+      this._fotoPerfilStorageId = changes.foto_perfil_storage_id;
+    }
+    if (changes.observacoes !== undefined) {
+      this._observacoes = clean(changes.observacoes);
+    }
   }
 
   /**
