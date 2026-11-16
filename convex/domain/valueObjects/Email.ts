@@ -35,6 +35,11 @@ export class Email {
     return new Email(Email.normalize(raw));
   }
 
+  /** Reidrata um valor gravado sem aplicar novamente as regras de criação. */
+  public static fromPersisted(this: void, value: string): Email {
+    return new Email(value);
+  }
+
   public get value(): string {
     return this.normalizedValue;
   }
