@@ -1,12 +1,17 @@
 import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
+import { DogPhoto } from "./domain/entities/DogPhoto";
+import type { DogPhotoWriter } from "./domain/repositories/DogPhotoWriter";
+import { DogPhotoValidator } from "./domain/validation/DogPhotoValidator";
 import { forbidden, notFound } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { MAX_GALLERY_PHOTOS, validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { filePath, registerPrivateFile } from "./lib/privateFiles";
+import { DogPhotoRepository } from "./repositories/DogPhotoRepository";
+import { DogRepository } from "./repositories/DogRepository";
 
 const galleryPhotoValidator = v.object({
   _id: v.id("dog_photos"),
@@ -30,26 +35,22 @@ export const listByDog = orgQuery({
       throw forbidden();
     }
 
-    const dog = await ctx.db.get("dogs", args.dogId);
+    const dog = await DogRepository.fromContext(ctx, organizationId).findById(args.dogId);
     if (!dog) {
       throw notFound("Cao");
     }
 
-    const photos = await ctx.db
-      .query("dog_photos")
-      .withIndex("by_organization_and_dog", (q) =>
-        q.eq("organization_id", organizationId).eq("dog_id", args.dogId),
-      )
-      .order("desc")
-      .collect();
+    const photos = await DogPhotoRepository.fromContext(ctx, organizationId).listByDog(
+      args.dogId,
+    );
 
     const enriched = photos.map((photo) => ({
-        _id: photo._id,
-        dog_id: photo.dog_id,
-        storage_id: photo.storage_id,
-        url: filePath("dog_photo", photo._id),
-        descricao: photo.descricao,
-        criado_em: photo.criado_em,
+      _id: photo._id,
+      dog_id: photo.dog_id,
+      storage_id: photo.storage_id,
+      url: filePath("dog_photo", photo._id),
+      descricao: photo.descricao,
+      criado_em: photo.criado_em,
     }));
 
     return {
@@ -71,33 +72,24 @@ export const add = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "dogs.edit");
 
-    const dog = await ctx.db.get("dogs", args.dogId);
-    if (!dog) {
+    const current = await DogRepository.fromContext(ctx, organizationId).findById(
+      args.dogId,
+    );
+    if (!current) {
       throw notFound("Cao");
     }
 
     await validateImageStorage(ctx, args.storageId);
     await registerPrivateFile(ctx, organizationId, args.storageId, "dog_photo_asset");
 
-    const existing = await ctx.db
-      .query("dog_photos")
-      .withIndex("by_organization_and_dog", (q) =>
-        q.eq("organization_id", organizationId).eq("dog_id", args.dogId),
-      )
-      .collect();
-
-    if (existing.length >= MAX_GALLERY_PHOTOS) {
-      throw forbidden(`Limite de ${MAX_GALLERY_PHOTOS} fotos adicionais atingido.`);
-    }
-
-    const photoId = await ctx.db.insert("dog_photos", {
-      organization_id: organizationId,
+    const photo = DogPhoto.create({
       dog_id: args.dogId,
       storage_id: args.storageId,
-      descricao: args.descricao?.trim() || undefined,
-      criado_em: Date.now(),
-      criado_por: actor._id,
+      descricao: args.descricao,
     });
+    const repository = DogPhotoRepository.fromContext(ctx, organizationId);
+    const writer: DogPhotoWriter = new DogPhotoValidator(repository, repository);
+    const photoId = await writer.save(organizationId, photo, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -105,7 +97,7 @@ export const add = orgMutation({
       action: "dog_photos.add",
       entityType: "dog",
       entityId: args.dogId,
-      summary: `Foto adicionada ao cao ${dog.nome}`,
+      summary: `Foto adicionada ao cao ${current.nome}`,
     });
 
     return photoId;
