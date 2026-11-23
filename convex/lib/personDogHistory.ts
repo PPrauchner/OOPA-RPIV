@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { PersonDogLinkRepository } from "../repositories/PersonDogLinkRepository";
 import { validationError } from "../errors";
 
 export async function getVigenteHistory(
@@ -7,19 +8,9 @@ export async function getVigenteHistory(
   organizationId: Id<"organizations">,
   dogId: Id<"dogs">,
 ): Promise<Doc<"person_dog_history"> | null> {
-  const entries = await ctx.db
-    .query("person_dog_history")
-    .withIndex("by_organization_and_dog", (q) =>
-      q.eq("organization_id", organizationId).eq("dog_id", dogId),
-    )
-    .collect();
-
-  const vigentes = entries.filter((entry) => entry.fim === undefined);
-  if (vigentes.length > 1) {
-    throw validationError("Mais de um histórico vigente para o mesmo cão.");
-  }
-
-  return vigentes[0] ?? null;
+  const repo = PersonDogLinkRepository.fromContext(ctx, organizationId);
+  const vigente = await repo.getVigente(dogId);
+  return vigente ? vigente.document : null;
 }
 
 export async function closeVigenteHistory(
@@ -32,16 +23,8 @@ export async function closeVigenteHistory(
     occurrence_id_fim?: Id<"occurrences">;
   },
 ): Promise<void> {
-  const vigente = await getVigenteHistory(ctx, organizationId, dogId);
-  if (!vigente) {
-    return;
-  }
-
-  await ctx.db.patch(vigente._id, {
-    fim: args.fim,
-    tipo_fim: args.tipo_fim,
-    occurrence_id_fim: args.occurrence_id_fim,
-  });
+  const repo = PersonDogLinkRepository.fromContext(ctx, organizationId);
+  await repo.closeVigente(dogId, args);
 }
 
 export async function openHistory(
@@ -55,19 +38,8 @@ export async function openHistory(
     occurrence_id_inicio?: Id<"occurrences">;
   },
 ): Promise<Id<"person_dog_history">> {
-  const vigente = await getVigenteHistory(ctx, args.organization_id, args.dog_id);
-  if (vigente) {
-    throw validationError("Já existe histórico vigente para este cão.");
-  }
-
-  return await ctx.db.insert("person_dog_history", {
-    organization_id: args.organization_id,
-    dog_id: args.dog_id,
-    pessoa_id: args.pessoa_id,
-    inicio: args.inicio,
-    tipo_inicio: args.tipo_inicio,
-    occurrence_id_inicio: args.occurrence_id_inicio,
-  });
+  const repo = PersonDogLinkRepository.fromContext(ctx, args.organization_id);
+  return await repo.openLink(args);
 }
 
 export async function syncDogPersonFromHistory(
@@ -75,9 +47,10 @@ export async function syncDogPersonFromHistory(
   organizationId: Id<"organizations">,
   dogId: Id<"dogs">,
 ): Promise<void> {
-  const vigente = await getVigenteHistory(ctx, organizationId, dogId);
+  const repo = PersonDogLinkRepository.fromContext(ctx, organizationId);
+  const vigente = await repo.getVigente(dogId);
   await ctx.db.patch(dogId, {
-    pessoa_atual_id: vigente?.pessoa_id,
+    pessoa_atual_id: vigente?.link.pessoaId,
   });
 }
 
