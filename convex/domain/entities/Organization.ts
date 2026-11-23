@@ -1,9 +1,14 @@
-import type { Doc } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import { validationError } from "../../errors";
 import { Cnpj } from "../valueObjects/Cnpj";
 import { Email } from "../valueObjects/Email";
 import { Phone } from "../valueObjects/Phone";
 import { Slug } from "../valueObjects/Slug";
+import {
+  OrganizationProfile,
+  type OrganizationProfileDocument,
+  type OrganizationProfileInput,
+} from "./OrganizationProfile";
 
 type SystemField = "_id" | "_creationTime";
 type ControlField = "criado_em" | "criado_por" | "atualizado_em" | "atualizado_por";
@@ -14,6 +19,9 @@ type ControlField = "criado_em" | "criado_por" | "atualizado_em" | "atualizado_p
  * (regra 6 do PRD #147). Campos de controle (datas e autor) são da aplicação.
  */
 export type OrganizationDocument = Omit<Doc<"organizations">, SystemField | ControlField>;
+
+/** O documento como sai do banco: os campos de domínio e, se já gravado, o `_id`. */
+export type StoredOrganizationDocument = OrganizationDocument & { _id?: Id<"organizations"> };
 
 export type OrganizationStatus = OrganizationDocument["situacao"];
 
@@ -30,8 +38,15 @@ function optionalText(value: string | undefined): string | undefined {
   return value?.trim() || undefined;
 }
 
+/** O que mudou no agregado desde que foi carregado: é o que o repository grava. */
+export type OrganizationChanges = {
+  organization: boolean;
+  profile: boolean;
+};
+
 /**
- * «entity» A ONG cadastrada na plataforma (tabela `organizations`).
+ * «entity» Raiz do agregado Organization: a ONG cadastrada na plataforma
+ * (tabela `organizations`).
  *
  * Não existe em estado inválido: `create` confere presença e formato. Leitura
  * do banco (`fromDocument`) confia no que já está gravado e não revalida.
@@ -40,10 +55,14 @@ function optionalText(value: string | undefined): string | undefined {
  * guardados como foram digitados: é assim que o banco já guarda hoje, e o
  * comprovante mostra o texto gravado. Normalizar seria mudança de regra.
  *
- * A ficha cadastral e a marca (tabela `organization_settings`) são outra
- * entidade, `OrganizationProfile`: uma entidade por tabela.
+ * A ficha cadastral e a marca (tabela `organization_settings`) são a entidade
+ * interna `OrganizationProfile`: tabela e mapeadores próprios, mas só mudam
+ * pela raiz (`updateProfile`) e são gravadas pelo mesmo repository. Uma ONG
+ * pode não ter ficha: ela nasce quando o coordenador a salva pela primeira vez.
  */
 export class Organization {
+  /** Vazio até o primeiro `save`: a identidade é dada pelo banco. */
+  private readonly _id: Id<"organizations"> | undefined;
   private readonly _nome: string;
   private readonly _cidade: string;
   private readonly _slug: Slug;
@@ -51,8 +70,11 @@ export class Organization {
   private readonly _email: string | undefined;
   private readonly _telefone: string | undefined;
   private _situacao: OrganizationStatus;
+  private _profile: OrganizationProfile | undefined;
+  private readonly _changes: OrganizationChanges = { organization: false, profile: false };
 
   private constructor(
+    id: Id<"organizations"> | undefined,
     nome: string,
     cidade: string,
     slug: Slug,
@@ -60,7 +82,9 @@ export class Organization {
     email: string | undefined,
     telefone: string | undefined,
     situacao: OrganizationStatus,
+    profile: OrganizationProfile | undefined,
   ) {
+    this._id = id;
     this._nome = nome;
     this._cidade = cidade;
     this._slug = slug;
@@ -68,6 +92,7 @@ export class Organization {
     this._email = email;
     this._telefone = telefone;
     this._situacao = situacao;
+    this._profile = profile;
   }
 
   /**
@@ -97,12 +122,16 @@ export class Organization {
       Email.create(email);
     }
 
-    return new Organization(nome, cidade, slug, cnpj, email, telefone, "ativa");
+    return new Organization(undefined, nome, cidade, slug, cnpj, email, telefone, "ativa", undefined);
   }
 
-  /** Reidrata do banco sem revalidar (regra 4 do PRD #147). */
-  public static fromDocument(doc: OrganizationDocument): Organization {
+  /** Reidrata do banco sem revalidar (regra 4 do PRD #147), com a ficha, se houver. */
+  public static fromDocument(
+    doc: StoredOrganizationDocument,
+    profile?: OrganizationProfileDocument,
+  ): Organization {
     return new Organization(
+      doc._id,
       doc.nome,
       doc.cidade,
       Slug.fromPersisted(doc.slug),
@@ -110,6 +139,7 @@ export class Organization {
       doc.email,
       doc.telefone,
       doc.situacao,
+      profile ? OrganizationProfile.fromDocument(profile) : undefined,
     );
   }
 
@@ -139,6 +169,7 @@ export class Organization {
       throw validationError("A organização já está suspensa.");
     }
     this._situacao = "suspensa";
+    this._changes.organization = true;
   }
 
   public reactivate(): void {
@@ -146,6 +177,30 @@ export class Organization {
       throw validationError("A organização já está ativa.");
     }
     this._situacao = "ativa";
+    this._changes.organization = true;
+  }
+
+  /**
+   * Substitui a ficha cadastral. A nova ficha confere presença e formato;
+   * se recusar, a atual continua valendo.
+   */
+  public updateProfile(input: OrganizationProfileInput): OrganizationProfile {
+    this._profile = OrganizationProfile.create(input);
+    this._changes.profile = true;
+    return this._profile;
+  }
+
+  /** O que o repository precisa gravar numa ONG já carregada. */
+  public changes(): Readonly<OrganizationChanges> {
+    return this._changes;
+  }
+
+  public get profile(): OrganizationProfile | undefined {
+    return this._profile;
+  }
+
+  public get id(): Id<"organizations"> | undefined {
+    return this._id;
   }
 
   public get nome(): string {

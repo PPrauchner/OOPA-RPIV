@@ -1,14 +1,13 @@
 import { v, type Infer } from "convex/values";
 
 import { recordAudit } from "./audit";
-import { OrganizationProfile } from "./domain/entities/OrganizationProfile";
-import type { OrganizationProfileService } from "./domain/services/OrganizationProfileService";
-import { OrganizationProfileValidator } from "./domain/validation/OrganizationProfileValidator";
+import type { OrganizationWriter } from "./domain/repositories/OrganizationWriter";
+import { OrganizationValidator } from "./domain/validation/OrganizationValidator";
+import { notFound } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { validateImageStorage } from "./lib/storage";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { BairroRepository } from "./repositories/BairroRepository";
-import { OrganizationProfileRepository } from "./repositories/OrganizationProfileRepository";
 import { OrganizationRepository } from "./repositories/OrganizationRepository";
 
 const organizationValidator = v.object({
@@ -49,10 +48,10 @@ export const get = orgQuery({
   handler: async (ctx): Promise<Infer<typeof organizationValidator>> => {
     const { organization, organizationId } = ctx;
 
-    const record = await new OrganizationProfileRepository(ctx.db).findByOrganization(
-      organizationId,
-    );
-    if (!record) {
+    const repository = new OrganizationRepository(ctx.db);
+    const profile = (await repository.findById(organizationId))?.profile;
+    const summary = await repository.findProfileSummary(organizationId);
+    if (!profile || !summary) {
       return {
         _id: null,
         razao_social: organization.nome,
@@ -66,21 +65,21 @@ export const get = orgQuery({
       };
     }
 
-    const settings = record.profile.toDocument();
+    const settings = profile.toDocument();
     const bairro = settings.bairro_id
       ? await new BairroRepository(ctx.db).findById(settings.bairro_id)
       : null;
 
     return {
       ...settings,
-      _id: record.id,
+      _id: summary._id,
       bairro_nome: bairro?.nome ?? null,
       logo_url: settings.logo_storage_id
         ? await ctx.storage.getUrl(settings.logo_storage_id)
         : null,
       cor_marca: settings.cor_marca ?? null,
       cor_superficie: settings.cor_superficie ?? null,
-      atualizado_em: record.atualizadoEm,
+      atualizado_em: summary.atualizado_em,
     };
   },
 });
@@ -105,9 +104,7 @@ export const brand = orgQuery({
   handler: async (ctx) => {
     const { organization, organizationId } = ctx;
 
-    const profile = (
-      await new OrganizationProfileRepository(ctx.db).findByOrganization(organizationId)
-    )?.profile;
+    const profile = (await new OrganizationRepository(ctx.db).findById(organizationId))?.profile;
 
     return {
       nome_exibido: profile?.displayName(organization.nome) ?? organization.nome,
@@ -140,22 +137,31 @@ export const update = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "organization.manage");
 
-    // «controller»: entidade (presença e formato) → validator (CNPJ de outra
-    // ONG, bairro ativo) → repository (grava a linha única da ficha).
-    const profile = OrganizationProfile.create(args);
+    // «controller»: a ficha muda pela raiz do agregado (presença e formato) →
+    // validator (CNPJ de outra ONG, bairro ativo) → repository (grava a linha
+    // única da ficha; a linha da ONG não muda).
+    const repository = new OrganizationRepository(ctx.db);
+    const organization = await repository.findById(organizationId);
+    if (!organization) {
+      throw notFound("Organização");
+    }
+    const profile = organization.updateProfile(args);
 
     if (args.logo_storage_id) {
       await validateImageStorage(ctx, args.logo_storage_id);
     }
 
-    const service: OrganizationProfileService = new OrganizationProfileValidator(
-      {
-        organizations: new OrganizationRepository(ctx.db),
-        bairros: new BairroRepository(ctx.db),
-      },
-      new OrganizationProfileRepository(ctx.db),
+    const writer: OrganizationWriter = new OrganizationValidator(
+      repository,
+      new BairroRepository(ctx.db),
+      repository,
     );
-    const settingsId = await service.save(organizationId, profile, actor._id);
+    await writer.update(organization, actor._id);
+    const summary = await repository.findProfileSummary(organizationId);
+    if (!summary) {
+      throw new Error("A ficha da ONG não foi gravada.");
+    }
+    const settingsId = summary._id;
 
     await recordAudit(ctx, {
       organizationId,

@@ -1,10 +1,11 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { Organization } from "../domain/entities/Organization";
-import type { OrganizationService } from "../domain/services/OrganizationService";
+import type { OrganizationWriter } from "../domain/repositories/OrganizationWriter";
 import { OrganizationValidator } from "../domain/validation/OrganizationValidator";
 import { Slug } from "../domain/valueObjects";
 import { notFound, validationError } from "../errors";
+import { BairroRepository } from "../repositories/BairroRepository";
 import { OrganizationRepository, type OrganizationPatch } from "../repositories/OrganizationRepository";
 
 // Funções de infraestrutura que outros domínios (portal público, sessão,
@@ -42,14 +43,14 @@ export async function findOrganizationBySlug(
   ctx: OrganizationCtx,
   slug: string,
 ): Promise<Doc<"organizations"> | null> {
-  return (await new OrganizationRepository(ctx.db).findBySlug(slug))?.document ?? null;
+  return await new OrganizationRepository(ctx.db).findDocumentBySlug(slug);
 }
 
 export async function findOrganizationByCnpj(
   ctx: OrganizationCtx,
   cnpj: string,
 ): Promise<Doc<"organizations"> | null> {
-  return (await new OrganizationRepository(ctx.db).findByCnpj(cnpj))?.document ?? null;
+  return await new OrganizationRepository(ctx.db).findDocumentByCnpj(cnpj);
 }
 
 /**
@@ -98,8 +99,12 @@ export async function insertOrganization(
   input: NewOrganization,
 ): Promise<Id<"organizations">> {
   const repository = new OrganizationRepository(ctx.db);
-  const service: OrganizationService = new OrganizationValidator(repository, repository);
-  return await service.save(Organization.create(input), input.criado_por);
+  const writer: OrganizationWriter = new OrganizationValidator(
+    repository,
+    new BairroRepository(ctx.db),
+    repository,
+  );
+  return await writer.save(Organization.create(input), input.criado_por);
 }
 
 export async function patchOrganization(

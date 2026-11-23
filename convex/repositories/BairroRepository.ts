@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { DatabaseReader } from "../_generated/server";
-import type { BairroLookup } from "../domain/services/BairroLookup";
+import type { BairroLookup } from "../domain/repositories/BairroLookup";
 
 /**
  * «repository» Leitura de bairros. Por enquanto só o que a ficha da ONG usa;
