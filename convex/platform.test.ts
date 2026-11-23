@@ -401,3 +401,39 @@ test("suspender e reativar funcionam em ONG gravada com slug e CNPJ fora da regr
   const afterReactivate = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
   expect(afterReactivate?.situacao).toBe("ativa");
 });
+
+test("suspender e reativar não conferem unicidade nem regravam a linha: ONG legada com CNPJ repetido", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  // Duas linhas legadas com o mesmo CNPJ, gravadas antes da regra de unicidade.
+  const [organizationId] = await t.run(async (ctx) =>
+    Promise.all(
+      ["ONG Legada A", "ONG Legada B"].map((nome, index) =>
+        ctx.db.insert("organizations", {
+          nome,
+          cidade: "Bagé",
+          slug: `ong-legada-${index}`,
+          cnpj: VALID_CNPJ,
+          telefone: "51 3333 4444",
+          situacao: "ativa",
+          criado_em: Date.now(),
+        }),
+      ),
+    ),
+  );
+
+  await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.suspendOrganization, { organizationId }),
+  );
+  const afterSuspend = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
+  expect(afterSuspend?.situacao).toBe("suspensa");
+  // Só a situação muda: o resto da linha fica como estava.
+  expect(afterSuspend?.telefone).toBe("51 3333 4444");
+
+  await asUser(t, platformAdminId, async (client) =>
+    client.mutation(api.platform.reactivateOrganization, { organizationId }),
+  );
+  const afterReactivate = await t.run(async (ctx) => ctx.db.get("organizations", organizationId));
+  expect(afterReactivate?.situacao).toBe("ativa");
+});
