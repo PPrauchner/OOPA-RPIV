@@ -2,12 +2,12 @@ import type { Id } from "../../_generated/dataModel";
 import type { OrganizationProfile } from "../entities/OrganizationProfile";
 
 /**
- * «service» Contrato comum da cadeia de escrita da ficha da ONG. Implementado
+ * Contrato comum da cadeia de escrita da ficha da ONG. Implementado
  * por `OrganizationProfileValidator` e `OrganizationProfileRepository`.
  *
  * Uma ficha por ONG: `save` cria na primeira vez e atualiza nas seguintes.
  */
-export interface OrganizationProfileService {
+export interface OrganizationProfileWriter {
   save(
     organizationId: Id<"organizations">,
     profile: OrganizationProfile,

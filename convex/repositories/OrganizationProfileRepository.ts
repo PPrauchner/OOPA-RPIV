@@ -1,7 +1,7 @@
 import type { Id } from "../_generated/dataModel";
 import type { DatabaseReader, DatabaseWriter } from "../_generated/server";
 import { OrganizationProfile } from "../domain/entities/OrganizationProfile";
-import type { OrganizationProfileService } from "../domain/services/OrganizationProfileService";
+import type { OrganizationProfileWriter } from "../domain/repositories/OrganizationProfileWriter";
 
 export type OrganizationProfileRecord = {
   id: Id<"organization_settings">;
@@ -13,7 +13,7 @@ export type OrganizationProfileRecord = {
  * «repository» Único ponto que lê e grava `organization_settings`. Recebe o
  * `db` escopado da ONG ativa (regra 1 do PRD #147).
  */
-export class OrganizationProfileRepository implements OrganizationProfileService {
+export class OrganizationProfileRepository implements OrganizationProfileWriter {
   private readonly db: DatabaseReader | DatabaseWriter;
 
   constructor(db: DatabaseReader | DatabaseWriter) {

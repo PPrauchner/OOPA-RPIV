@@ -1,7 +1,8 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { DatabaseReader, DatabaseWriter } from "../_generated/server";
 import { Organization } from "../domain/entities/Organization";
-import type { OrganizationLookup, OrganizationService } from "../domain/services/OrganizationService";
+import type { OrganizationLookup } from "../domain/repositories/OrganizationLookup";
+import type { OrganizationWriter } from "../domain/repositories/OrganizationWriter";
 import { Cnpj } from "../domain/valueObjects/Cnpj";
 import { Slug } from "../domain/valueObjects/Slug";
 
@@ -38,7 +39,7 @@ function toRecord(document: Doc<"organizations">): OrganizationRecord {
  * administrador. É o último elo da cadeia de escrita: quando chega aqui, a
  * entidade e as regras já foram conferidas.
  */
-export class OrganizationRepository implements OrganizationService, OrganizationLookup {
+export class OrganizationRepository implements OrganizationWriter, OrganizationLookup {
   private readonly db: DatabaseReader | DatabaseWriter;
 
   constructor(db: DatabaseReader | DatabaseWriter) {

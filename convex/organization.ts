@@ -2,7 +2,7 @@ import { v, type Infer } from "convex/values";
 
 import { recordAudit } from "./audit";
 import { OrganizationProfile } from "./domain/entities/OrganizationProfile";
-import type { OrganizationProfileService } from "./domain/services/OrganizationProfileService";
+import type { OrganizationProfileWriter } from "./domain/repositories/OrganizationProfileWriter";
 import { OrganizationProfileValidator } from "./domain/validation/OrganizationProfileValidator";
 import { requirePermission } from "./lib/auth";
 import { validateImageStorage } from "./lib/storage";
@@ -148,14 +148,14 @@ export const update = orgMutation({
       await validateImageStorage(ctx, args.logo_storage_id);
     }
 
-    const service: OrganizationProfileService = new OrganizationProfileValidator(
+    const writer: OrganizationProfileWriter = new OrganizationProfileValidator(
       {
         organizations: new OrganizationRepository(ctx.db),
         bairros: new BairroRepository(ctx.db),
       },
       new OrganizationProfileRepository(ctx.db),
     );
-    const settingsId = await service.save(organizationId, profile, actor._id);
+    const settingsId = await writer.save(organizationId, profile, actor._id);
 
     await recordAudit(ctx, {
       organizationId,

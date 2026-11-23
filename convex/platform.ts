@@ -8,7 +8,7 @@ import type { Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
 import { Organization } from "./domain/entities/Organization";
-import type { OrganizationService } from "./domain/services/OrganizationService";
+import type { OrganizationWriter } from "./domain/repositories/OrganizationWriter";
 import { OrganizationValidator } from "./domain/validation/OrganizationValidator";
 import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
@@ -155,8 +155,8 @@ export const createOrganization = mutation({
     // o repository grava. Qualquer erro sobe como DomainError até a tela.
     const organization = Organization.create(args);
     const repository = new OrganizationRepository(ctx.db);
-    const service: OrganizationService = new OrganizationValidator(repository, repository);
-    const organizationId = await service.save(organization, actor._id);
+    const writer: OrganizationWriter = new OrganizationValidator(repository, repository);
+    const organizationId = await writer.save(organization, actor._id);
 
     // Provisionamento automático de catálogos padrão (RF37 / Issue #27)
     await provisionNewOrganization(ctx, organizationId);
@@ -189,8 +189,8 @@ export const suspendOrganization = mutation({
     }
     // A regra "não suspender o que já está suspenso" é da entidade.
     record.organization.suspend();
-    const service: OrganizationService = new OrganizationValidator(repository, repository);
-    await service.update(record.id, record.organization, actor._id);
+    const writer: OrganizationWriter = new OrganizationValidator(repository, repository);
+    await writer.update(record.id, record.organization, actor._id);
     return null;
   },
 });
@@ -501,8 +501,8 @@ export const reactivateOrganization = mutation({
       throw notFound("Organização");
     }
     record.organization.reactivate();
-    const service: OrganizationService = new OrganizationValidator(repository, repository);
-    await service.update(record.id, record.organization, actor._id);
+    const writer: OrganizationWriter = new OrganizationValidator(repository, repository);
+    await writer.update(record.id, record.organization, actor._id);
     return null;
   },
 });

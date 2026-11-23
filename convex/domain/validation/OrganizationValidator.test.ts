@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Id } from "../../_generated/dataModel";
 import { Organization } from "../entities/Organization";
-import type { OrganizationLookup, OrganizationService } from "../services/OrganizationService";
+import type { OrganizationLookup } from "../repositories/OrganizationLookup";
+import type { OrganizationWriter } from "../repositories/OrganizationWriter";
 import { OrganizationValidator } from "./OrganizationValidator";
 
 const ORG_ID = "organizations_1" as Id<"organizations">;
@@ -15,7 +16,7 @@ function lookup(found: { slug?: Id<"organizations">; cnpj?: Id<"organizations"> 
   };
 }
 
-function nextLink(): OrganizationService & {
+function nextLink(): OrganizationWriter & {
   save: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
 } {

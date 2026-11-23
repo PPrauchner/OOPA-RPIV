@@ -1,7 +1,7 @@
 import type { Id } from "../../_generated/dataModel";
 import { conflict, validationError } from "../../errors";
-import type { BairroLookup } from "../services/BairroLookup";
-import type { OrganizationLookup } from "../services/OrganizationService";
+import type { BairroLookup } from "../repositories/BairroLookup";
+import type { OrganizationLookup } from "../repositories/OrganizationLookup";
 import type { Cnpj } from "../valueObjects/Cnpj";
 import type { Slug } from "../valueObjects/Slug";
 import { DataValidator } from "./DataValidator";

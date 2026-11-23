@@ -1,7 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { Organization } from "../domain/entities/Organization";
-import type { OrganizationService } from "../domain/services/OrganizationService";
+import type { OrganizationWriter } from "../domain/repositories/OrganizationWriter";
 import { OrganizationValidator } from "../domain/validation/OrganizationValidator";
 import { Slug } from "../domain/valueObjects";
 import { notFound, validationError } from "../errors";
@@ -98,8 +98,8 @@ export async function insertOrganization(
   input: NewOrganization,
 ): Promise<Id<"organizations">> {
   const repository = new OrganizationRepository(ctx.db);
-  const service: OrganizationService = new OrganizationValidator(repository, repository);
-  return await service.save(Organization.create(input), input.criado_por);
+  const writer: OrganizationWriter = new OrganizationValidator(repository, repository);
+  return await writer.save(Organization.create(input), input.criado_por);
 }
 
 export async function patchOrganization(

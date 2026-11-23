@@ -1,6 +1,7 @@
 import type { Id } from "../../_generated/dataModel";
 import type { Organization } from "../entities/Organization";
-import type { OrganizationLookup, OrganizationService } from "../services/OrganizationService";
+import type { OrganizationLookup } from "../repositories/OrganizationLookup";
+import type { OrganizationWriter } from "../repositories/OrganizationWriter";
 import type { DataValidator } from "./DataValidator";
 import { organizationDataValidator, type OrganizationRulesInput } from "./organizationDataValidator";
 
@@ -12,11 +13,11 @@ import { organizationDataValidator, type OrganizationRulesInput } from "./organi
  * elo — em produção, o `OrganizationRepository`. Se uma regra falha, lança o
  * `DomainError` e o próximo elo nunca é chamado: nada é gravado.
  */
-export class OrganizationValidator implements OrganizationService {
+export class OrganizationValidator implements OrganizationWriter {
   private readonly rules: DataValidator<OrganizationRulesInput>;
-  private readonly next: OrganizationService;
+  private readonly next: OrganizationWriter;
 
-  constructor(organizations: OrganizationLookup, next: OrganizationService) {
+  constructor(organizations: OrganizationLookup, next: OrganizationWriter) {
     this.rules = organizationDataValidator(organizations);
     this.next = next;
   }

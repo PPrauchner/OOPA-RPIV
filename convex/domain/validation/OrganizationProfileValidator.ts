@@ -1,8 +1,8 @@
 import type { Id } from "../../_generated/dataModel";
 import type { OrganizationProfile } from "../entities/OrganizationProfile";
-import type { BairroLookup } from "../services/BairroLookup";
-import type { OrganizationProfileService } from "../services/OrganizationProfileService";
-import type { OrganizationLookup } from "../services/OrganizationService";
+import type { BairroLookup } from "../repositories/BairroLookup";
+import type { OrganizationProfileWriter } from "../repositories/OrganizationProfileWriter";
+import type { OrganizationLookup } from "../repositories/OrganizationLookup";
 import type { DataValidator } from "./DataValidator";
 import { organizationDataValidator, type OrganizationRulesInput } from "./organizationDataValidator";
 
@@ -11,13 +11,13 @@ import { organizationDataValidator, type OrganizationRulesInput } from "./organi
  * pode ser o de outra ONG, e o bairro precisa estar ativo. Se passar, entrega
  * ao próximo elo (`OrganizationProfileRepository`).
  */
-export class OrganizationProfileValidator implements OrganizationProfileService {
+export class OrganizationProfileValidator implements OrganizationProfileWriter {
   private readonly rules: DataValidator<OrganizationRulesInput>;
-  private readonly next: OrganizationProfileService;
+  private readonly next: OrganizationProfileWriter;
 
   constructor(
     lookups: { organizations: OrganizationLookup; bairros: BairroLookup },
-    next: OrganizationProfileService,
+    next: OrganizationProfileWriter,
   ) {
     this.rules = organizationDataValidator(lookups.organizations, lookups.bairros);
     this.next = next;
