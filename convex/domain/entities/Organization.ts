@@ -1,5 +1,6 @@
 import type { Doc } from "../../_generated/dataModel";
 import { validationError } from "../../errors";
+import { optionalText } from "../shared/optionalText";
 import { Cnpj } from "../valueObjects/Cnpj";
 import { Email } from "../valueObjects/Email";
 import { Phone } from "../valueObjects/Phone";
@@ -25,10 +26,6 @@ export type NewOrganizationInput = {
   email?: string;
   telefone?: string;
 };
-
-function optionalText(value: string | undefined): string | undefined {
-  return value?.trim() || undefined;
-}
 
 /**
  * «entity» A ONG cadastrada na plataforma (tabela `organizations`).
