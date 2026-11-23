@@ -1,9 +1,9 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type { DatabaseReader, DatabaseWriter } from "../_generated/server";
 import { Organization } from "../domain/entities/Organization";
 import type { OrganizationLookup, OrganizationService } from "../domain/services/OrganizationService";
 import { Cnpj } from "../domain/valueObjects/Cnpj";
 import { Slug } from "../domain/valueObjects/Slug";
+import { type DbReader, type DbWriter, requireWriter } from "./database";
 
 /** Uma ONG lida do banco: a entidade, mais o documento para quem precisa dos campos de controle. */
 export type OrganizationRecord = {
@@ -39,9 +39,9 @@ function toRecord(document: Doc<"organizations">): OrganizationRecord {
  * entidade e as regras já foram conferidas.
  */
 export class OrganizationRepository implements OrganizationService, OrganizationLookup {
-  private readonly db: DatabaseReader | DatabaseWriter;
+  private readonly db: DbReader | DbWriter;
 
-  constructor(db: DatabaseReader | DatabaseWriter) {
+  constructor(db: DbReader | DbWriter) {
     this.db = db;
   }
 
@@ -85,7 +85,7 @@ export class OrganizationRepository implements OrganizationService, Organization
   }
 
   async save(organization: Organization, actorId?: Id<"users">): Promise<Id<"organizations">> {
-    return await this.writer().insert("organizations", {
+    return await requireWriter(this.db, "OrganizationRepository").insert("organizations", {
       ...organization.toDocument(),
       criado_em: Date.now(),
       criado_por: actorId,
@@ -97,8 +97,25 @@ export class OrganizationRepository implements OrganizationService, Organization
     organization: Organization,
     actorId?: Id<"users">,
   ): Promise<void> {
-    await this.writer().patch(id, {
+    await requireWriter(this.db, "OrganizationRepository").patch(id, {
       ...organization.toDocument(),
+      atualizado_em: Date.now(),
+      atualizado_por: actorId,
+    });
+  }
+
+  /**
+   * Grava só a situação. Suspender e reativar não mexem em slug nem CNPJ, então
+   * não passam pelas regras de unicidade nem regravam a linha inteira: uma ONG
+   * antiga com CNPJ repetido continua podendo ser suspensa e reativada.
+   */
+  async updateStatus(
+    id: Id<"organizations">,
+    organization: Organization,
+    actorId?: Id<"users">,
+  ): Promise<void> {
+    await requireWriter(this.db, "OrganizationRepository").patch(id, {
+      situacao: organization.situacao,
       atualizado_em: Date.now(),
       atualizado_por: actorId,
     });
@@ -110,17 +127,10 @@ export class OrganizationRepository implements OrganizationService, Organization
     patch: OrganizationPatch,
     actorId?: Id<"users">,
   ): Promise<void> {
-    await this.writer().patch(id, {
+    await requireWriter(this.db, "OrganizationRepository").patch(id, {
       ...patch,
       atualizado_em: Date.now(),
       atualizado_por: actorId,
     });
-  }
-
-  private writer(): DatabaseWriter {
-    if (!("insert" in this.db)) {
-      throw new Error("OrganizationRepository aberto só para leitura: quem chamou é uma query.");
-    }
-    return this.db;
   }
 }

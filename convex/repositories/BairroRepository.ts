@@ -1,15 +1,15 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type { DatabaseReader } from "../_generated/server";
 import type { BairroLookup } from "../domain/services/BairroLookup";
+import type { DbReader } from "./database";
 
 /**
  * «repository» Leitura de bairros. Por enquanto só o que a ficha da ONG usa;
  * a fatia de Pessoas + bairros completa este repository.
  */
 export class BairroRepository implements BairroLookup {
-  private readonly db: DatabaseReader;
+  private readonly db: DbReader;
 
-  constructor(db: DatabaseReader) {
+  constructor(db: DbReader) {
     this.db = db;
   }
 
