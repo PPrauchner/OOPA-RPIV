@@ -42,14 +42,14 @@ export async function findOrganizationBySlug(
   ctx: OrganizationCtx,
   slug: string,
 ): Promise<Doc<"organizations"> | null> {
-  return (await new OrganizationRepository(ctx.db).findBySlug(slug))?.document ?? null;
+  return await new OrganizationRepository(ctx.db).findDocumentBySlug(slug);
 }
 
 export async function findOrganizationByCnpj(
   ctx: OrganizationCtx,
   cnpj: string,
 ): Promise<Doc<"organizations"> | null> {
-  return (await new OrganizationRepository(ctx.db).findByCnpj(cnpj))?.document ?? null;
+  return await new OrganizationRepository(ctx.db).findDocumentByCnpj(cnpj);
 }
 
 /**

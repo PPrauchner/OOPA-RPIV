@@ -29,6 +29,9 @@ function nextLink(): OrganizationWriter & {
 const org = () =>
   Organization.create({ nome: "ONG", cidade: "Alegrete", slug: "ong-ok", cnpj: "11222333000181" });
 
+const storedOrg = () =>
+  Organization.fromDocument({ ...org().toDocument(), _id: ORG_ID });
+
 // O contrato da Cadeia de Responsabilidade entre camadas: o validator só
 // entrega ao próximo elo (o repository, em produção) quando as regras passam.
 describe("OrganizationValidator", () => {
@@ -58,8 +61,7 @@ describe("OrganizationValidator", () => {
   it("na edição, a própria ONG não conta como duplicata", async () => {
     const next = nextLink();
     await new OrganizationValidator(lookup({ slug: ORG_ID, cnpj: ORG_ID }), next).update(
-      ORG_ID,
-      org(),
+      storedOrg(),
     );
     expect(next.update).toHaveBeenCalledTimes(1);
   });

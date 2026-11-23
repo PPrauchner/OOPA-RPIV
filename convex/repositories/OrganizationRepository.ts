@@ -1,17 +1,17 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { DatabaseReader, DatabaseWriter } from "../_generated/server";
-import { Organization } from "../domain/entities/Organization";
+import { Organization, type OrganizationDocument } from "../domain/entities/Organization";
 import type { OrganizationLookup } from "../domain/repositories/OrganizationLookup";
 import type { OrganizationWriter } from "../domain/repositories/OrganizationWriter";
 import { Cnpj } from "../domain/valueObjects/Cnpj";
 import { Slug } from "../domain/valueObjects/Slug";
 
-/** Uma ONG lida do banco: a entidade, mais o documento para quem precisa dos campos de controle. */
-export type OrganizationRecord = {
-  id: Id<"organizations">;
-  document: Doc<"organizations">;
-  organization: Organization;
-};
+/**
+ * Projeção para a listagem do console da plataforma: os campos de domínio e os
+ * de controle que a tela mostra. Não é a entidade; é leitura de tela.
+ */
+export type OrganizationSummary = OrganizationDocument &
+  Pick<Doc<"organizations">, "_id" | "_creationTime" | "criado_em">;
 
 /**
  * O que uma ONG já criada pode mudar por fora da entidade (seeds e testes).
@@ -25,10 +25,6 @@ export type OrganizationPatch = {
   telefone?: string;
   situacao?: Doc<"organizations">["situacao"];
 };
-
-function toRecord(document: Doc<"organizations">): OrganizationRecord {
-  return { id: document._id, document, organization: Organization.fromDocument(document) };
-}
 
 /**
  * «repository» Único ponto que lê e grava a tabela `organizations`.
@@ -46,43 +42,50 @@ export class OrganizationRepository implements OrganizationWriter, OrganizationL
     this.db = db;
   }
 
-  async findById(id: Id<"organizations">): Promise<OrganizationRecord | null> {
+  async findById(id: Id<"organizations">): Promise<Organization | null> {
     const document = await this.db.get("organizations", id);
-    return document ? toRecord(document) : null;
+    return document ? Organization.fromDocument(document) : null;
   }
 
-  async findBySlug(slug: string): Promise<OrganizationRecord | null> {
-    const document = await this.db
+  /** Projeção: o documento cru, para quem precisa dos campos de controle (portal, sessão, seeds). */
+  async findDocumentBySlug(slug: string): Promise<Doc<"organizations"> | null> {
+    return await this.db
       .query("organizations")
       .withIndex("by_slug", (q) => q.eq("slug", Slug.normalize(slug)))
       .unique();
-    return document ? toRecord(document) : null;
   }
 
-  async findByCnpj(cnpj: string): Promise<OrganizationRecord | null> {
+  /** Projeção: o documento cru da ONG com este CNPJ. */
+  async findDocumentByCnpj(cnpj: string): Promise<Doc<"organizations"> | null> {
     const normalized = Cnpj.normalize(cnpj);
     if (!normalized) {
       return null;
     }
-    const document = await this.db
+    return await this.db
       .query("organizations")
       .withIndex("by_cnpj", (q) => q.eq("cnpj", normalized))
       .unique();
-    return document ? toRecord(document) : null;
   }
 
   /** Todas as ONGs, da mais nova para a mais antiga. */
-  async list(): Promise<OrganizationRecord[]> {
+  async listSummaries(): Promise<OrganizationSummary[]> {
     const documents = await this.db.query("organizations").collect();
-    return documents.sort((a, b) => b.criado_em - a.criado_em).map(toRecord);
+    return documents
+      .sort((a, b) => b.criado_em - a.criado_em)
+      .map((document) => ({
+        ...Organization.fromDocument(document).toDocument(),
+        _id: document._id,
+        _creationTime: document._creationTime,
+        criado_em: document.criado_em,
+      }));
   }
 
   async findIdBySlug(slug: Slug): Promise<Id<"organizations"> | null> {
-    return (await this.findBySlug(slug.value))?.id ?? null;
+    return (await this.findDocumentBySlug(slug.value))?._id ?? null;
   }
 
   async findIdByCnpj(cnpj: Cnpj): Promise<Id<"organizations"> | null> {
-    return (await this.findByCnpj(cnpj.value))?.id ?? null;
+    return (await this.findDocumentByCnpj(cnpj.value))?._id ?? null;
   }
 
   async save(organization: Organization, actorId?: Id<"users">): Promise<Id<"organizations">> {
@@ -93,12 +96,11 @@ export class OrganizationRepository implements OrganizationWriter, OrganizationL
     });
   }
 
-  async update(
-    id: Id<"organizations">,
-    organization: Organization,
-    actorId?: Id<"users">,
-  ): Promise<void> {
-    await this.writer().patch(id, {
+  async update(organization: Organization, actorId?: Id<"users">): Promise<void> {
+    if (!organization.id) {
+      throw new Error("OrganizationRepository.update recebeu uma ONG que nunca foi gravada.");
+    }
+    await this.writer().patch(organization.id, {
       ...organization.toDocument(),
       atualizado_em: Date.now(),
       atualizado_por: actorId,

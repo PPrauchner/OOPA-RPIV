@@ -111,20 +111,14 @@ export const listOrganizations = query({
   handler: async (ctx) => {
     await requirePlatformAdmin(ctx);
 
-    const records = await new OrganizationRepository(ctx.db).list();
+    const summaries = await new OrganizationRepository(ctx.db).listSummaries();
 
     return await Promise.all(
-      records.map(async ({ id, document, organization }) => {
+      summaries.map(async (summary) => ({
+        ...summary,
         // O coordenador vem de vínculos e convites (domínio de usuários, fora da fatia 0).
-        const coordenador = await getOrganizationCoordinator(ctx, id);
-        return {
-          ...organization.toDocument(),
-          _id: id,
-          _creationTime: document._creationTime,
-          criado_em: document.criado_em,
-          coordenador,
-        };
-      }),
+        coordenador: await getOrganizationCoordinator(ctx, summary._id),
+      })),
     );
   },
 });
@@ -183,14 +177,14 @@ export const suspendOrganization = mutation({
     const actor = await requirePlatformAdmin(ctx);
 
     const repository = new OrganizationRepository(ctx.db);
-    const record = await repository.findById(args.organizationId);
-    if (!record) {
+    const organization = await repository.findById(args.organizationId);
+    if (!organization) {
       throw notFound("Organização");
     }
     // A regra "não suspender o que já está suspenso" é da entidade.
-    record.organization.suspend();
+    organization.suspend();
     const writer: OrganizationWriter = new OrganizationValidator(repository, repository);
-    await writer.update(record.id, record.organization, actor._id);
+    await writer.update(organization, actor._id);
     return null;
   },
 });
@@ -496,13 +490,13 @@ export const reactivateOrganization = mutation({
     const actor = await requirePlatformAdmin(ctx);
 
     const repository = new OrganizationRepository(ctx.db);
-    const record = await repository.findById(args.organizationId);
-    if (!record) {
+    const organization = await repository.findById(args.organizationId);
+    if (!organization) {
       throw notFound("Organização");
     }
-    record.organization.reactivate();
+    organization.reactivate();
     const writer: OrganizationWriter = new OrganizationValidator(repository, repository);
-    await writer.update(record.id, record.organization, actor._id);
+    await writer.update(organization, actor._id);
     return null;
   },
 });

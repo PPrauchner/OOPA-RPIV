@@ -1,4 +1,4 @@
-import type { Doc } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import { validationError } from "../../errors";
 import { Cnpj } from "../valueObjects/Cnpj";
 import { Email } from "../valueObjects/Email";
@@ -14,6 +14,9 @@ type ControlField = "criado_em" | "criado_por" | "atualizado_em" | "atualizado_p
  * (regra 6 do PRD #147). Campos de controle (datas e autor) são da aplicação.
  */
 export type OrganizationDocument = Omit<Doc<"organizations">, SystemField | ControlField>;
+
+/** O documento como sai do banco: os campos de domínio e, se já gravado, o `_id`. */
+export type StoredOrganizationDocument = OrganizationDocument & { _id?: Id<"organizations"> };
 
 export type OrganizationStatus = OrganizationDocument["situacao"];
 
@@ -44,6 +47,8 @@ function optionalText(value: string | undefined): string | undefined {
  * entidade, `OrganizationProfile`: uma entidade por tabela.
  */
 export class Organization {
+  /** Vazio até o primeiro `save`: a identidade é dada pelo banco. */
+  private readonly _id: Id<"organizations"> | undefined;
   private readonly _nome: string;
   private readonly _cidade: string;
   private readonly _slug: Slug;
@@ -53,6 +58,7 @@ export class Organization {
   private _situacao: OrganizationStatus;
 
   private constructor(
+    id: Id<"organizations"> | undefined,
     nome: string,
     cidade: string,
     slug: Slug,
@@ -61,6 +67,7 @@ export class Organization {
     telefone: string | undefined,
     situacao: OrganizationStatus,
   ) {
+    this._id = id;
     this._nome = nome;
     this._cidade = cidade;
     this._slug = slug;
@@ -97,12 +104,13 @@ export class Organization {
       Email.create(email);
     }
 
-    return new Organization(nome, cidade, slug, cnpj, email, telefone, "ativa");
+    return new Organization(undefined, nome, cidade, slug, cnpj, email, telefone, "ativa");
   }
 
   /** Reidrata do banco sem revalidar (regra 4 do PRD #147). */
-  public static fromDocument(doc: OrganizationDocument): Organization {
+  public static fromDocument(doc: StoredOrganizationDocument): Organization {
     return new Organization(
+      doc._id,
       doc.nome,
       doc.cidade,
       Slug.fromPersisted(doc.slug),
@@ -146,6 +154,10 @@ export class Organization {
       throw validationError("A organização já está ativa.");
     }
     this._situacao = "ativa";
+  }
+
+  public get id(): Id<"organizations"> | undefined {
+    return this._id;
   }
 
   public get nome(): string {

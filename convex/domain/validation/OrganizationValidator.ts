@@ -27,12 +27,12 @@ export class OrganizationValidator implements OrganizationWriter {
     return await this.next.save(organization, actorId);
   }
 
-  async update(
-    id: Id<"organizations">,
-    organization: Organization,
-    actorId?: Id<"users">,
-  ): Promise<void> {
-    await this.rules.validate({ slug: organization.slug, cnpj: organization.cnpj, ownId: id });
-    await this.next.update(id, organization, actorId);
+  async update(organization: Organization, actorId?: Id<"users">): Promise<void> {
+    await this.rules.validate({
+      slug: organization.slug,
+      cnpj: organization.cnpj,
+      ownId: organization.id,
+    });
+    await this.next.update(organization, actorId);
   }
 }
