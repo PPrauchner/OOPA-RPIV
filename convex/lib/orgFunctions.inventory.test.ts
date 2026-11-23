@@ -29,7 +29,6 @@ const EXCECOES_DECLARADAS: Record<string, string[]> = {
     "suspendOrganization",
     "reactivateOrganization",
   ],
-  "devSeeds.ts": ["seedDev"],
 };
 
 // O Vite normaliza as chaves em relação a este arquivo: `convex/x.ts` vira
