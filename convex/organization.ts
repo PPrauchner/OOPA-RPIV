@@ -1,11 +1,12 @@
 import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
-import { BrandColor, Cnpj } from "./domain/valueObjects";
-import { organizationDataValidator } from "./domain/validation/organizationDataValidator";
+import { OrganizationSettings } from "./domain/entities/OrganizationSettings";
+import { OrganizationSettingsValidator } from "./domain/validation/OrganizationValidator";
 import { requirePermission } from "./lib/auth";
 import { validateImageStorage } from "./lib/storage";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import { OrganizationRepository } from "./repositories/OrganizationRepository";
 
 const organizationValidator = v.object({
   /** `null` enquanto a ONG nao salvou a propria ficha cadastral. */
@@ -44,11 +45,9 @@ export const get = orgQuery({
   returns: organizationValidator,
   handler: async (ctx) => {
     const { organization, organizationId } = ctx;
+    const repo = new OrganizationRepository(ctx.db);
 
-    const settings = await ctx.db
-      .query("organization_settings")
-      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
-      .unique();
+    const settings = await repo.findSettingsDocByOrgId(organizationId);
     if (!settings) {
       return {
         _id: null,
@@ -64,7 +63,7 @@ export const get = orgQuery({
     }
 
     const bairro = settings.bairro_id
-      ? await ctx.db.get("bairros", settings.bairro_id)
+      ? await repo.findBairroById(settings.bairro_id)
       : null;
 
     return {
@@ -111,11 +110,9 @@ export const brand = orgQuery({
   }),
   handler: async (ctx) => {
     const { organization, organizationId } = ctx;
+    const repo = new OrganizationRepository(ctx.db);
 
-    const settings = await ctx.db
-      .query("organization_settings")
-      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
-      .unique();
+    const settings = await repo.findSettingsDocByOrgId(organizationId);
 
     return {
       nome_exibido: settings?.nome_fantasia?.trim() || organization.nome,
@@ -150,54 +147,31 @@ export const update = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "organization.manage");
 
-    const validator = organizationDataValidator(ctx, "settings_update", { excludeOrgId: organizationId });
-    await validator.validate(args);
-
-    const razaoSocial = args.razao_social.trim();
-    const cnpj = Cnpj.normalize(args.cnpj);
-    const corMarca = args.cor_marca?.trim()
-      ? BrandColor.normalize(args.cor_marca)
-      : undefined;
-    const corSuperficie = args.cor_superficie?.trim()
-      ? BrandColor.normalize(args.cor_superficie)
-      : undefined;
-
     if (args.logo_storage_id) {
       await validateImageStorage(ctx, args.logo_storage_id);
     }
 
-    const payload = {
-      organization_id: organizationId,
-      razao_social: razaoSocial,
-      nome_fantasia: args.nome_fantasia?.trim() || undefined,
-      cnpj,
-      inscricao_estadual: args.inscricao_estadual?.trim() || undefined,
-      endereco_logradouro: args.endereco_logradouro?.trim() || undefined,
-      endereco_numero: args.endereco_numero?.trim() || undefined,
-      endereco_complemento: args.endereco_complemento?.trim() || undefined,
-      endereco_cep: args.endereco_cep?.trim() || undefined,
-      bairro_id: args.bairro_id,
-      telefone: args.telefone?.trim() || undefined,
-      email: args.email?.trim() || undefined,
-      logo_storage_id: args.logo_storage_id,
-      cor_marca: corMarca,
-      cor_superficie: corSuperficie,
-      atualizado_em: Date.now(),
-      atualizado_por: actor._id,
-    };
+    const settings = OrganizationSettings.create({
+      organizationId,
+      razaoSocial: args.razao_social,
+      nomeFantasia: args.nome_fantasia,
+      cnpj: args.cnpj,
+      inscricaoEstadual: args.inscricao_estadual,
+      enderecoLogradouro: args.endereco_logradouro,
+      enderecoNumero: args.endereco_numero,
+      enderecoComplemento: args.endereco_complemento,
+      enderecoCep: args.endereco_cep,
+      bairroId: args.bairro_id,
+      telefone: args.telefone,
+      email: args.email,
+      logoStorageId: args.logo_storage_id,
+      corMarca: args.cor_marca,
+      corSuperficie: args.cor_superficie,
+    });
 
-    // Uma linha por ONG: a ficha cadastral e da organizacao, nao do sistema.
-    const existing = await ctx.db
-      .query("organization_settings")
-      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
-      .unique();
-    const settingsId = existing
-      ? existing._id
-      : await ctx.db.insert("organization_settings", payload);
-
-    if (existing) {
-      await ctx.db.patch(existing._id, payload);
-    }
+    const repo = new OrganizationRepository(ctx.db);
+    const service = new OrganizationSettingsValidator(repo, repo);
+    const settingsId = await service.save(settings, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -205,7 +179,7 @@ export const update = orgMutation({
       action: "organization.update",
       entityType: "organization_settings",
       entityId: settingsId,
-      summary: `Dados da ONG atualizados: ${razaoSocial}`,
+      summary: `Dados da ONG atualizados: ${settings.razaoSocial}`,
     });
 
     return settingsId;
