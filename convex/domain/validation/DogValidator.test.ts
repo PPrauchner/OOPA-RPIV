@@ -31,10 +31,17 @@ function stored(microchip?: string) {
   return Dog.fromDocument({ ...base, _id: DOG_ID, status_atual: "na_ong", microchip });
 }
 
-function lookup(found: Id<"dogs"> | null = null): DogLookup & {
+function lookup(
+  found: Id<"dogs"> | null = null,
+  personFound: boolean = true,
+): DogLookup & {
   findIdByMicrochip: ReturnType<typeof vi.fn>;
+  personExists: ReturnType<typeof vi.fn>;
 } {
-  return { findIdByMicrochip: vi.fn(() => Promise.resolve(found)) };
+  return {
+    findIdByMicrochip: vi.fn(() => Promise.resolve(found)),
+    personExists: vi.fn(() => Promise.resolve(personFound)),
+  };
 }
 
 function nextLink(): DogWriter & {
@@ -99,7 +106,7 @@ describe("DogValidator", () => {
     expect(next.update).toHaveBeenCalledWith(edited, ACTOR_ID);
   });
 
-  it("mudar a situação entrega ao próximo elo, sem consultar o banco", async () => {
+  it("mudar a situação entrega ao próximo elo, sem consultar o microchip", async () => {
     const next = nextLink();
     const dogs = lookup(OTHER_DOG_ID);
     const current = stored("123456789012345");
@@ -109,6 +116,21 @@ describe("DogValidator", () => {
     expect(dogs.findIdByMicrochip).not.toHaveBeenCalled();
     expect(next.updateStatus).toHaveBeenCalledTimes(1);
     expect(next.updateStatus).toHaveBeenCalledWith(current, ACTOR_ID);
+  });
+
+  it("recusa guardião que não existe na ONG ativa", async () => {
+    const next = nextLink();
+    const dogs = lookup(null, false);
+    const current = stored();
+    current.transferCustody("people_invalida" as Id<"people">, {
+      em: Date.now(),
+      tipo: "Adoção",
+    });
+
+    await expect(new DogValidator(dogs, next).update(current, ACTOR_ID)).rejects.toThrow(
+      "Pessoa não encontrada.",
+    );
+    expect(next.update).not.toHaveBeenCalled();
   });
 });
 

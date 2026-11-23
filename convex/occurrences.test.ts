@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -383,4 +383,205 @@ test("listAll oculta categoria de risco de quem nao tem read_legal", async () =>
     }),
   );
   expect(asAdmin.page).toHaveLength(2);
+});
+
+describe("Efeitos de Ocorrência na Guarda e Situação do Animal (Fatia B / #168)", () => {
+  it("Transferência de Tutor atualiza guardião e fecha guarda anterior", async () => {
+    const t = convexTest(schema, modules);
+    await ensureSeeds(t);
+    const adminId = await seedAdmin(t);
+    const dogId = await seedDog(t, adminId);
+    const tutor1 = await seedPerson(t, adminId);
+    const tutor2 = await asUser(t, adminId, (c) =>
+      c.mutation(api.people.create, { nome_completo: "Tutor Dois", cpf: "52998224725" }),
+    );
+    const transferTypeId = await getTypeId(t, adminId, "Transferência de Tutor");
+
+    // Inicia com Tutor 1
+    const adocaoTypeId = await getTypeId(t, adminId, "Adoção");
+    await asUser(t, adminId, (c) =>
+      c.mutation(api.occurrences.create, {
+        dogId,
+        occurrenceTypeId: adocaoTypeId,
+        descricao: "Primeira adocao",
+        data_ocorrencia: 1000,
+        photo_storage_ids: [],
+        new_pessoa_id: tutor1,
+      }),
+    );
+
+    // Transfere para Tutor 2
+    await asUser(t, adminId, (c) =>
+      c.mutation(api.occurrences.create, {
+        dogId,
+        occurrenceTypeId: transferTypeId,
+        descricao: "Transferencia formalizada",
+        data_ocorrencia: 2000,
+        photo_storage_ids: [],
+        new_pessoa_id: tutor2,
+      }),
+    );
+
+    const dog = await t.run((ctx) => ctx.db.get("dogs", dogId));
+    const histories = await t.run((ctx) =>
+      ctx.db
+        .query("person_dog_history")
+        .withIndex("by_organization_and_dog", (q) =>
+          q.eq("organization_id", dog!.organization_id).eq("dog_id", dogId),
+        )
+        .collect(),
+    );
+
+    expect(dog?.pessoa_atual_id).toBe(tutor2);
+    expect(dog?.status_atual).toBe("adotado");
+    const vigentes = histories.filter((h) => h.fim === undefined);
+    expect(vigentes).toHaveLength(1);
+    expect(vigentes[0].pessoa_id).toBe(tutor2);
+    const encerradas = histories.filter((h) => h.fim !== undefined);
+    expect(encerradas).toHaveLength(1);
+    expect(encerradas[0].pessoa_id).toBe(tutor1);
+    expect(encerradas[0].fim).toBe(2000);
+  });
+
+  it("Devolução a ONG encerra a guarda e define status_atual como na_ong", async () => {
+    const t = convexTest(schema, modules);
+    await ensureSeeds(t);
+    const adminId = await seedAdmin(t);
+    const dogId = await seedDog(t, adminId);
+    const tutorId = await seedPerson(t, adminId);
+    const storageId = await storeTestImage(t);
+    const adocaoTypeId = await getTypeId(t, adminId, "Adoção");
+    const devolucaoTypeId = await getTypeId(t, adminId, "Devolução a ONG");
+
+    await asUser(t, adminId, (c) =>
+      c.mutation(api.occurrences.create, {
+        dogId,
+        occurrenceTypeId: adocaoTypeId,
+        descricao: "Adocao",
+        data_ocorrencia: 1000,
+        photo_storage_ids: [],
+        new_pessoa_id: tutorId,
+      }),
+    );
+
+    await asUser(t, adminId, (c) =>
+      c.mutation(api.occurrences.create, {
+        dogId,
+        occurrenceTypeId: devolucaoTypeId,
+        descricao: "Devolucao a ONG",
+        data_ocorrencia: 2000,
+        photo_storage_ids: [storageId],
+      }),
+    );
+
+    const dog = await t.run((ctx) => ctx.db.get("dogs", dogId));
+    const histories = await t.run((ctx) =>
+      ctx.db
+        .query("person_dog_history")
+        .withIndex("by_organization_and_dog", (q) =>
+          q.eq("organization_id", dog!.organization_id).eq("dog_id", dogId),
+        )
+        .collect(),
+    );
+
+    expect(dog?.pessoa_atual_id).toBeUndefined();
+    expect(dog?.status_atual).toBe("na_ong");
+    expect(histories.filter((h) => h.fim === undefined)).toHaveLength(0);
+    expect(histories[0].fim).toBe(2000);
+    expect(histories[0].tipo_fim).toBe("Devolução a ONG");
+  });
+
+  it("Óbito encerra a guarda vigente e define status_atual como falecido", async () => {
+    const t = convexTest(schema, modules);
+    await ensureSeeds(t);
+    const adminId = await seedAdmin(t);
+    const dogId = await seedDog(t, adminId);
+    const tutorId = await seedPerson(t, adminId);
+    const adocaoTypeId = await getTypeId(t, adminId, "Adoção");
+    const obitoTypeId = await getTypeId(t, adminId, "Óbito");
+
+    await asUser(t, adminId, (c) =>
+      c.mutation(api.occurrences.create, {
+        dogId,
+        occurrenceTypeId: adocaoTypeId,
+        descricao: "Adocao",
+        data_ocorrencia: 1000,
+        photo_storage_ids: [],
+        new_pessoa_id: tutorId,
+      }),
+    );
+
+    await asUser(t, adminId, (c) =>
+      c.mutation(api.occurrences.create, {
+        dogId,
+        occurrenceTypeId: obitoTypeId,
+        descricao: "Falecimento",
+        data_ocorrencia: 3000,
+        photo_storage_ids: [],
+      }),
+    );
+
+    const dog = await t.run((ctx) => ctx.db.get("dogs", dogId));
+    const histories = await t.run((ctx) =>
+      ctx.db
+        .query("person_dog_history")
+        .withIndex("by_organization_and_dog", (q) =>
+          q.eq("organization_id", dog!.organization_id).eq("dog_id", dogId),
+        )
+        .collect(),
+    );
+
+    expect(dog?.pessoa_atual_id).toBeUndefined();
+    expect(dog?.status_atual).toBe("falecido");
+    expect(histories.filter((h) => h.fim === undefined)).toHaveLength(0);
+    expect(histories[0].fim).toBe(3000);
+    expect(histories[0].tipo_fim).toBe("Óbito");
+  });
+
+  it("Abandono Suspeito encerra a guarda vigente", async () => {
+    const t = convexTest(schema, modules);
+    await ensureSeeds(t);
+    const adminId = await seedAdmin(t);
+    const dogId = await seedDog(t, adminId);
+    const tutorId = await seedPerson(t, adminId);
+    const storageId = await storeTestImage(t);
+    const adocaoTypeId = await getTypeId(t, adminId, "Adoção");
+    const abandonoTypeId = await getTypeId(t, adminId, "Abandono Suspeito");
+
+    await asUser(t, adminId, (c) =>
+      c.mutation(api.occurrences.create, {
+        dogId,
+        occurrenceTypeId: adocaoTypeId,
+        descricao: "Adocao",
+        data_ocorrencia: 1000,
+        photo_storage_ids: [],
+        new_pessoa_id: tutorId,
+      }),
+    );
+
+    await asUser(t, adminId, (c) =>
+      c.mutation(api.occurrences.create, {
+        dogId,
+        occurrenceTypeId: abandonoTypeId,
+        descricao: "Suspeita de abandono",
+        data_ocorrencia: 4000,
+        photo_storage_ids: [storageId],
+      }),
+    );
+
+    const dog = await t.run((ctx) => ctx.db.get("dogs", dogId));
+    const histories = await t.run((ctx) =>
+      ctx.db
+        .query("person_dog_history")
+        .withIndex("by_organization_and_dog", (q) =>
+          q.eq("organization_id", dog!.organization_id).eq("dog_id", dogId),
+        )
+        .collect(),
+    );
+
+    expect(dog?.pessoa_atual_id).toBeUndefined();
+    expect(histories.filter((h) => h.fim === undefined)).toHaveLength(0);
+    expect(histories[0].fim).toBe(4000);
+    expect(histories[0].tipo_fim).toBe("Abandono Suspeito");
+  });
 });

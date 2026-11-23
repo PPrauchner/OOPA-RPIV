@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import { validationError } from "../../errors";
 import { Microchip } from "../valueObjects/Microchip";
+import { Custody } from "./Custody";
 
 type SystemField = "_id" | "_creationTime";
 type ControlField =
@@ -64,6 +65,12 @@ export type DogProps = {
   fotoPerfilStorageId?: Id<"_storage">;
   pessoaAtualId?: Id<"people">;
   observacoes?: string;
+  vigenteCustody?: Custody;
+};
+
+export type DogChanges = {
+  dog: boolean;
+  custody: boolean;
 };
 
 export type StatusTransitionResult = {
@@ -100,6 +107,10 @@ export class Dog {
   private _fotoPerfilStorageId?: Id<"_storage">;
   private _pessoaAtualId?: Id<"people">;
   private _observacoes?: string;
+  private _vigenteCustody?: Custody;
+  private _closedCustody?: Custody;
+  private _openedCustody?: Custody;
+  private readonly _changes: DogChanges = { dog: false, custody: false };
 
   public constructor(props: DogProps) {
     this._id = props.id;
@@ -120,6 +131,17 @@ export class Dog {
     this._fotoPerfilStorageId = props.fotoPerfilStorageId;
     this._pessoaAtualId = props.pessoaAtualId;
     this._observacoes = clean(props.observacoes);
+
+    if (props.vigenteCustody) {
+      if (!props.vigenteCustody.isVigente()) {
+        throw validationError("Apenas uma guarda vigente pode ser carregada no cão.");
+      }
+      if (this._pessoaAtualId && this._pessoaAtualId !== props.vigenteCustody.pessoaId) {
+        throw validationError("O guardião do cão deve ser a pessoa da guarda vigente.");
+      }
+      this._pessoaAtualId = props.vigenteCustody.pessoaId;
+      this._vigenteCustody = props.vigenteCustody;
+    }
   }
 
   /**
@@ -160,7 +182,7 @@ export class Dog {
   }
 
   /** Reidrata o que está no banco, sem conferir o formato de novo. */
-  public static fromDocument(doc: StoredDogDocument): Dog {
+  public static fromDocument(doc: StoredDogDocument, vigenteCustody?: Custody): Dog {
     return new Dog({
       id: doc._id,
       nome: doc.nome,
@@ -180,6 +202,7 @@ export class Dog {
       fotoPerfilStorageId: doc.foto_perfil_storage_id,
       pessoaAtualId: doc.pessoa_atual_id,
       observacoes: doc.observacoes,
+      vigenteCustody,
     });
   }
 
@@ -221,6 +244,7 @@ export class Dog {
     this._porte = changes.porte;
     this._castrado = changes.castrado;
     this._vacinasEmDia = changes.vacinas_em_dia;
+    this._changes.dog = true;
 
     if (changes.data_nascimento_aproximada !== undefined) {
       this._dataNascimentoAproximada = changes.data_nascimento_aproximada;
@@ -249,6 +273,66 @@ export class Dog {
   }
 
   /**
+   * Transfere a guarda do animal para uma pessoa.
+   * Encerra a guarda vigente anterior (se houver), abre a nova e atualiza
+   * o guardião atual para a nova pessoa nesta só operação.
+   */
+  public transferCustody(
+    pessoaId: Id<"people">,
+    params: {
+      em: number;
+      tipo: string;
+      ocorrencia?: Id<"occurrences">;
+    },
+  ): void {
+    if (this._vigenteCustody) {
+      this._vigenteCustody.close({
+        em: params.em,
+        tipo: params.tipo,
+        ocorrencia: params.ocorrencia,
+      });
+      this._closedCustody = this._vigenteCustody;
+    }
+
+    const newCustody = Custody.open({
+      dogId: this._id,
+      pessoaId,
+      inicio: params.em,
+      tipoInicio: params.tipo,
+      occurrenceIdInicio: params.ocorrencia,
+    });
+
+    this._vigenteCustody = newCustody;
+    this._openedCustody = newCustody;
+    this._pessoaAtualId = pessoaId;
+    this._changes.dog = true;
+    this._changes.custody = true;
+  }
+
+  /**
+   * Encerra a guarda vigente sem abrir outra (ex.: devolução à ONG, óbito).
+   * O guardião atual passa a ser indefinido.
+   */
+  public endCustody(params: {
+    em: number;
+    tipo: string;
+    ocorrencia?: Id<"occurrences">;
+  }): void {
+    if (this._vigenteCustody) {
+      this._vigenteCustody.close({
+        em: params.em,
+        tipo: params.tipo,
+        ocorrencia: params.ocorrencia,
+      });
+      this._closedCustody = this._vigenteCustody;
+      this._vigenteCustody = undefined;
+      this._changes.custody = true;
+    }
+    this._pessoaAtualId = undefined;
+    this._changes.dog = true;
+  }
+
+  /**
    * Transição de situação do animal.
    * Se a nova situação for idêntica à atual, informa que não houve mudança
    * para evitar gravação desnecessária no banco e poluição do log de auditoria.
@@ -264,11 +348,28 @@ export class Dog {
     }
 
     this._statusAtual = newStatus;
+    this._changes.dog = true;
     return {
       changed: true,
       previousStatus: previous,
       currentStatus: newStatus,
     };
+  }
+
+  public get vigenteCustody(): Custody | undefined {
+    return this._vigenteCustody;
+  }
+
+  public get closedCustody(): Custody | undefined {
+    return this._closedCustody;
+  }
+
+  public get openedCustody(): Custody | undefined {
+    return this._openedCustody;
+  }
+
+  public changes(): Readonly<DogChanges> {
+    return this._changes;
   }
 
   public get id(): Id<"dogs"> | undefined {

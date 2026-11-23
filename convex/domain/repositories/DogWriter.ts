@@ -14,8 +14,8 @@ import type { Dog } from "../entities/Dog";
  */
 export interface DogWriter {
   save(organizationId: Id<"organizations">, dog: Dog, actorId: Id<"users">): Promise<Id<"dogs">>;
-  /** Grava a ficha inteira (edição). */
-  update(dog: Dog, actorId: Id<"users">): Promise<void>;
-  /** Grava só a situação, sem tocar no resto da ficha. */
-  updateStatus(dog: Dog, actorId: Id<"users">): Promise<void>;
+  /** Grava a ficha inteira (edição) e quaisquer alterações de guarda. */
+  update(dog: Dog, actorId?: Id<"users">): Promise<void>;
+  /** Grava só a situação e guarda, sem tocar no resto da ficha. */
+  updateStatus(dog: Dog, actorId?: Id<"users">): Promise<void>;
 }
