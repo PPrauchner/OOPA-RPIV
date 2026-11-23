@@ -14,6 +14,7 @@ import { isValidEmail, organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
 import { hasTeamAccess, requirePlatformAdmin } from "./lib/auth";
 import { insertMembership, isMembershipEffective } from "./lib/memberships";
+import { BairroRepository } from "./repositories/BairroRepository";
 import { OrganizationRepository } from "./repositories/OrganizationRepository";
 import { generateRawToken, hashToken, INVITE_TTL_MS } from "./lib/tokens";
 import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
@@ -149,7 +150,11 @@ export const createOrganization = mutation({
     // o repository grava. Qualquer erro sobe como DomainError até a tela.
     const organization = Organization.create(args);
     const repository = new OrganizationRepository(ctx.db);
-    const writer: OrganizationWriter = new OrganizationValidator(repository, repository);
+    const writer: OrganizationWriter = new OrganizationValidator(
+      repository,
+      new BairroRepository(ctx.db),
+      repository,
+    );
     const organizationId = await writer.save(organization, actor._id);
 
     // Provisionamento automático de catálogos padrão (RF37 / Issue #27)
@@ -183,7 +188,11 @@ export const suspendOrganization = mutation({
     }
     // A regra "não suspender o que já está suspenso" é da entidade.
     organization.suspend();
-    const writer: OrganizationWriter = new OrganizationValidator(repository, repository);
+    const writer: OrganizationWriter = new OrganizationValidator(
+      repository,
+      new BairroRepository(ctx.db),
+      repository,
+    );
     await writer.update(organization, actor._id);
     return null;
   },
@@ -495,7 +504,11 @@ export const reactivateOrganization = mutation({
       throw notFound("Organização");
     }
     organization.reactivate();
-    const writer: OrganizationWriter = new OrganizationValidator(repository, repository);
+    const writer: OrganizationWriter = new OrganizationValidator(
+      repository,
+      new BairroRepository(ctx.db),
+      repository,
+    );
     await writer.update(organization, actor._id);
     return null;
   },

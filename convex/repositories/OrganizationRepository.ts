@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { DatabaseReader, DatabaseWriter } from "../_generated/server";
 import { Organization, type OrganizationDocument } from "../domain/entities/Organization";
+import type { OrganizationProfile } from "../domain/entities/OrganizationProfile";
 import type { OrganizationLookup } from "../domain/repositories/OrganizationLookup";
 import type { OrganizationWriter } from "../domain/repositories/OrganizationWriter";
 import { Cnpj } from "../domain/valueObjects/Cnpj";
@@ -26,14 +27,26 @@ export type OrganizationPatch = {
   situacao?: Doc<"organizations">["situacao"];
 };
 
+/** Projeção dos campos de controle da ficha, para a tela de configurações. */
+export type OrganizationProfileSummary = {
+  _id: Id<"organization_settings">;
+  atualizado_em?: number;
+};
+
 /**
- * «repository» Único ponto que lê e grava a tabela `organizations`.
+ * «repository» Do agregado Organization: único ponto que lê e grava as
+ * tabelas `organizations` (a raiz) e `organization_settings` (a ficha).
  *
  * Recebe o `db` pronto de quem chama e nunca obtém um por conta própria
  * (regra 1 do PRD #147): numa função escopada (`orgQuery`/`orgMutation`) ele
  * já vem com o isolamento por ONG; no console da plataforma, é o `db` do
  * administrador. É o último elo da cadeia de escrita: quando chega aqui, a
  * entidade e as regras já foram conferidas.
+ *
+ * Numa ONG já gravada, `update` grava só a tabela que mudou (`changes()`): a
+ * ONG não pode alterar a própria linha em `organizations` (regra de isolamento
+ * em `lib/rowLevelSecurity.ts`), e a ficha não ganha data de atualização
+ * quando a plataforma só suspende a ONG.
  */
 export class OrganizationRepository implements OrganizationWriter, OrganizationLookup {
   private readonly db: DatabaseReader | DatabaseWriter;
@@ -44,7 +57,19 @@ export class OrganizationRepository implements OrganizationWriter, OrganizationL
 
   async findById(id: Id<"organizations">): Promise<Organization | null> {
     const document = await this.db.get("organizations", id);
-    return document ? Organization.fromDocument(document) : null;
+    if (!document) {
+      return null;
+    }
+    const profile = await this.findProfileDocument(id);
+    return Organization.fromDocument(document, profile ?? undefined);
+  }
+
+  /** Projeção: os campos de controle da ficha, ou `null` se a ONG ainda não salvou a dela. */
+  async findProfileSummary(
+    organizationId: Id<"organizations">,
+  ): Promise<OrganizationProfileSummary | null> {
+    const document = await this.findProfileDocument(organizationId);
+    return document ? { _id: document._id, atualizado_em: document.atualizado_em } : null;
   }
 
   /** Projeção: o documento cru, para quem precisa dos campos de controle (portal, sessão, seeds). */
@@ -89,22 +114,33 @@ export class OrganizationRepository implements OrganizationWriter, OrganizationL
   }
 
   async save(organization: Organization, actorId?: Id<"users">): Promise<Id<"organizations">> {
-    return await this.writer().insert("organizations", {
+    const id = await this.writer().insert("organizations", {
       ...organization.toDocument(),
       criado_em: Date.now(),
       criado_por: actorId,
     });
+    if (organization.profile) {
+      await this.saveProfile(id, organization.profile, actorId);
+    }
+    return id;
   }
 
   async update(organization: Organization, actorId?: Id<"users">): Promise<void> {
-    if (!organization.id) {
+    const id = organization.id;
+    if (!id) {
       throw new Error("OrganizationRepository.update recebeu uma ONG que nunca foi gravada.");
     }
-    await this.writer().patch(organization.id, {
-      ...organization.toDocument(),
-      atualizado_em: Date.now(),
-      atualizado_por: actorId,
-    });
+    const changes = organization.changes();
+    if (changes.organization) {
+      await this.writer().patch(id, {
+        ...organization.toDocument(),
+        atualizado_em: Date.now(),
+        atualizado_por: actorId,
+      });
+    }
+    if (changes.profile && organization.profile) {
+      await this.saveProfile(id, organization.profile, actorId);
+    }
   }
 
   /** Atalho para seeds e testes que mudam um campo sem passar pela entidade. */
@@ -118,6 +154,35 @@ export class OrganizationRepository implements OrganizationWriter, OrganizationL
       atualizado_em: Date.now(),
       atualizado_por: actorId,
     });
+  }
+
+  private async findProfileDocument(
+    organizationId: Id<"organizations">,
+  ): Promise<Doc<"organization_settings"> | null> {
+    return await this.db
+      .query("organization_settings")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
+      .unique();
+  }
+
+  /** Uma ficha por ONG: cria na primeira vez, atualiza nas seguintes. */
+  private async saveProfile(
+    organizationId: Id<"organizations">,
+    profile: OrganizationProfile,
+    actorId?: Id<"users">,
+  ): Promise<void> {
+    const payload = {
+      organization_id: organizationId,
+      ...profile.toDocument(),
+      atualizado_em: Date.now(),
+      atualizado_por: actorId,
+    };
+    const existing = await this.findProfileDocument(organizationId);
+    if (existing) {
+      await this.writer().patch(existing._id, payload);
+      return;
+    }
+    await this.writer().insert("organization_settings", payload);
   }
 
   private writer(): DatabaseWriter {

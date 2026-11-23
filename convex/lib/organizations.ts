@@ -5,6 +5,7 @@ import type { OrganizationWriter } from "../domain/repositories/OrganizationWrit
 import { OrganizationValidator } from "../domain/validation/OrganizationValidator";
 import { Slug } from "../domain/valueObjects";
 import { notFound, validationError } from "../errors";
+import { BairroRepository } from "../repositories/BairroRepository";
 import { OrganizationRepository, type OrganizationPatch } from "../repositories/OrganizationRepository";
 
 // Funções de infraestrutura que outros domínios (portal público, sessão,
@@ -98,7 +99,11 @@ export async function insertOrganization(
   input: NewOrganization,
 ): Promise<Id<"organizations">> {
   const repository = new OrganizationRepository(ctx.db);
-  const writer: OrganizationWriter = new OrganizationValidator(repository, repository);
+  const writer: OrganizationWriter = new OrganizationValidator(
+    repository,
+    new BairroRepository(ctx.db),
+    repository,
+  );
   return await writer.save(Organization.create(input), input.criado_por);
 }
 

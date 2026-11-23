@@ -163,6 +163,20 @@ describe("Entidade Organization e Value Objects (Cnpj, Slug, BrandColor)", () =>
       expect(org.isOperational()).toBe(true);
       expect(() => org.reactivate()).toThrow("A organização já está ativa.");
     });
+
+    it("altera a ficha pela raiz: ONG sem ficha passa a ter, e ficha inválida não substitui a atual", () => {
+      const org = Organization.fromDocument(sampleOrgDoc);
+      expect(org.profile).toBeUndefined();
+
+      org.updateProfile({ razao_social: "  Associação Amigos  ", cnpj: "11.222.333/0001-81" });
+      expect(org.profile?.razaoSocial).toBe("Associação Amigos");
+      expect(org.profile?.cnpj.value).toBe("11222333000181");
+
+      expect(() => org.updateProfile({ razao_social: " ", cnpj: "11222333000181" })).toThrow(
+        "Razão social obrigatória.",
+      );
+      expect(org.profile?.razaoSocial).toBe("Associação Amigos");
+    });
   });
 
   describe("OrganizationProfile", () => {

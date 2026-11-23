@@ -37,6 +37,69 @@ describe("OrganizationRepository", () => {
     });
   });
 
+  it("criar ONG com ficha grava raiz e ficha numa operação, e findById devolve as duas", async () => {
+    const t = convexTest(schema, modules);
+    const organization = newOrganization();
+    const profile = organization.updateProfile({
+      razao_social: "Associação Patinhas do Sul",
+      cnpj: "11.444.777/0001-61",
+      cor_marca: "#A8651F",
+    });
+
+    await t.run(async (ctx) => {
+      const repository = new OrganizationRepository(ctx.db);
+      const id = await repository.save(organization);
+      const found = await repository.findById(id);
+
+      expect(found?.toDocument()).toEqual(organization.toDocument());
+      expect(found?.profile?.toDocument()).toEqual(profile.toDocument());
+    });
+  });
+
+  it("update grava a ficha alterada pela raiz e mantém a ONG", async () => {
+    const t = convexTest(schema, modules);
+
+    await t.run(async (ctx) => {
+      const repository = new OrganizationRepository(ctx.db);
+      const id = await repository.save(newOrganization());
+      const loaded = await repository.findById(id);
+      if (!loaded) {
+        throw new Error("ONG gravada não foi encontrada.");
+      }
+      const profile = loaded.updateProfile({
+        razao_social: "Associação Patinhas do Sul",
+        cnpj: "11444777000161",
+      });
+      await repository.update(loaded);
+
+      const found = await repository.findById(id);
+      expect(found?.profile?.toDocument()).toEqual(profile.toDocument());
+      expect(found?.toDocument()).toEqual(newOrganization().toDocument());
+    });
+  });
+
+  it("update grava só o que mudou: suspender a ONG não regrava a ficha", async () => {
+    const t = convexTest(schema, modules);
+
+    await t.run(async (ctx) => {
+      const repository = new OrganizationRepository(ctx.db);
+      const organization = newOrganization();
+      organization.updateProfile({ razao_social: "Associação Patinhas do Sul", cnpj: "11444777000161" });
+      const id = await repository.save(organization);
+      const before = await repository.findProfileSummary(id);
+
+      const loaded = await repository.findById(id);
+      if (!loaded) {
+        throw new Error("ONG gravada não foi encontrada.");
+      }
+      loaded.suspend();
+      await repository.update(loaded);
+
+      expect((await repository.findById(id))?.situacao).toBe("suspensa");
+      expect(await repository.findProfileSummary(id)).toEqual(before);
+    });
+  });
+
   it("carrega uma ONG antiga com slug fora do formato atual sem lançar", async () => {
     const t = convexTest(schema, modules);
 
