@@ -2,17 +2,23 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 
 import type { Doc } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
+import { CastrationRequest } from "./domain/entities/CastrationRequest";
+import type { CastrationWriter } from "./domain/repositories/CastrationWriter";
+import type { DogWriter } from "./domain/repositories/DogWriter";
+import { CastrationValidator } from "./domain/validation/CastrationValidator";
+import { DogValidator } from "./domain/validation/DogValidator";
 import {
   castrationAnimalDescricaoValidator,
   castrationStatusValidator,
 } from "./domainValidators";
-import { forbidden, notFound, validationError } from "./errors";
+import { forbidden, notFound } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { hasPermission } from "./permissions";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import { CastrationRepository } from "./repositories/CastrationRepository";
+import { DogRepository } from "./repositories/DogRepository";
 
 const castrationSummaryValidator = v.object({
   _id: v.id("castration_requests"),
@@ -28,20 +34,20 @@ const castrationSummaryValidator = v.object({
 });
 
 async function enrichCastration(
-  ctx: Pick<QueryCtx, "db">,
+  repository: CastrationRepository,
   request: Doc<"castration_requests">,
 ) {
-  const [pessoa, dog] = await Promise.all([
-    ctx.db.get("people", request.pessoa_id),
-    request.dog_id ? ctx.db.get("dogs", request.dog_id) : null,
+  const [pessoaNome, dogNome] = await Promise.all([
+    repository.findPersonName(request.pessoa_id),
+    request.dog_id ? repository.findDogName(request.dog_id) : undefined,
   ]);
 
   return {
     _id: request._id,
     pessoa_id: request.pessoa_id,
-    pessoa_nome: pessoa?.nome_completo,
+    pessoa_nome: pessoaNome,
     dog_id: request.dog_id,
-    dog_nome: dog?.nome,
+    dog_nome: dogNome,
     animal_descricao: request.animal_descricao,
     data_solicitacao: request.data_solicitacao,
     data_agendada: request.data_agendada,
@@ -62,44 +68,19 @@ export const create = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "castration.create");
 
-    const pessoa = await ctx.db.get("people", args.pessoa_id);
-    if (!pessoa) {
-      throw notFound("Pessoa");
-    }
+    const request = CastrationRequest.create(args, Date.now());
+    const repository = CastrationRepository.fromContext(ctx, organizationId);
+    const writer: CastrationWriter = new CastrationValidator(repository, repository);
+    const castrationId = await writer.save(organizationId, request, actor._id);
 
-    if (args.dog_id) {
-      const dog = await ctx.db.get("dogs", args.dog_id);
-      if (!dog) {
-        throw notFound("Cão");
-      }
-    }
-
-    const now = Date.now();
-    const castrationId = await ctx.db.insert("castration_requests", {
-      organization_id: organizationId,
-      pessoa_id: args.pessoa_id,
-      dog_id: args.dog_id,
-      animal_descricao: {
-        nome: args.animal_descricao.nome?.trim() || undefined,
-        especie: args.animal_descricao.especie,
-        porte: args.animal_descricao.porte,
-        sexo: args.animal_descricao.sexo,
-        cor: args.animal_descricao.cor?.trim() || undefined,
-      },
-      data_solicitacao: now,
-      status: "aguardando",
-      observacoes: args.observacoes?.trim() || undefined,
-      criado_por: actor._id,
-      criado_em: now,
-    });
-
+    const pessoaNome = await repository.findPersonName(args.pessoa_id);
     await recordAudit(ctx, {
       organizationId,
       actorUserId: actor._id,
       action: "castration.create",
       entityType: "castration_request",
       entityId: castrationId,
-      summary: `Solicitação de castração registrada para ${pessoa.nome_completo}`,
+      summary: `Solicitação de castração registrada para ${pessoaNome ?? ""}`,
     });
 
     return castrationId;
@@ -116,12 +97,17 @@ export const updateDataSolicitacao = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "castration.manage");
 
-    const request = await ctx.db.get("castration_requests", args.castrationId);
-    if (!request) {
+    const repository = CastrationRepository.fromContext(ctx, organizationId);
+    const current = await repository.findById(args.castrationId);
+    if (!current) {
       throw notFound("Solicitação de castração");
     }
 
-    await ctx.db.patch(args.castrationId, { data_solicitacao: args.data_solicitacao });
+    const request = current;
+    const previousDate = request.dataSolicitacao;
+    request.reorder(args.data_solicitacao);
+    const writer: CastrationWriter = new CastrationValidator(repository, repository);
+    await writer.update(request);
 
     await recordAudit(ctx, {
       organizationId,
@@ -131,7 +117,7 @@ export const updateDataSolicitacao = orgMutation({
       entityId: args.castrationId,
       summary: "Posição na fila de castração reordenada",
       metadata: {
-        data_anterior: request.data_solicitacao,
+        data_anterior: previousDate,
         data_nova: args.data_solicitacao,
       },
     });
@@ -151,26 +137,17 @@ export const updateStatus = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "castration.manage");
 
-    if (args.status === "realizada") {
-      throw validationError("Use a ação de concluir para marcar como realizada.");
-    }
-
-    const request = await ctx.db.get("castration_requests", args.castrationId);
-    if (!request) {
+    const repository = CastrationRepository.fromContext(ctx, organizationId);
+    const current = await repository.findById(args.castrationId);
+    if (!current) {
       throw notFound("Solicitação de castração");
     }
 
-    const dataAgendada = args.data_agendada ?? request.data_agendada;
-    // Sem data, uma castração "agendada" nunca aparece no calendário nem na
-    // fila de agenda — vira um registro invisível.
-    if (args.status === "agendada" && dataAgendada === undefined) {
-      throw validationError("Informe a data agendada para agendar a castração.");
-    }
-
-    await ctx.db.patch(args.castrationId, {
-      status: args.status,
-      data_agendada: dataAgendada,
-    });
+    const request = current;
+    const previousStatus = request.status;
+    request.changeStatus(args.status, args.data_agendada);
+    const writer: CastrationWriter = new CastrationValidator(repository, repository);
+    await writer.update(request);
 
     await recordAudit(ctx, {
       organizationId,
@@ -179,7 +156,7 @@ export const updateStatus = orgMutation({
       entityType: "castration_request",
       entityId: args.castrationId,
       summary: `Status da castração alterado para ${args.status}`,
-      metadata: { status_anterior: request.status, status_novo: args.status },
+      metadata: { status_anterior: previousStatus, status_novo: args.status },
     });
 
     return null;
@@ -196,40 +173,25 @@ export const markRealizada = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "castration.manage");
 
-    const request = await ctx.db.get("castration_requests", args.castrationId);
-    if (!request) {
+    const repository = CastrationRepository.fromContext(ctx, organizationId);
+    const current = await repository.findById(args.castrationId);
+    if (!current) {
       throw notFound("Solicitação de castração");
     }
-    if (request.status === "realizada") {
-      throw validationError("Solicitação já marcada como realizada.");
-    }
 
-    let dogId = args.dogId ?? request.dog_id;
+    const request = current;
+    request.assertCanMarkDone();
+
+    let dogId = args.dogId ?? request.dogId;
     let dogCriado = false;
 
-    if (dogId) {
-      const dog = await ctx.db.get("dogs", dogId);
-      if (!dog) {
-        throw notFound("Cão");
-      }
-    } else {
-      const now = Date.now();
-      const nome = request.animal_descricao.nome?.trim() || "Sem nome";
-      dogId = await ctx.db.insert("dogs", {
-        organization_id: organizationId,
-        nome,
-        especie: request.animal_descricao.especie,
-        sexo: request.animal_descricao.sexo,
-        porte: request.animal_descricao.porte,
-        cor_pelagem: request.animal_descricao.cor,
-        castrado: true,
-        vacinas_em_dia: false,
-        status_atual: "na_ong",
-        pessoa_atual_id: request.pessoa_id,
-        observacoes: request.observacoes,
-        criado_em: now,
-        criado_por: actor._id,
-      });
+    if (!dogId) {
+      // Sem animal vinculado, a castração cadastra um pela mesma cadeia do cão
+      // (DogValidator → DogRepository), sem repetir a regra do animal.
+      const dogRepository = DogRepository.fromContext(ctx, organizationId);
+      const dogWriter: DogWriter = new DogValidator(dogRepository, dogRepository);
+      const newDog = request.toNewDog();
+      dogId = await dogWriter.save(organizationId, newDog, actor._id);
       dogCriado = true;
 
       await recordAudit(ctx, {
@@ -238,14 +200,13 @@ export const markRealizada = orgMutation({
         action: "dogs.create",
         entityType: "dog",
         entityId: dogId,
-        summary: `Animal cadastrado a partir de solicitação de castração: ${nome}`,
+        summary: `Animal cadastrado a partir de solicitação de castração: ${newDog.nome}`,
       });
     }
 
-    await ctx.db.patch(args.castrationId, {
-      status: "realizada",
-      dog_id: dogId,
-    });
+    request.markDone(dogId);
+    const writer: CastrationWriter = new CastrationValidator(repository, repository);
+    await writer.update(request);
 
     await recordAudit(ctx, {
       organizationId,
@@ -277,23 +238,17 @@ export const list = orgQuery({
       throw forbidden();
     }
 
-    const paginationOpts = normalizePaginationOpts(args.paginationOpts);
+    const repository = CastrationRepository.fromContext(ctx, organizationId);
     const status = args.status;
 
-    const result = await ctx.db
-      .query("castration_requests")
-      .withIndex("by_organization_and_data_solicitacao", (q) =>
-        q.eq("organization_id", organizationId),
-      )
-      .order("asc")
-      .paginate(paginationOpts);
+    const result = await repository.list(normalizePaginationOpts(args.paginationOpts));
 
     const filtered = status
       ? result.page.filter((request) => request.status === status)
       : result.page;
 
     const page = await Promise.all(
-      filtered.map((request) => enrichCastration(ctx, request)),
+      filtered.map((request) => enrichCastration(repository, request)),
     );
 
     return {
@@ -310,16 +265,17 @@ export const get = orgQuery({
   },
   returns: v.union(castrationSummaryValidator, v.null()),
   handler: async (ctx, args) => {
-    const actor = ctx.user;
+    const { user: actor, organizationId } = ctx;
     if (!hasPermission(actor.permissions, "castration.read")) {
       throw forbidden();
     }
 
-    const request = await ctx.db.get("castration_requests", args.castrationId);
-    if (!request) {
+    const repository = CastrationRepository.fromContext(ctx, organizationId);
+    const document = await repository.findDocumentById(args.castrationId);
+    if (!document) {
       return null;
     }
 
-    return await enrichCastration(ctx, request);
+    return await enrichCastration(repository, document);
   },
 });
