@@ -42,7 +42,11 @@
  * módulo comum de `convex/`, sem arrastar dependência de teste para o bundle.
  */
 import type { Id } from "./_generated/dataModel";
-import { asUser, type AuthenticatedTestClient, type ConvexTestClient } from "./testHelpers";
+import {
+  asUser,
+  type AuthenticatedTestClient,
+  type ConvexTestClient,
+} from "./tests/support/testHelpers";
 
 /**
  * A forma do contrato que a sonda exercita.
@@ -319,7 +323,12 @@ export async function assertIsolationContract<TTarget>(
   contract: IsolationContract<TTarget>,
 ): Promise<void> {
   if (contract.probes.length === 0) {
-    fail(contract.domain, "—", "tabela de funções", "o contrato foi chamado sem sondas.");
+    fail(
+      contract.domain,
+      "—",
+      "tabela de funções",
+      "o contrato foi chamado sem sondas.",
+    );
   }
 
   for (const probe of contract.probes) {
