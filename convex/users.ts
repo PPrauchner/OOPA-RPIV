@@ -23,7 +23,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { recordAudit } from "./audit";
-import { isValidEmail, organizationStatusValidator } from "./domainValidators";
+import { Email } from "./domain/valueObjects/Email";
+import { organizationStatusValidator } from "./domainValidators";
 import {
   conflict,
   forbidden,
@@ -210,10 +211,6 @@ async function isInviteForExistingAccount(
   return memberships.some(
     (membership) => membership.aceite === "aceito" || membership.aceito_em !== undefined,
   );
-}
-
-function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
 }
 
 function validatePermissions(permissions: string[]): Permission[] {
@@ -701,10 +698,7 @@ export const invite = action({
       throw forbidden();
     }
 
-    const email = normalizeEmail(args.email);
-    if (!isValidEmail(email)) {
-      throw validationError("Email inválido.");
-    }
+    const email = Email.create(args.email).value;
 
     // Antes da bifurcacao: sem e-mail configurado, os dois caminhos tem que
     // falhar igual. So o do e-mail novo chegaria ao envio, e o de quem ja esta
@@ -1198,10 +1192,7 @@ export const requestPasswordReset = mutation({
   args: { email: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const email = normalizeEmail(args.email);
-    if (!isValidEmail(email)) {
-      throw validationError("Email inválido.");
-    }
+    const email = Email.create(args.email).value;
 
     const user = await ctx.db
       .query("users")
