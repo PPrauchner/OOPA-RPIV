@@ -16,12 +16,12 @@ import {
   canReadOccurrenceCategory,
   defaultAtribuivelForCategory,
   requireOccurrenceTypeByName,
-  HISTORY_AFFECTING_TYPE_NAMES,
   isSensitiveCategory,
   loadOccurrenceWithType,
   resolveSeverity,
   type OccurrenceCategory,
 } from "./lib/occurrences";
+import { OccurrenceEffectOnDog } from "./domain/services/OccurrenceEffectOnDog";
 import { notifyLegalOccurrence } from "./lib/notifications";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { filterPersonSnapshotForViewer } from "./lib/people";
@@ -231,7 +231,7 @@ export const create = orgMutation({
       );
     }
 
-    if (HISTORY_AFFECTING_TYPE_NAMES.has(type.nome)) {
+    if (OccurrenceEffectOnDog.hasEffect(type.nome)) {
       await applyHistoryForOccurrence(ctx, {
         dog,
         occurrenceId,

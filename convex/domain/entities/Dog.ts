@@ -1,19 +1,53 @@
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { validationError } from "../../errors";
 import { Microchip } from "../valueObjects/Microchip";
+import { Custody } from "./Custody";
 
-export type DogStatus =
-  | "na_ong"
-  | "adotado"
-  | "desaparecido"
-  | "falecido"
-  | "transferido"
-  | "comunitario";
+type SystemField = "_id" | "_creationTime";
+type ControlField =
+  | "organization_id"
+  | "criado_em"
+  | "criado_por"
+  | "atualizado_em"
+  | "atualizado_por";
 
-export type DogSpecies = "cao" | "gato";
-export type DogSex = "macho" | "femea";
-export type DogSize = "pequeno" | "medio" | "grande";
+/** Campos da tabela `dogs` que a entidade guarda. O compilador acusa campo novo no schema. */
+export type DogDocument = Omit<Doc<"dogs">, SystemField | ControlField>;
+
+/** O documento como sai do banco: os campos de domínio e, se já gravado, o `_id`. */
+export type StoredDogDocument = DogDocument & { _id?: Id<"dogs"> };
+
+export type DogStatus = DogDocument["status_atual"];
+export type DogSpecies = NonNullable<DogDocument["especie"]>;
+export type DogSex = DogDocument["sexo"];
+export type DogSize = DogDocument["porte"];
+
+/** O que a tela informa ao cadastrar: a situação começa em `na_ong` se vier vazia. */
+export type DogInput = Omit<DogDocument, "status_atual"> & {
+  status_atual?: DogStatus;
+};
+
+/** O que a tela informa ao editar. Campo opcional que não vem mantém o valor atual. */
+export type DogProfileChanges = Pick<
+  DogDocument,
+  "nome" | "especie" | "sexo" | "porte" | "castrado" | "vacinas_em_dia"
+> &
+  Partial<
+    Pick<
+      DogDocument,
+      | "data_nascimento_aproximada"
+      | "raca_aparente"
+      | "cor_pelagem"
+      | "caracteristicas_visuais"
+      | "caracteristicas_comportamentais"
+      | "condicoes_saude"
+      | "foto_perfil_storage_id"
+      | "observacoes"
+    >
+  >;
 
 export type DogProps = {
+  id?: Id<"dogs">;
   nome: string;
   especie?: DogSpecies;
   sexo: DogSex;
@@ -31,26 +65,12 @@ export type DogProps = {
   fotoPerfilStorageId?: Id<"_storage">;
   pessoaAtualId?: Id<"people">;
   observacoes?: string;
+  vigenteCustody?: Custody;
 };
 
-export type DogDocument = {
-  nome: string;
-  especie?: DogSpecies;
-  sexo: DogSex;
-  porte: DogSize;
-  status_atual: DogStatus;
-  microchip?: string;
-  data_nascimento_aproximada?: number;
-  raca_aparente?: string;
-  cor_pelagem?: string;
-  caracteristicas_visuais?: string;
-  caracteristicas_comportamentais?: string;
-  condicoes_saude?: string;
-  castrado: boolean;
-  vacinas_em_dia: boolean;
-  foto_perfil_storage_id?: Id<"_storage">;
-  pessoa_atual_id?: Id<"people">;
-  observacoes?: string;
+export type DogChanges = {
+  dog: boolean;
+  custody: boolean;
 };
 
 export type StatusTransitionResult = {
@@ -59,11 +79,17 @@ export type StatusTransitionResult = {
   currentStatus: DogStatus;
 };
 
+function clean(value: string | undefined): string | undefined {
+  return value?.trim() || undefined;
+}
+
 /**
  * Entidade de Domínio Dog (Animal).
  * Encapsula as regras de ciclo de vida e operações do animal.
  */
 export class Dog {
+  /** Vazio até o primeiro `save`: a identidade é dada pelo banco. */
+  private readonly _id: Id<"dogs"> | undefined;
   private _nome: string;
   private _especie?: DogSpecies;
   private _sexo: DogSex;
@@ -81,8 +107,13 @@ export class Dog {
   private _fotoPerfilStorageId?: Id<"_storage">;
   private _pessoaAtualId?: Id<"people">;
   private _observacoes?: string;
+  private _vigenteCustody?: Custody;
+  private _closedCustody?: Custody;
+  private _openedCustody?: Custody;
+  private readonly _changes: DogChanges = { dog: false, custody: false };
 
   public constructor(props: DogProps) {
+    this._id = props.id;
     this._nome = props.nome.trim();
     this._especie = props.especie;
     this._sexo = props.sexo;
@@ -90,27 +121,76 @@ export class Dog {
     this._statusAtual = props.statusAtual ?? "na_ong";
     this._microchip = props.microchip;
     this._dataNascimentoAproximada = props.dataNascimentoAproximada;
-    this._racaAparente = props.racaAparente?.trim() || undefined;
-    this._corPelagem = props.corPelagem?.trim() || undefined;
-    this._caracteristicasVisuais = props.caracteristicasVisuais?.trim() || undefined;
-    this._caracteristicasComportamentais =
-      props.caracteristicasComportamentais?.trim() || undefined;
-    this._condicoesSaude = props.condicoesSaude?.trim() || undefined;
+    this._racaAparente = clean(props.racaAparente);
+    this._corPelagem = clean(props.corPelagem);
+    this._caracteristicasVisuais = clean(props.caracteristicasVisuais);
+    this._caracteristicasComportamentais = clean(props.caracteristicasComportamentais);
+    this._condicoesSaude = clean(props.condicoesSaude);
     this._castrado = props.castrado;
     this._vacinasEmDia = props.vacinasEmDia;
     this._fotoPerfilStorageId = props.fotoPerfilStorageId;
     this._pessoaAtualId = props.pessoaAtualId;
-    this._observacoes = props.observacoes?.trim() || undefined;
+    this._observacoes = clean(props.observacoes);
+
+    if (props.vigenteCustody) {
+      if (!props.vigenteCustody.isVigente()) {
+        throw validationError("Apenas uma guarda vigente pode ser carregada no cão.");
+      }
+      if (this._pessoaAtualId && this._pessoaAtualId !== props.vigenteCustody.pessoaId) {
+        throw validationError("O guardião do cão deve ser a pessoa da guarda vigente.");
+      }
+      this._pessoaAtualId = props.vigenteCustody.pessoaId;
+      this._vigenteCustody = props.vigenteCustody;
+    }
   }
 
-  public static fromDocument(doc: Partial<DogDocument> & { nome: string; sexo: DogSex; porte: DogSize; castrado: boolean; vacinas_em_dia: boolean }): Dog {
+  /**
+   * Cria um animal novo, conferindo presença e formato na ordem de sempre:
+   * nome, foto de perfil (só no cadastro pela tela) e microchip.
+   * Quem cadastra pela tela exige a foto; a castração cria o animal sem ela.
+   */
+  public static create(
+    input: DogInput,
+    options: { requireProfilePhoto?: boolean } = {},
+  ): Dog {
+    if (!input.nome || !input.nome.trim()) {
+      throw validationError("Nome obrigatório.");
+    }
+    if (options.requireProfilePhoto && !input.foto_perfil_storage_id) {
+      throw validationError("Foto de perfil obrigatória.");
+    }
+
     return new Dog({
+      nome: input.nome,
+      especie: input.especie,
+      sexo: input.sexo,
+      porte: input.porte,
+      statusAtual: input.status_atual,
+      microchip: input.microchip ? Microchip.create(input.microchip) : undefined,
+      dataNascimentoAproximada: input.data_nascimento_aproximada,
+      racaAparente: input.raca_aparente,
+      corPelagem: input.cor_pelagem,
+      caracteristicasVisuais: input.caracteristicas_visuais,
+      caracteristicasComportamentais: input.caracteristicas_comportamentais,
+      condicoesSaude: input.condicoes_saude,
+      castrado: input.castrado,
+      vacinasEmDia: input.vacinas_em_dia,
+      fotoPerfilStorageId: input.foto_perfil_storage_id,
+      pessoaAtualId: input.pessoa_atual_id,
+      observacoes: input.observacoes,
+    });
+  }
+
+  /** Reidrata o que está no banco, sem conferir o formato de novo. */
+  public static fromDocument(doc: StoredDogDocument, vigenteCustody?: Custody): Dog {
+    return new Dog({
+      id: doc._id,
       nome: doc.nome,
       especie: doc.especie,
       sexo: doc.sexo,
       porte: doc.porte,
       statusAtual: doc.status_atual,
-      microchip: doc.microchip ? Microchip.create(doc.microchip) : undefined,
+      microchip: doc.microchip ? Microchip.fromPersisted(doc.microchip) : undefined,
       dataNascimentoAproximada: doc.data_nascimento_aproximada,
       racaAparente: doc.raca_aparente,
       corPelagem: doc.cor_pelagem,
@@ -122,11 +202,12 @@ export class Dog {
       fotoPerfilStorageId: doc.foto_perfil_storage_id,
       pessoaAtualId: doc.pessoa_atual_id,
       observacoes: doc.observacoes,
+      vigenteCustody,
     });
   }
 
   public toDocument(): DogDocument {
-    return {
+    const document = {
       nome: this._nome,
       especie: this._especie,
       sexo: this._sexo,
@@ -144,7 +225,111 @@ export class Dog {
       foto_perfil_storage_id: this._fotoPerfilStorageId,
       pessoa_atual_id: this._pessoaAtualId,
       observacoes: this._observacoes,
-    };
+    } satisfies Record<keyof DogDocument, unknown>;
+    return document;
+  }
+
+  /**
+   * Edição da ficha. O nome continua obrigatório; o microchip, a situação e a
+   * pessoa atual não mudam por aqui. Campo opcional que não vem mantém o atual.
+   */
+  public updateProfile(changes: DogProfileChanges): void {
+    if (!changes.nome || !changes.nome.trim()) {
+      throw validationError("Nome obrigatório.");
+    }
+
+    this._nome = changes.nome.trim();
+    this._especie = changes.especie;
+    this._sexo = changes.sexo;
+    this._porte = changes.porte;
+    this._castrado = changes.castrado;
+    this._vacinasEmDia = changes.vacinas_em_dia;
+    this._changes.dog = true;
+
+    if (changes.data_nascimento_aproximada !== undefined) {
+      this._dataNascimentoAproximada = changes.data_nascimento_aproximada;
+    }
+    if (changes.raca_aparente !== undefined) {
+      this._racaAparente = clean(changes.raca_aparente);
+    }
+    if (changes.cor_pelagem !== undefined) {
+      this._corPelagem = clean(changes.cor_pelagem);
+    }
+    if (changes.caracteristicas_visuais !== undefined) {
+      this._caracteristicasVisuais = clean(changes.caracteristicas_visuais);
+    }
+    if (changes.caracteristicas_comportamentais !== undefined) {
+      this._caracteristicasComportamentais = clean(changes.caracteristicas_comportamentais);
+    }
+    if (changes.condicoes_saude !== undefined) {
+      this._condicoesSaude = clean(changes.condicoes_saude);
+    }
+    if (changes.foto_perfil_storage_id !== undefined) {
+      this._fotoPerfilStorageId = changes.foto_perfil_storage_id;
+    }
+    if (changes.observacoes !== undefined) {
+      this._observacoes = clean(changes.observacoes);
+    }
+  }
+
+  /**
+   * Transfere a guarda do animal para uma pessoa.
+   * Encerra a guarda vigente anterior (se houver), abre a nova e atualiza
+   * o guardião atual para a nova pessoa nesta só operação.
+   */
+  public transferCustody(
+    pessoaId: Id<"people">,
+    params: {
+      em: number;
+      tipo: string;
+      ocorrencia?: Id<"occurrences">;
+    },
+  ): void {
+    if (this._vigenteCustody) {
+      this._vigenteCustody.close({
+        em: params.em,
+        tipo: params.tipo,
+        ocorrencia: params.ocorrencia,
+      });
+      this._closedCustody = this._vigenteCustody;
+    }
+
+    const newCustody = Custody.open({
+      dogId: this._id,
+      pessoaId,
+      inicio: params.em,
+      tipoInicio: params.tipo,
+      occurrenceIdInicio: params.ocorrencia,
+    });
+
+    this._vigenteCustody = newCustody;
+    this._openedCustody = newCustody;
+    this._pessoaAtualId = pessoaId;
+    this._changes.dog = true;
+    this._changes.custody = true;
+  }
+
+  /**
+   * Encerra a guarda vigente sem abrir outra (ex.: devolução à ONG, óbito).
+   * O guardião atual passa a ser indefinido.
+   */
+  public endCustody(params: {
+    em: number;
+    tipo: string;
+    ocorrencia?: Id<"occurrences">;
+  }): void {
+    if (this._vigenteCustody) {
+      this._vigenteCustody.close({
+        em: params.em,
+        tipo: params.tipo,
+        ocorrencia: params.ocorrencia,
+      });
+      this._closedCustody = this._vigenteCustody;
+      this._vigenteCustody = undefined;
+      this._changes.custody = true;
+    }
+    this._pessoaAtualId = undefined;
+    this._changes.dog = true;
   }
 
   /**
@@ -163,11 +348,32 @@ export class Dog {
     }
 
     this._statusAtual = newStatus;
+    this._changes.dog = true;
     return {
       changed: true,
       previousStatus: previous,
       currentStatus: newStatus,
     };
+  }
+
+  public get vigenteCustody(): Custody | undefined {
+    return this._vigenteCustody;
+  }
+
+  public get closedCustody(): Custody | undefined {
+    return this._closedCustody;
+  }
+
+  public get openedCustody(): Custody | undefined {
+    return this._openedCustody;
+  }
+
+  public changes(): Readonly<DogChanges> {
+    return this._changes;
+  }
+
+  public get id(): Id<"dogs"> | undefined {
+    return this._id;
   }
 
   public get nome(): string {

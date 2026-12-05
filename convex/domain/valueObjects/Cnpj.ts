@@ -49,6 +49,15 @@ export class Cnpj {
     return null;
   }
 
+  /**
+   * Valor que já está gravado no banco. Não revalida: o dado foi validado
+   * quando entrou, e uma regra de formato que mudou depois não pode impedir
+   * a leitura de um registro antigo (regra 4 do PRD #147).
+   */
+  public static fromPersisted(this: void, value: string): Cnpj {
+    return new Cnpj(value);
+  }
+
   public static create(this: void, raw: string): Cnpj {
     const error = Cnpj.validate(raw);
     if (error) {

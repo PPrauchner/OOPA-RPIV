@@ -1,9 +1,21 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { conflict, notFound, validationError } from "../errors";
-import { Cnpj, Slug } from "../domain/valueObjects";
+import { Organization } from "../domain/entities/Organization";
+import type { OrganizationWriter } from "../domain/repositories/OrganizationWriter";
+import { OrganizationValidator } from "../domain/validation/OrganizationValidator";
+import { Slug } from "../domain/valueObjects";
+import { notFound, validationError } from "../errors";
+import { BairroRepository } from "../repositories/BairroRepository";
+import { OrganizationRepository, type OrganizationPatch } from "../repositories/OrganizationRepository";
+
+// Funções de infraestrutura que outros domínios (portal público, sessão,
+// seeds, testes) já usam. Desde a fatia 0 (#148) elas só delegam ao
+// `OrganizationRepository` e à cadeia `OrganizationValidator`, para que a
+// tabela `organizations` tenha um único ponto de leitura e escrita.
 
 type OrganizationCtx = QueryCtx | MutationCtx;
+
+export type { OrganizationPatch };
 
 export type NewOrganization = {
   nome: string;
@@ -31,24 +43,14 @@ export async function findOrganizationBySlug(
   ctx: OrganizationCtx,
   slug: string,
 ): Promise<Doc<"organizations"> | null> {
-  return await ctx.db
-    .query("organizations")
-    .withIndex("by_slug", (q) => q.eq("slug", normalizeSlug(slug)))
-    .unique();
+  return await new OrganizationRepository(ctx.db).findDocumentBySlug(slug);
 }
 
 export async function findOrganizationByCnpj(
   ctx: OrganizationCtx,
   cnpj: string,
 ): Promise<Doc<"organizations"> | null> {
-  const normalized = Cnpj.normalize(cnpj);
-  if (!normalized) {
-    return null;
-  }
-  return await ctx.db
-    .query("organizations")
-    .withIndex("by_cnpj", (q) => q.eq("cnpj", normalized))
-    .unique();
+  return await new OrganizationRepository(ctx.db).findDocumentByCnpj(cnpj);
 }
 
 /**
@@ -80,63 +82,30 @@ export async function resolvePublicOrganization(
  * permissão — permissão responde o que a pessoa pode fazer, e aqui o que está
  * fechado é a organização inteira.
  *
- * Lê só a situação, sem reidratar a entidade `Organization`: esta checagem
- * roda em toda requisição autenticada e no canal público, e reidratar
- * revalidaria slug e CNPJ gravados — uma linha legada fora da regra atual
- * derrubaria a sessão de todos os membros, e a plataforma nem conseguiria
- * suspendê-la ou reativá-la.
+ * Pergunta à entidade. É seguro reidratar aqui porque `fromDocument` não
+ * revalida (regra 4 do PRD #147): uma linha legada com slug fora da regra
+ * atual não derruba a sessão dos membros.
  */
-export function isOrganizationOperational(
-  organization: Doc<"organizations">,
-): boolean {
-  return (organization.situacao ?? "ativa") === "ativa";
+export function isOrganizationOperational(organization: Doc<"organizations">): boolean {
+  return Organization.fromDocument(organization).isOperational();
 }
 
+/**
+ * Cadastra uma ONG passando pela mesma cadeia da plataforma: entidade
+ * (presença e formato) → validator (slug e CNPJ únicos) → repository.
+ */
 export async function insertOrganization(
   ctx: MutationCtx,
   input: NewOrganization,
 ): Promise<Id<"organizations">> {
-  const slug = Slug.create(input.slug).value;
-
-  const existing = await findOrganizationBySlug(ctx, slug);
-  if (existing) {
-    throw conflict("Já existe uma ONG com este slug.");
-  }
-
-  let normalizedCnpj: string | undefined;
-  if (input.cnpj && input.cnpj.trim() !== "") {
-    normalizedCnpj = Cnpj.create(input.cnpj).value;
-    const existingCnpj = await findOrganizationByCnpj(ctx, normalizedCnpj);
-    if (existingCnpj) {
-      throw conflict("Já existe uma ONG com este CNPJ.");
-    }
-  }
-
-  return await ctx.db.insert("organizations", {
-    nome: input.nome.trim(),
-    cidade: input.cidade.trim(),
-    slug,
-    cnpj: normalizedCnpj,
-    email: input.email?.trim() || undefined,
-    telefone: input.telefone?.trim() || undefined,
-    situacao: "ativa",
-    criado_em: Date.now(),
-    criado_por: input.criado_por,
-  });
+  const repository = new OrganizationRepository(ctx.db);
+  const writer: OrganizationWriter = new OrganizationValidator(
+    repository,
+    new BairroRepository(ctx.db),
+    repository,
+  );
+  return await writer.save(Organization.create(input), input.criado_por);
 }
-
-/**
- * O que uma ONG ja criada pode mudar. `slug` fica de fora de proposito: o
- * compilador recusa a tentativa antes de qualquer checagem em runtime.
- */
-export type OrganizationPatch = {
-  nome?: string;
-  cidade?: string;
-  cnpj?: string;
-  email?: string;
-  telefone?: string;
-  situacao?: Doc<"organizations">["situacao"];
-};
 
 export async function patchOrganization(
   ctx: MutationCtx,
@@ -144,9 +113,5 @@ export async function patchOrganization(
   patch: OrganizationPatch,
   atualizadoPor?: Id<"users">,
 ): Promise<void> {
-  await ctx.db.patch(organizationId, {
-    ...patch,
-    atualizado_em: Date.now(),
-    atualizado_por: atualizadoPor,
-  });
+  await new OrganizationRepository(ctx.db).patchFields(organizationId, patch, atualizadoPor);
 }
