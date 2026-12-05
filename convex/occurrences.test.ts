@@ -228,6 +228,54 @@ test("adocao atualiza historico vigente e pessoa atual", async () => {
   expect(history.find((entry) => entry.fim === undefined)?.pessoa_id).toBe(newPersonId);
 });
 
+test("obito encerra guarda vigente, deixa sem guardiao e marca falecido", async () => {
+  const t = convexTest(schema, modules);
+  const organizationId = await seedOrganization(t);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+  const dogId = await seedDog(t, adminId);
+  const guardianId = await seedPerson(t, adminId);
+  const obitoTypeId = await getTypeId(t, adminId, "Óbito");
+
+  await t.run(async (ctx) => {
+    const organizationId = await ensureTestOrganization(ctx);
+    await ctx.db.patch(dogId, { pessoa_atual_id: guardianId, status_atual: "adotado" });
+    await ctx.db.insert("person_dog_history", {
+      organization_id: organizationId,
+      dog_id: dogId,
+      pessoa_id: guardianId,
+      inicio: Date.now() - 1000,
+      tipo_inicio: "Adoção",
+    });
+  });
+
+  await asUser(t, adminId, async (client) => {
+    await client.mutation(api.occurrences.create, {
+      dogId,
+      occurrenceTypeId: obitoTypeId,
+      descricao: "Animal veio a obito",
+      data_ocorrencia: Date.now(),
+      photo_storage_ids: [],
+    });
+  });
+
+  const dog = await t.run(async (ctx) => ctx.db.get("dogs", dogId));
+  const history = await t.run(async (ctx) =>
+    ctx.db
+      .query("person_dog_history")
+      .withIndex("by_organization_and_dog", (q) =>
+        q.eq("organization_id", organizationId).eq("dog_id", dogId),
+      )
+      .collect(),
+  );
+
+  expect(dog?.pessoa_atual_id).toBeUndefined();
+  expect(dog?.status_atual).toBe("falecido");
+  expect(history).toHaveLength(1);
+  expect(history[0]?.fim).toBeDefined();
+  expect(history[0]?.tipo_fim).toBe("Óbito");
+});
+
 test("get oculta snapshot sensivel da pessoa sem people.read_sensitive", async () => {
   const t = convexTest(schema, modules);
   await ensureSeeds(t);
