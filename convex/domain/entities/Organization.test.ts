@@ -1,134 +1,125 @@
 import { describe, expect, it } from "vitest";
 
-import { BrandColor, Cnpj, Slug } from "../valueObjects";
 import { Organization, type OrganizationDocument } from "./Organization";
 
-describe("Entidade Organization e Value Objects (Cnpj, Slug, BrandColor)", () => {
-  describe("Cnpj", () => {
-    const validCnpj = "11222333000181";
-    const formattedCnpj = "11.222.333/0001-81";
+describe("Entidade Organization (tabela organizations)", () => {
+  const sampleDoc: OrganizationDocument = {
+    nome: "ONG Amigos dos Bichos",
+    slug: "amigos-dos-bichos",
+    cidade: "Alegrete",
+    situacao: "ativa",
+    cnpj: "11222333000181",
+    telefone: "5133334444",
+    email: "contato@amigos.org",
+  };
 
-    it("normaliza e formata CNPJ válido", () => {
-      const cnpj = Cnpj.create(formattedCnpj);
-      expect(cnpj.value).toBe(validCnpj);
-      expect(cnpj.formatted()).toBe(formattedCnpj);
+  it("cria organização válida via create()", () => {
+    const org = Organization.create({
+      nome: "  ONG Amigos dos Bichos  ",
+      slug: "Amigos-Dos-Bichos",
+      cidade: " Alegrete ",
+      cnpj: "11.222.333/0001-81",
+      email: "contato@amigos.org",
+      telefone: " (51) 3333-4444 ",
     });
 
-    it("recusa dígitos verificadores inválidos", () => {
-      expect(Cnpj.validate("11222333000182")).toBe(Cnpj.MESSAGE);
-      expect(() => Cnpj.create("11222333000182")).toThrow(Cnpj.MESSAGE);
-    });
-
-    it("recusa CNPJ com dígitos repetidos", () => {
-      expect(Cnpj.validate("11111111111111")).toBe(Cnpj.MESSAGE);
-    });
-
-    it("recusa tamanho diferente de 14 dígitos", () => {
-      expect(Cnpj.validate("1122233300018")).toBe(Cnpj.MESSAGE);
-    });
-
-    it("compara igualdade", () => {
-      const a = Cnpj.create(formattedCnpj);
-      const b = Cnpj.create(validCnpj);
-      expect(a.equals(b)).toBe(true);
-    });
+    expect(org.nome).toBe("ONG Amigos dos Bichos");
+    expect(org.slug).toBe("amigos-dos-bichos");
+    expect(org.cidade).toBe("Alegrete");
+    expect(org.cnpj).toBe("11222333000181");
+    expect(org.situacao).toBe("ativa");
+    expect(org.isOperational()).toBe(true);
   });
 
-  describe("Slug", () => {
-    it("valida e normaliza slug minúsculo", () => {
-      const slug = Slug.create("  Ong-Esperanca-2026  ");
-      expect(slug.value).toBe("ong-esperanca-2026");
-      expect(slug.formatted()).toBe("ong-esperanca-2026");
-    });
-
-    it("recusa slug menor que 3 caracteres ou maior que 40", () => {
-      expect(Slug.validate("ab")).toBe(Slug.MESSAGE);
-      expect(Slug.validate("a".repeat(41))).toBe(Slug.MESSAGE);
-    });
-
-    it("recusa slug com hífens no início ou no fim", () => {
-      expect(Slug.validate("-ong-teste")).toBe(Slug.MESSAGE);
-      expect(Slug.validate("ong-teste-")).toBe(Slug.MESSAGE);
-    });
-
-    it("recusa caracteres especiais além de hífen", () => {
-      expect(Slug.validate("ong_teste")).toBe(Slug.MESSAGE);
-      expect(Slug.validate("ong.teste")).toBe(Slug.MESSAGE);
-    });
-
-    it("compara igualdade", () => {
-      const a = Slug.create("ong-amiga");
-      const b = Slug.create("ONG-AMIGA");
-      expect(a.equals(b)).toBe(true);
-    });
+  it("recusa nome menor que 2 caracteres no create()", () => {
+    expect(() =>
+      Organization.create({
+        nome: "A",
+        slug: "ong-valida",
+        cidade: "Alegrete",
+      }),
+    ).toThrow("Nome da organização deve ter no mínimo 2 caracteres.");
   });
 
-  describe("BrandColor", () => {
-    it("normaliza hexadecimal para minúsculas", () => {
-      const color = BrandColor.create("#A8651F");
-      expect(color.value).toBe("#a8651f");
-      expect(color.formatted()).toBe("#a8651f");
-    });
-
-    it("recusa formato sem hash ou com tamanho diferente de 6 dígitos hex", () => {
-      expect(BrandColor.validate("a8651f")).toBe(BrandColor.BRAND_MESSAGE);
-      expect(BrandColor.validate("#fff")).toBe(BrandColor.BRAND_MESSAGE);
-      expect(BrandColor.validate("#gggggg")).toBe(BrandColor.BRAND_MESSAGE);
-    });
-
-    it("retorna mensagem de superfície quando especificado", () => {
-      expect(BrandColor.validate("invalido", "surface")).toBe(
-        BrandColor.SURFACE_MESSAGE,
-      );
-    });
-
-    it("compara igualdade", () => {
-      const a = BrandColor.create("#1f5ca8");
-      const b = BrandColor.create("#1F5CA8");
-      expect(a.equals(b)).toBe(true);
-    });
+  it("recusa cidade vazia no create()", () => {
+    expect(() =>
+      Organization.create({
+        nome: "ONG Válida",
+        slug: "ong-valida",
+        cidade: "   ",
+      }),
+    ).toThrow("Cidade é obrigatória.");
   });
 
-  describe("Organization", () => {
-    const sampleOrgDoc: OrganizationDocument = {
-      nome: "ONG Amigos dos Bichos",
-      slug: "amigos-dos-bichos",
+  it("recusa slug em formato inválido no create()", () => {
+    expect(() =>
+      Organization.create({
+        nome: "ONG Válida",
+        slug: "-slug-invalido-",
+        cidade: "Alegrete",
+      }),
+    ).toThrow();
+  });
+
+  it("recusa CNPJ inválido no create()", () => {
+    expect(() =>
+      Organization.create({
+        nome: "ONG Válida",
+        slug: "ong-valida",
+        cidade: "Alegrete",
+        cnpj: "11111111111111",
+      }),
+    ).toThrow();
+  });
+
+  it("reconstitui com fromDocument() confiando no banco e converte para toDocument() sem perda", () => {
+    const org = Organization.fromDocument(sampleDoc);
+
+    expect(org.nome).toBe("ONG Amigos dos Bichos");
+    expect(org.slug).toBe("amigos-dos-bichos");
+    expect(org.cidade).toBe("Alegrete");
+    expect(org.cnpj).toBe("11222333000181");
+    expect(org.situacao).toBe("ativa");
+
+    expect(org.toDocument()).toEqual(sampleDoc);
+  });
+
+  it("fromDocument() tolera dados legados sem travar leitura", () => {
+    const legacyDoc: OrganizationDocument = {
+      nome: "ONG Antiga",
+      slug: "slug_com_underline_legado",
       cidade: "Alegrete",
       situacao: "ativa",
-      cnpj: "11222333000181",
-      telefone: "5133334444",
-      email: "contato@amigos.org",
-      endereco_logradouro: "Rua Central",
-      endereco_numero: "100",
-      endereco_cep: "97500000",
-      cor_marca: "#a8651f",
-      cor_superficie: "#1f5ca8",
+      cnpj: "00000000000000",
     };
 
-    it("converte documento para entidade e de volta para documento", () => {
-      const org = Organization.fromDocument(sampleOrgDoc);
+    const org = Organization.fromDocument(legacyDoc);
+    expect(org.slug).toBe("slug_com_underline_legado");
+    expect(org.toDocument()).toEqual(legacyDoc);
+  });
 
-      expect(org.nome).toBe("ONG Amigos dos Bichos");
-      expect(org.slug.value).toBe("amigos-dos-bichos");
-      expect(org.cnpj?.formatted()).toBe("11.222.333/0001-81");
-      expect(org.corMarca?.value).toBe("#a8651f");
-      expect(org.corSuperficie?.value).toBe("#1f5ca8");
+  it("gerencia suspensão e impede suspender ONG já suspensa (Regra 7)", () => {
+    const org = Organization.fromDocument(sampleDoc);
+    expect(org.isOperational()).toBe(true);
 
-      expect(org.toDocument()).toEqual(sampleOrgDoc);
+    org.suspend();
+    expect(org.isOperational()).toBe(false);
+    expect(org.situacao).toBe("suspensa");
+
+    expect(() => org.suspend()).toThrow("A organização já está suspensa.");
+  });
+
+  it("gerencia reativação e impede reativar ONG já ativa (Regra 7)", () => {
+    const org = Organization.fromDocument({
+      ...sampleDoc,
+      situacao: "suspensa",
     });
+    expect(org.isOperational()).toBe(false);
 
-    it("gerencia suspensão e reativação", () => {
-      const org = Organization.fromDocument(sampleOrgDoc);
+    org.reactivate();
+    expect(org.isOperational()).toBe(true);
+    expect(org.situacao).toBe("ativa");
 
-      expect(org.isOperational()).toBe(true);
-
-      org.suspend();
-      expect(org.isOperational()).toBe(false);
-      expect(org.situacao).toBe("suspensa");
-
-      org.reactivate();
-      expect(org.isOperational()).toBe(true);
-      expect(org.situacao).toBe("ativa");
-    });
+    expect(() => org.reactivate()).toThrow("A organização já está ativa.");
   });
 });

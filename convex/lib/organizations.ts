@@ -1,7 +1,10 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { conflict, notFound, validationError } from "../errors";
-import { Cnpj, Slug } from "../domain/valueObjects";
+import { notFound, validationError } from "../errors";
+import { Slug } from "../domain/valueObjects";
+import { Organization } from "../domain/entities/Organization";
+import { OrganizationValidator } from "../domain/validation/OrganizationValidator";
+import { OrganizationRepository } from "../repositories/OrganizationRepository";
 
 type OrganizationCtx = QueryCtx | MutationCtx;
 
@@ -31,24 +34,16 @@ export async function findOrganizationBySlug(
   ctx: OrganizationCtx,
   slug: string,
 ): Promise<Doc<"organizations"> | null> {
-  return await ctx.db
-    .query("organizations")
-    .withIndex("by_slug", (q) => q.eq("slug", normalizeSlug(slug)))
-    .unique();
+  const repo = new OrganizationRepository(ctx.db);
+  return await repo.findDocBySlug(normalizeSlug(slug));
 }
 
 export async function findOrganizationByCnpj(
   ctx: OrganizationCtx,
   cnpj: string,
 ): Promise<Doc<"organizations"> | null> {
-  const normalized = Cnpj.normalize(cnpj);
-  if (!normalized) {
-    return null;
-  }
-  return await ctx.db
-    .query("organizations")
-    .withIndex("by_cnpj", (q) => q.eq("cnpj", normalized))
-    .unique();
+  const repo = new OrganizationRepository(ctx.db);
+  return await repo.findDocByCnpj(cnpj);
 }
 
 /**
@@ -75,16 +70,6 @@ export async function resolvePublicOrganization(
 /**
  * Uma ONG suspensa continua existindo, com os dados preservados, mas não abre
  * sessão de trabalho: ninguém opera dentro dela enquanto durar a suspensão.
- * É por isso que a situação entra na resolução da ONG ativa
- * (`resolveActiveMembership`, em `lib/memberships.ts`) e não numa checagem de
- * permissão — permissão responde o que a pessoa pode fazer, e aqui o que está
- * fechado é a organização inteira.
- *
- * Lê só a situação, sem reidratar a entidade `Organization`: esta checagem
- * roda em toda requisição autenticada e no canal público, e reidratar
- * revalidaria slug e CNPJ gravados — uma linha legada fora da regra atual
- * derrubaria a sessão de todos os membros, e a plataforma nem conseguiria
- * suspendê-la ou reativá-la.
  */
 export function isOrganizationOperational(
   organization: Doc<"organizations">,
@@ -96,33 +81,18 @@ export async function insertOrganization(
   ctx: MutationCtx,
   input: NewOrganization,
 ): Promise<Id<"organizations">> {
-  const slug = Slug.create(input.slug).value;
-
-  const existing = await findOrganizationBySlug(ctx, slug);
-  if (existing) {
-    throw conflict("Já existe uma ONG com este slug.");
-  }
-
-  let normalizedCnpj: string | undefined;
-  if (input.cnpj && input.cnpj.trim() !== "") {
-    normalizedCnpj = Cnpj.create(input.cnpj).value;
-    const existingCnpj = await findOrganizationByCnpj(ctx, normalizedCnpj);
-    if (existingCnpj) {
-      throw conflict("Já existe uma ONG com este CNPJ.");
-    }
-  }
-
-  return await ctx.db.insert("organizations", {
-    nome: input.nome.trim(),
-    cidade: input.cidade.trim(),
-    slug,
-    cnpj: normalizedCnpj,
-    email: input.email?.trim() || undefined,
-    telefone: input.telefone?.trim() || undefined,
-    situacao: "ativa",
-    criado_em: Date.now(),
-    criado_por: input.criado_por,
+  const org = Organization.create({
+    nome: input.nome,
+    cidade: input.cidade,
+    slug: input.slug,
+    cnpj: input.cnpj,
+    email: input.email,
+    telefone: input.telefone,
   });
+
+  const repo = new OrganizationRepository(ctx.db);
+  const service = new OrganizationValidator(repo, repo);
+  return await service.save(org, input.criado_por);
 }
 
 /**
@@ -144,9 +114,6 @@ export async function patchOrganization(
   patch: OrganizationPatch,
   atualizadoPor?: Id<"users">,
 ): Promise<void> {
-  await ctx.db.patch(organizationId, {
-    ...patch,
-    atualizado_em: Date.now(),
-    atualizado_por: atualizadoPor,
-  });
+  const repo = new OrganizationRepository(ctx.db);
+  await repo.update(organizationId, patch, atualizadoPor);
 }

@@ -1,4 +1,4 @@
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import type { DatabaseReader } from "../../_generated/server";
 import { conflict, validationError } from "../../errors";
 import { BrandColor, Cep, Cnpj, Email, Phone, Slug } from "../valueObjects";
@@ -21,6 +21,20 @@ export type OrganizationValidationPayload = {
 export type DatabaseContext = {
   db: DatabaseReader;
 };
+
+export interface OrganizationRepositoryReader {
+  findDocBySlug(slug: string): Promise<Doc<"organizations"> | null>;
+  findDocByCnpj(cnpj: string): Promise<Doc<"organizations"> | null>;
+  findBairroById(bairroId: Id<"bairros">): Promise<Doc<"bairros"> | null>;
+}
+
+export type OrganizationDataContext = DatabaseContext | OrganizationRepositoryReader;
+
+function isRepositoryReader(
+  ctx: OrganizationDataContext,
+): ctx is OrganizationRepositoryReader {
+  return "findDocBySlug" in ctx && typeof ctx.findDocBySlug === "function";
+}
 
 export type OrganizationValidationMode = "platform_create" | "settings_update";
 
@@ -87,13 +101,13 @@ export class OrganizationFormatDataValidator extends DataValidator<OrganizationV
 }
 
 /**
- * 3º Elo: Unicidade do Slug na plataforma.
+ * 3º Elo: Unicidade do Slug na plataforma (lê via repositório ou db).
  */
 export class OrganizationUniqueSlugDataValidator extends DataValidator<OrganizationValidationPayload> {
-  private readonly ctx: DatabaseContext;
+  private readonly ctx: OrganizationDataContext;
   private readonly excludeOrgId?: Id<"organizations">;
 
-  constructor(ctx: DatabaseContext, excludeOrgId?: Id<"organizations">) {
+  constructor(ctx: OrganizationDataContext, excludeOrgId?: Id<"organizations">) {
     super();
     this.ctx = ctx;
     this.excludeOrgId = excludeOrgId;
@@ -105,10 +119,12 @@ export class OrganizationUniqueSlugDataValidator extends DataValidator<Organizat
     }
 
     const normalized = Slug.normalize(data.slug);
-    const existing = await this.ctx.db
-      .query("organizations")
-      .withIndex("by_slug", (q) => q.eq("slug", normalized))
-      .unique();
+    const existing = isRepositoryReader(this.ctx)
+      ? await this.ctx.findDocBySlug(normalized)
+      : await this.ctx.db
+          .query("organizations")
+          .withIndex("by_slug", (q) => q.eq("slug", normalized))
+          .unique();
 
     if (existing && existing._id !== this.excludeOrgId) {
       throw conflict("Já existe uma ONG com este slug.");
@@ -117,13 +133,13 @@ export class OrganizationUniqueSlugDataValidator extends DataValidator<Organizat
 }
 
 /**
- * 4º Elo: Unicidade do CNPJ na plataforma (quando informado).
+ * 4º Elo: Unicidade do CNPJ na plataforma (lê via repositório ou db).
  */
 export class OrganizationUniqueCnpjDataValidator extends DataValidator<OrganizationValidationPayload> {
-  private readonly ctx: DatabaseContext;
+  private readonly ctx: OrganizationDataContext;
   private readonly excludeOrgId?: Id<"organizations">;
 
-  constructor(ctx: DatabaseContext, excludeOrgId?: Id<"organizations">) {
+  constructor(ctx: OrganizationDataContext, excludeOrgId?: Id<"organizations">) {
     super();
     this.ctx = ctx;
     this.excludeOrgId = excludeOrgId;
@@ -135,10 +151,12 @@ export class OrganizationUniqueCnpjDataValidator extends DataValidator<Organizat
     }
 
     const normalized = Cnpj.normalize(data.cnpj);
-    const existing = await this.ctx.db
-      .query("organizations")
-      .withIndex("by_cnpj", (q) => q.eq("cnpj", normalized))
-      .unique();
+    const existing = isRepositoryReader(this.ctx)
+      ? await this.ctx.findDocByCnpj(normalized)
+      : await this.ctx.db
+          .query("organizations")
+          .withIndex("by_cnpj", (q) => q.eq("cnpj", normalized))
+          .unique();
 
     if (existing && existing._id !== this.excludeOrgId) {
       throw conflict("Já existe uma ONG com este CNPJ.");
@@ -147,12 +165,12 @@ export class OrganizationUniqueCnpjDataValidator extends DataValidator<Organizat
 }
 
 /**
- * 5º Elo: Bairro válido e ativo (usado em configurações de endereço).
+ * 5º Elo: Bairro válido e ativo (lê via repositório ou db).
  */
 export class OrganizationActiveBairroDataValidator extends DataValidator<OrganizationValidationPayload> {
-  private readonly ctx: DatabaseContext;
+  private readonly ctx: OrganizationDataContext;
 
-  constructor(ctx: DatabaseContext) {
+  constructor(ctx: OrganizationDataContext) {
     super();
     this.ctx = ctx;
   }
@@ -162,7 +180,10 @@ export class OrganizationActiveBairroDataValidator extends DataValidator<Organiz
       return;
     }
 
-    const bairro = await this.ctx.db.get("bairros", data.bairro_id);
+    const bairro = isRepositoryReader(this.ctx)
+      ? await this.ctx.findBairroById(data.bairro_id)
+      : await this.ctx.db.get("bairros", data.bairro_id);
+
     if (!bairro || !bairro.ativo) {
       throw validationError("Bairro inválido ou inativo.");
     }
@@ -173,7 +194,7 @@ export class OrganizationActiveBairroDataValidator extends DataValidator<Organiz
  * Fábrica da cadeia de validação de organização.
  */
 export function organizationDataValidator(
-  ctx: DatabaseContext,
+  ctx: OrganizationDataContext,
   mode: OrganizationValidationMode,
   options?: { excludeOrgId?: Id<"organizations"> },
 ): DataValidator<OrganizationValidationPayload> {
