@@ -10,8 +10,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { PermissionDenied } from "@/components/PermissionDenied";
 import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/hooks/usePermissions";
-import { formatCep, formatCurrency, formatDate, formatDateTime } from "@/lib/formatters";
-import { maskCnpj } from "@/lib/masks";
+import { formatCep, formatCnpj, formatCurrency, formatDate, formatDateTime } from "@/lib/formatters";
 
 export function AppointmentReceiptPage() {
   const { id = "" } = useParams();
@@ -76,7 +75,7 @@ export function AppointmentReceiptPage() {
                 {organization.nome_fantasia || organization.razao_social}
               </h1>
               {organization.nome_fantasia ? <p className="mt-0.5 text-sm">{organization.razao_social}</p> : null}
-              <p className="mt-2 text-xs text-slate-600">CNPJ: {organization.cnpj ? maskCnpj(organization.cnpj) : "Não informado"}</p>
+              <p className="mt-2 text-xs text-slate-600">CNPJ: {organization.cnpj ? formatCnpj(organization.cnpj) : "Não informado"}</p>
               <p className="text-xs text-slate-600">{address}</p>
               {organization.telefone || organization.email ? (
                 <p className="text-xs text-slate-600">{[organization.telefone, organization.email].filter(Boolean).join(" · ")}</p>
