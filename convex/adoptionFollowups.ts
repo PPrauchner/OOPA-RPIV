@@ -1,29 +1,27 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 
-import type { Doc } from "./_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { fanOutNotification } from "./lib/notifications";
-import { createAdoptionFollowupVisit } from "./lib/adoptions";
-import { addCalendarMonths } from "./lib/adoptionFollowups";
-import { requirePermission } from "./lib/auth";
-import { isActiveOrganizationMember, listOrganizationUsers } from "./lib/memberships";
-import { recordAudit } from "./audit";
 import {
   adoptionFollowupStatusValidator,
   dogSpeciesValidator,
 } from "./domainValidators";
-import { notFound, validationError } from "./errors";
+import { notFound } from "./errors";
+import { requirePermission } from "./lib/auth";
+import { fanOutNotification } from "./lib/notifications";
 import { hasPermission } from "./permissions";
+import { AdoptionFollowupRepository } from "./repositories/AdoptionFollowupRepository";
+import type { AdoptionFollowupService } from "./domain/services/AdoptionFollowupService";
+import { AdoptionFollowupValidator } from "./domain/validation/AdoptionFollowupValidator";
+import {
+  DAY_IN_MS,
+  ESCALATION_AFTER_DAYS,
+} from "./domain/entities/AdoptionFollowup";
 // Builder interno (ADR 0001, issue #72): `runDaily` roda pelo cron, sem conta
 // autenticada, e percorre as ONGs ativas tratando cada uma no próprio escopo —
 // é cross-ONG por desenho, e o `ctx.db` cru é o que permite isso.
 // eslint-disable-next-line no-restricted-imports -- ver comentário acima
 import { internalMutation } from "./_generated/server";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
-
-const DAY_IN_MS = 24 * 60 * 60 * 1000;
-const ESCALATION_AFTER_DAYS = 7;
 
 const contactStatusValidator = v.union(
   v.literal("contatado"),
@@ -68,94 +66,6 @@ const listReturnValidator = v.object({
   continueCursor: v.string(),
 });
 
-function dueDelayInDays(
-  status: Doc<"adoption_followups">["status"],
-  dueAt: number,
-  now: number,
-) {
-  if (status !== "pendente") {
-    return 0;
-  }
-
-  return Math.max(0, Math.floor((now - dueAt) / DAY_IN_MS));
-}
-
-async function buildFollowupItem(
-  ctx: Pick<QueryCtx, "db">,
-  followup: Doc<"adoption_followups">,
-  now: number,
-  canSeeSensitivePersonData: boolean,
-) {
-  const [dog, person] = await Promise.all([
-    ctx.db.get("dogs", followup.dog_id),
-    ctx.db.get("people", followup.pessoa_id),
-  ]);
-
-  return {
-    _id: followup._id,
-    dog_id: followup.dog_id,
-    pessoa_id: followup.pessoa_id,
-    occurrence_id_adocao: followup.occurrence_id_adocao,
-    data_prevista: followup.data_prevista,
-    sequencia: followup.sequencia,
-    status: followup.status,
-    tentativas: followup.tentativas,
-    ultima_tentativa_em: followup.ultima_tentativa_em,
-    resultado: followup.resultado,
-    notificado_em: followup.notificado_em,
-    ocorrencia_visita_id: followup.ocorrencia_visita_id,
-    dog: dog
-      ? {
-          _id: dog._id,
-          nome: dog.nome,
-          especie: dog.especie,
-          microchip: dog.microchip,
-        }
-      : null,
-    pessoa: person
-      ? {
-          _id: person._id,
-          nome_completo: person.nome_completo,
-          ...(canSeeSensitivePersonData
-            ? { telefone: person.telefone, email: person.email }
-            : {}),
-        }
-      : null,
-    atraso_dias: dueDelayInDays(followup.status, followup.data_prevista, now),
-  };
-}
-
-/**
- * Quem "assina" o que a rotina diaria faz. Preferencia para quem registrou a
- * adocao, enquanto ainda for da equipe; se essa pessoa saiu, qualquer membro
- * da **mesma ONG** do acompanhamento — nunca de outra.
- *
- * "Ainda e da equipe" e o vinculo efetivo com a ONG do acompanhamento, nao
- * `users.ativo`: desativar um membro desativa so o vinculo (issue #22), e a
- * conta de quem saiu segue ativa.
- */
-async function getAutomationActor(
-  ctx: MutationCtx,
-  followup: Doc<"adoption_followups">,
-): Promise<Doc<"users"> | null> {
-  const adoption = await ctx.db.get("occurrences", followup.occurrence_id_adocao);
-  if (!adoption?.registrado_por) {
-    return null;
-  }
-
-  const registeredBy = await ctx.db.get("users", adoption.registrado_por);
-  if (!registeredBy) {
-    return null;
-  }
-
-  if (await isActiveOrganizationMember(ctx, registeredBy, followup.organization_id)) {
-    return registeredBy;
-  }
-
-  const colegas = await listOrganizationUsers(ctx, followup.organization_id);
-  return colegas[0] ?? null;
-}
-
 export const list = orgQuery({
   args: {
     paginationOpts: paginationOptsValidator,
@@ -168,31 +78,18 @@ export const list = orgQuery({
     const actor = ctx.user;
     requirePermission(actor, "adoptions.read");
 
-    const organizationId = ctx.organizationId;
-    const followups = ctx.db.query("adoption_followups");
-    const baseQuery = args.dogId
-      ? followups.withIndex("by_organization_and_dog_and_due", (q) =>
-          q.eq("organization_id", organizationId).eq("dog_id", args.dogId!),
-        )
-      : args.status
-        ? followups.withIndex("by_organization_and_status_and_due", (q) =>
-            q.eq("organization_id", organizationId).eq("status", args.status!),
-          )
-        : followups.withIndex("by_organization_and_due", (q) =>
-            q.eq("organization_id", organizationId),
-          );
+    const repository = AdoptionFollowupRepository.fromContext(ctx, ctx.organizationId);
+    const result = await repository.list(args.paginationOpts, args.dogId, args.status);
 
-    const result = await baseQuery.order("asc").paginate(args.paginationOpts);
-    // O indice ja restringe o animal ou o status; so o status pedido junto
-    // com o animal fica de fora dele e precisa do filtro na pagina.
+    // O índice já restringe o animal ou o status; só o status pedido junto
+    // com o animal fica de fora dele e precisa do filtro na página.
     const visibleFollowups = args.status
       ? result.page.filter((followup) => followup.status === args.status)
       : result.page;
 
     const page = await Promise.all(
       visibleFollowups.map((followup) =>
-        buildFollowupItem(
-          ctx,
+        repository.buildFollowupItem(
           followup,
           args.agora,
           hasPermission(actor.permissions, "people.read_sensitive"),
@@ -218,20 +115,20 @@ export const get = orgQuery({
     const actor = ctx.user;
     requirePermission(actor, "adoptions.read");
 
-    const followup = await ctx.db.get("adoption_followups", args.followupId);
-    if (!followup) {
+    const repository = AdoptionFollowupRepository.fromContext(ctx, ctx.organizationId);
+    const record = await repository.findById(args.followupId);
+    if (!record) {
       return null;
     }
 
-    // O acompanhamento e da ONG que o gravou — nao da afiliacao em texto livre
-    // de quem registrou a adocao, que acompanha a conta entre ONGs.
-    if (followup.organization_id !== ctx.organizationId) {
+    // O acompanhamento é da ONG que o gravou — não da afiliação em texto livre
+    // de quem registrou a adoção, que acompanha a conta entre ONGs.
+    if (record.document.organization_id !== ctx.organizationId) {
       throw notFound("Acompanhamento pós-adoção");
     }
 
-    return await buildFollowupItem(
-      ctx,
-      followup,
+    return await repository.buildFollowupItem(
+      record.document,
       args.agora,
       hasPermission(actor.permissions, "people.read_sensitive"),
     );
@@ -249,98 +146,12 @@ export const registerContact = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "adoptions.manage");
 
-    const followup = await ctx.db.get("adoption_followups", args.followupId);
-    if (!followup) {
-      throw notFound("Acompanhamento pós-adoção");
-    }
-
-    if (followup.organization_id !== organizationId) {
-      throw notFound("Acompanhamento pós-adoção");
-    }
-    if (followup.status !== "pendente") {
-      throw validationError("Este acompanhamento já foi encerrado.");
-    }
-
-    const resultado = args.resultado.trim();
-    if (!resultado) {
-      throw validationError("Informe a observação do contato.");
-    }
-
-    const now = Date.now();
-    const attempts = followup.tentativas + 1;
-
-    if (args.status === "contatado") {
-      await ctx.db.patch(followup._id, {
-        status: "contatado",
-        tentativas: attempts,
-        ultima_tentativa_em: now,
-        resultado,
-        atualizado_em: now,
-        atualizado_por: actor._id,
-      });
-
-      const nextFollowupId = await ctx.db.insert("adoption_followups", {
-        organization_id: organizationId,
-        dog_id: followup.dog_id,
-        pessoa_id: followup.pessoa_id,
-        occurrence_id_adocao: followup.occurrence_id_adocao,
-        data_prevista: addCalendarMonths(now, 6),
-        sequencia: followup.sequencia + 1,
-        status: "pendente",
-        tentativas: 0,
-        criado_em: now,
-        criado_por: actor._id,
-      });
-
-      await recordAudit(ctx, {
-        organizationId,
-        actorUserId: actor._id,
-        action: "adoptionFollowups.register_contact",
-        entityType: "adoption_followup",
-        entityId: followup._id,
-        summary: "Contato de pós-adoção registrado",
-        metadata: { status: args.status, next_followup_id: nextFollowupId },
-      });
-      return null;
-    }
-
-    const visitOccurrenceId = await createAdoptionFollowupVisit(ctx, actor, {
-      dogId: followup.dog_id,
-      pessoaId: followup.pessoa_id,
-      data_ocorrencia: now,
-      descricao: `Acompanhamento pós-adoção sem resposta. ${resultado}`,
-    });
-
-    await ctx.db.patch(followup._id, {
-      status: "sem_resposta",
-      tentativas: attempts,
-      ultima_tentativa_em: now,
-      resultado,
-      ocorrencia_visita_id: visitOccurrenceId,
-      atualizado_em: now,
-      atualizado_por: actor._id,
-    });
-
-    await recordAudit(ctx, {
-      organizationId,
-      actorUserId: actor._id,
-      action: "adoptionFollowups.register_contact",
-      entityType: "adoption_followup",
-      entityId: followup._id,
-      summary: "Contato de pós-adoção encerrado sem resposta",
-      metadata: { status: args.status, ocorrencia_visita_id: visitOccurrenceId },
-    });
-    await recordAudit(ctx, {
-      organizationId,
-      actorUserId: actor._id,
-      action: "adoptionFollowups.auto_visit",
-      entityType: "adoption_followup",
-      entityId: followup._id,
-      summary: "Visita de acompanhamento criada após contato sem resposta",
-      metadata: { ocorrencia_visita_id: visitOccurrenceId },
-    });
-
-    return null;
+    const repository = AdoptionFollowupRepository.fromContext(ctx, organizationId);
+    const service: AdoptionFollowupService = new AdoptionFollowupValidator(
+      repository,
+      repository,
+    );
+    return await service.registerContact(actor, args);
   },
 });
 
@@ -349,38 +160,27 @@ export const runDaily = internalMutation({
   returns: v.object({ notified: v.number(), automaticVisits: v.number() }),
   handler: async (ctx, args) => {
     const now = args.agora ?? Date.now();
-    const organizations = await ctx.db
-      .query("organizations")
-      .withIndex("by_situacao", (q) => q.eq("situacao", "ativa"))
-      .collect();
+    const repository = AdoptionFollowupRepository.fromContext(ctx);
+    const organizations = await repository.findActiveOrganizations();
 
     let notified = 0;
     let automaticVisits = 0;
 
-    // A rotina nao tem usuario autenticado, entao percorre as ONGs ativas e
-    // trata cada uma dentro do proprio escopo.
+    // A rotina não tem usuário autenticado, então percorre as ONGs ativas e
+    // trata cada uma dentro do próprio escopo.
     for (const organization of organizations) {
       const organizationId = organization._id;
-      const dueFollowups = await ctx.db
-        .query("adoption_followups")
-        .withIndex("by_organization_and_status_and_due", (q) =>
-          q
-            .eq("organization_id", organizationId)
-            .eq("status", "pendente")
-            .lte("data_prevista", now),
-        )
-        .order("asc")
-        .take(100);
+      const dueFollowups = await repository.listDueFollowups(organizationId, now);
 
       for (const followup of dueFollowups) {
-        const actor = await getAutomationActor(ctx, followup);
+        const actor = await repository.getAutomationActor(followup);
         if (!actor) {
           continue;
         }
 
         const [dog, person] = await Promise.all([
-          ctx.db.get("dogs", followup.dog_id),
-          ctx.db.get("people", followup.pessoa_id),
+          repository.getDog(followup.dog_id),
+          repository.getPerson(followup.pessoa_id),
         ]);
         if (!dog || !person) {
           continue;
@@ -388,32 +188,7 @@ export const runDaily = internalMutation({
 
         const escalatedAt = followup.data_prevista + ESCALATION_AFTER_DAYS * DAY_IN_MS;
         if (now >= escalatedAt) {
-          const visitOccurrenceId = await createAdoptionFollowupVisit(ctx, actor, {
-            dogId: followup.dog_id,
-            pessoaId: followup.pessoa_id,
-            data_ocorrencia: now,
-            descricao:
-              "Acompanhamento pós-adoção sem resposta após 7 dias do vencimento.",
-          });
-
-          await ctx.db.patch(followup._id, {
-            status: "sem_resposta",
-            ocorrencia_visita_id: visitOccurrenceId,
-            atualizado_em: now,
-            atualizado_por: actor._id,
-          });
-          await recordAudit(ctx, {
-            organizationId,
-            actorUserId: actor._id,
-            action: "adoptionFollowups.auto_visit",
-            entityType: "adoption_followup",
-            entityId: followup._id,
-            summary: `Visita de acompanhamento criada para ${dog.nome}`,
-            metadata: {
-              ocorrencia_visita_id: visitOccurrenceId,
-              motivo: "sem_resposta",
-            },
-          });
+          await repository.processAutoVisit(actor, followup, dog.nome, now);
           automaticVisits += 1;
           continue;
         }
@@ -431,16 +206,14 @@ export const runDaily = internalMutation({
           entidade_tipo: "adoption_followup",
           entidade_id: followup._id,
         });
-        await ctx.db.patch(followup._id, { notificado_em: now });
-        await recordAudit(ctx, {
-          organizationId,
-          actorUserId: actor._id,
-          action: "adoptionFollowups.notify",
-          entityType: "adoption_followup",
-          entityId: followup._id,
-          summary: `Lembrete de pós-adoção enviado para ${dog.nome}`,
-          metadata: { recipients: notificationCount },
-        });
+
+        await repository.processNotification(
+          actor,
+          followup._id,
+          dog.nome,
+          notificationCount,
+          now,
+        );
         notified += notificationCount;
       }
     }

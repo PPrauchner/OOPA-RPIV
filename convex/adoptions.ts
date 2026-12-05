@@ -1,21 +1,14 @@
 import { v } from "convex/values";
 
-import { recordAudit } from "./audit";
 import { severityValidator } from "./domainValidators";
-import { forbidden, notFound, validationError } from "./errors";
-import {
-  buildPersonAssessment,
-  computeBairroWarning,
-  createOccurrenceWithHistory,
-  validateAdoptionPayload,
-  type AdoptionPayloadInput,
-} from "./lib/adoptions";
-import { createInitialAdoptionFollowup } from "./lib/adoptionFollowups";
+import { forbidden, notFound } from "./errors";
+import type { AdoptionService } from "./domain/services/AdoptionService";
+import { AdoptionValidator } from "./domain/validation/AdoptionValidator";
 import { requireAnyPermission, requirePermission } from "./lib/auth";
-import { isActiveOrganizationMember, listOrganizationMembers } from "./lib/memberships";
-import { validatePdfStorage } from "./lib/storage";
+import { listOrganizationMembers } from "./lib/memberships";
 import { hasPermission } from "./permissions";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import { AdoptionRepository } from "./repositories/AdoptionRepository";
 
 const personAlertOccurrenceValidator = v.object({
   _id: v.id("occurrences"),
@@ -90,34 +83,23 @@ export const evaluatePerson = orgQuery({
       throw forbidden();
     }
 
-    const dog = await ctx.db.get("dogs", args.dogId);
+    const repository = AdoptionRepository.fromContext(ctx, organizationId);
+    const dog = await repository.getDog(args.dogId);
     // Recusa da mesma forma que "não existe" para não revelar recursos alheios
     if (!dog || dog.organization_id !== organizationId) {
       throw notFound("Cão");
     }
 
-    const person = await ctx.db.get("people", args.personId);
+    const person = await repository.getPerson(args.personId);
     if (!person || person.organization_id !== organizationId) {
       throw notFound("Pessoa");
     }
 
-    const assessment = await buildPersonAssessment(
-      ctx,
-      organizationId,
+    return await repository.evaluatePerson(
+      args.dogId,
       args.personId,
       actor.permissions,
     );
-    const bairroWarning = await computeBairroWarning(
-      ctx,
-      organizationId,
-      args.dogId,
-      args.personId,
-    );
-
-    return {
-      pessoa: assessment,
-      bairro_warning: bairroWarning,
-    };
   },
 });
 
@@ -141,109 +123,13 @@ export const create = orgMutation({
     const { user: actor, organizationId } = ctx;
     requireAnyPermission(actor, ["occurrences.create_adocao", "adoptions.create"]);
 
-    const dog = await ctx.db.get("dogs", args.dogId);
-    if (!dog) {
-      throw notFound("Cão");
-    }
-
-    if (dog.organization_id !== organizationId) {
-      throw forbidden();
-    }
-
-    if (dog.status_atual !== "na_ong") {
-      throw validationError("Animal não está disponível para adoção.");
-    }
-
-    const person = await ctx.db.get("people", args.personId);
-    if (!person) {
-      throw notFound("Pessoa");
-    }
-
-    if (person.organization_id !== organizationId) {
-      throw forbidden();
-    }
-
-    // Responsavel e alguem da equipe **desta** ONG: conta ativa nao basta, ela
-    // continua ativa em quem ja saiu daqui ou e de outra organizacao.
-    const responsavel = await ctx.db.get("users", args.responsavel_ong_user_id);
-    if (
-      !responsavel ||
-      !(await isActiveOrganizationMember(ctx, responsavel, organizationId))
-    ) {
-      throw validationError("Responsavel ONG inválido.");
-    }
-
-    if (args.termo_adocao_storage_id) {
-      await validatePdfStorage(ctx, args.termo_adocao_storage_id);
-    }
-
-    const payload: AdoptionPayloadInput = {
-      data_adocao: args.data_adocao,
-      numero_termo_adocao: args.numero_termo_adocao,
-      responsavel_ong_user_id: args.responsavel_ong_user_id,
-      condicoes_adocao: args.condicoes_adocao,
-      observacoes_adocao: args.observacoes_adocao,
-      confirmou_documentos: args.confirmou_documentos,
-      confirmou_orientacoes: args.confirmou_orientacoes,
-      termo_adocao_storage_id: args.termo_adocao_storage_id,
-    };
-    validateAdoptionPayload(payload);
-
-    const adoptionPayload = {
-      ...payload,
-      observacoes_adocao: payload.observacoes_adocao?.trim() || undefined,
-      numero_termo_adocao: payload.numero_termo_adocao.trim(),
-      condicoes_adocao: payload.condicoes_adocao.trim(),
-    };
-
-    const occurrenceId = await createOccurrenceWithHistory(ctx, actor, {
-      dog,
-      typeName: "Adoção",
-      descricao:
-        args.descricao?.trim() ||
-        `Adoção: termo ${adoptionPayload.numero_termo_adocao}`,
-      data_ocorrencia: args.data_adocao,
-      new_pessoa_id: args.personId,
-      adoption_payload: adoptionPayload,
-      photo_storage_ids: args.photo_storage_ids ?? [],
-      atribuivel_a_pessoa: false,
-    });
-
-    const followupId = await createInitialAdoptionFollowup(ctx, {
+    const repository = AdoptionRepository.fromContext(ctx, organizationId);
+    const service: AdoptionService = new AdoptionValidator(
+      repository,
+      repository,
       organizationId,
-      dogId: args.dogId,
-      pessoaId: args.personId,
-      occurrenceIdAdocao: occurrenceId,
-      dataAdocao: args.data_adocao,
-      actorId: actor._id,
-    });
-
-    await recordAudit(ctx, {
-      organizationId,
-      actorUserId: actor._id,
-      action: "adoptions.create",
-      entityType: "occurrence",
-      entityId: occurrenceId,
-      summary: `Adoção registrada: ${dog.nome} para ${person.nome_completo}`,
-      metadata: {
-        dog_id: args.dogId,
-        pessoa_id: args.personId,
-        termo_adocao_anexado: Boolean(args.termo_adocao_storage_id),
-        adoption_followup_id: followupId,
-      },
-    });
-
-    await recordAudit(ctx, {
-      organizationId,
-      actorUserId: actor._id,
-      action: "adoptionFollowups.create",
-      entityType: "adoption_followup",
-      entityId: followupId,
-      summary: `Acompanhamento pós-adoção criado para ${dog.nome}`,
-      metadata: { dog_id: args.dogId, pessoa_id: args.personId, sequencia: 1 },
-    });
-
-    return occurrenceId;
+    );
+    return await service.create(actor, args);
   },
 });
 
@@ -259,40 +145,13 @@ export const returnToOng = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "occurrences.create_adocao");
 
-    const dog = await ctx.db.get("dogs", args.dogId);
-    if (!dog) {
-      throw notFound("Cão");
-    }
-
-    if (!dog.pessoa_atual_id) {
-      throw validationError("Cão não possui tutor atual para devolução.");
-    }
-
-    const descricao = args.descricao.trim();
-    if (!descricao) {
-      throw validationError("Motivo da devolução obrigatório.");
-    }
-
-    const occurredAt = args.data_ocorrencia ?? Date.now();
-    const occurrenceId = await createOccurrenceWithHistory(ctx, actor, {
-      dog,
-      typeName: "Devolução a ONG",
-      descricao,
-      data_ocorrencia: occurredAt,
-      photo_storage_ids: args.photo_storage_ids,
-    });
-
-    await recordAudit(ctx, {
+    const repository = AdoptionRepository.fromContext(ctx, organizationId);
+    const service: AdoptionService = new AdoptionValidator(
+      repository,
+      repository,
       organizationId,
-      actorUserId: actor._id,
-      action: "adoptions.returnToOng",
-      entityType: "occurrence",
-      entityId: occurrenceId,
-      summary: `Devolução a ONG: ${dog.nome}`,
-      metadata: { dog_id: args.dogId },
-    });
-
-    return occurrenceId;
+    );
+    return await service.returnToOng(actor, args);
   },
 });
 
@@ -309,49 +168,12 @@ export const transferTutor = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "occurrences.create_adocao");
 
-    const dog = await ctx.db.get("dogs", args.dogId);
-    if (!dog || dog.organization_id !== organizationId) {
-      throw notFound("Cão");
-    }
-
-    if (!dog.pessoa_atual_id) {
-      throw validationError("Cão não possui tutor atual para transferencia.");
-    }
-
-    const newPerson = await ctx.db.get("people", args.newPersonId);
-    if (!newPerson || newPerson.organization_id !== organizationId) {
-      throw notFound("Pessoa");
-    }
-
-    if (dog.pessoa_atual_id === args.newPersonId) {
-      throw validationError("O tutor de destino deve ser diferente do tutor atual.");
-    }
-
-    const descricao = args.descricao.trim();
-    if (!descricao) {
-      throw validationError("Descrição da transferencia obrigatória.");
-    }
-
-    const occurredAt = args.data_ocorrencia ?? Date.now();
-    const occurrenceId = await createOccurrenceWithHistory(ctx, actor, {
-      dog,
-      typeName: "Transferência de Tutor",
-      descricao,
-      data_ocorrencia: occurredAt,
-      new_pessoa_id: args.newPersonId,
-      photo_storage_ids: args.photo_storage_ids ?? [],
-    });
-
-    await recordAudit(ctx, {
+    const repository = AdoptionRepository.fromContext(ctx, organizationId);
+    const service: AdoptionService = new AdoptionValidator(
+      repository,
+      repository,
       organizationId,
-      actorUserId: actor._id,
-      action: "adoptions.transferTutor",
-      entityType: "occurrence",
-      entityId: occurrenceId,
-      summary: `Transferencia de tutor: ${dog.nome} para ${newPerson.nome_completo}`,
-      metadata: { dog_id: args.dogId, pessoa_id: args.newPersonId },
-    });
-
-    return occurrenceId;
+    );
+    return await service.transferTutor(actor, args);
   },
 });
