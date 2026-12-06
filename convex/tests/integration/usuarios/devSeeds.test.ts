@@ -2,13 +2,16 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 
-import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import { DEV_ORGANIZATIONS, DEV_PARTNER } from "./devSeeds";
-import schema from "./schema";
-import { asUser, type AuthenticatedTestClient } from "./tests/support/testHelpers";
+import { api, internal } from "../../../_generated/api";
+import type { Id } from "../../../_generated/dataModel";
+import { DEV_ORGANIZATIONS, DEV_PARTNER } from "../../../devSeeds";
+import schema from "../../../schema";
+import { asUser, type AuthenticatedTestClient } from "../../support/testHelpers";
 
-const modules = import.meta.glob("./**/*.ts");
+const modules = import.meta.glob([
+  "../../../**/*.ts",
+  "!../../../tests/**/*.test.ts",
+]);
 
 const PASSWORD = "senha-de-dev-1";
 
