@@ -6,7 +6,7 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { DEV_ORGANIZATIONS, DEV_PARTNER } from "./devSeeds";
 import schema from "./schema";
-import { asUser, type AuthenticatedTestClient } from "./testHelpers";
+import { asUser, type AuthenticatedTestClient } from "./tests/support/testHelpers";
 
 const modules = import.meta.glob("./**/*.ts");
 
