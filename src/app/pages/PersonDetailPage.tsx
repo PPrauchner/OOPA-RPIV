@@ -13,7 +13,7 @@ import { SensitiveDataHidden } from "@/components/SensitiveDataHidden";
 import { PersonAlertPanel } from "@/components/PersonAlertPanel";
 import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/hooks/usePermissions";
-import { formatCep, formatCpf, formatDate, formatPhone } from "@/lib/formatters";
+import { formatCep, formatCpf, formatDate, formatPhone, formatRg } from "@/lib/formatters";
 
 const TABS = ["Dados", "Animais atuais", "Histórico", "Ocorrências"] as const;
 
@@ -121,7 +121,7 @@ export function PersonDetailPage() {
                 </div>
                 <div>
                   <dt className="text-muted-foreground">RG</dt>
-                  <dd>{person.sensitive.rg ?? "-"}</dd>
+                  <dd>{person.sensitive.rg ? formatRg(person.sensitive.rg) : "-"}</dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Telefone</dt>

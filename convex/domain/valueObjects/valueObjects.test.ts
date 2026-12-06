@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { Address, Cep, Cpf, Email, Microchip, Phone, Rg } from "./index";
+import { Address, BrandColor, Cep, Cnpj, Cpf, Email, Microchip, Phone, Rg, Slug } from "./index";
 
 describe("Value Objects - Animal", () => {
   describe("Microchip", () => {
@@ -245,3 +245,116 @@ describe("Value Objects - Pessoa e Contato", () => {
     });
   });
 });
+
+describe("Value Objects - Organização", () => {
+  describe("Cnpj", () => {
+    const validCnpj = "11222333000181";
+    const formattedValidCnpj = "11.222.333/0001-81";
+
+    it("mantém a mensagem de formato padrão", () => {
+      expect(Cnpj.MESSAGE).toBe("CNPJ inválido.");
+    });
+
+    it("cria e normaliza CNPJ válido", () => {
+      const cnpj = Cnpj.create(formattedValidCnpj);
+      expect(cnpj.value).toBe(validCnpj);
+      expect(cnpj.formatted()).toBe(formattedValidCnpj);
+    });
+
+    it("validate devolve null para CNPJ válido", () => {
+      expect(Cnpj.validate(formattedValidCnpj)).toBeNull();
+      expect(Cnpj.validate(validCnpj)).toBeNull();
+      expect(Cnpj.isValid(formattedValidCnpj)).toBe(true);
+    });
+
+    it("recusa dígitos verificadores inválidos", () => {
+      expect(Cnpj.validate("11.222.333/0001-82")).toBe(Cnpj.MESSAGE);
+      expect(() => Cnpj.create("11.222.333/0001-82")).toThrow(Cnpj.MESSAGE);
+      expect(Cnpj.isValid("11.222.333/0001-82")).toBe(false);
+    });
+
+    it("recusa CNPJs com todos os dígitos iguais", () => {
+      expect(Cnpj.validate("11.111.111/1111-11")).toBe(Cnpj.MESSAGE);
+      expect(() => Cnpj.create("00000000000000")).toThrow(Cnpj.MESSAGE);
+    });
+
+    it("recusa tamanho diferente de 14 dígitos", () => {
+      expect(Cnpj.validate("123")).toBe(Cnpj.MESSAGE);
+      expect(Cnpj.validate("1122233300018")).toBe(Cnpj.MESSAGE);
+      expect(Cnpj.validate("112223330001811")).toBe(Cnpj.MESSAGE);
+    });
+
+    it("compara igualdade por valor normalizado", () => {
+      const a = Cnpj.create(formattedValidCnpj);
+      const b = Cnpj.create(validCnpj);
+      expect(a.equals(b)).toBe(true);
+      expect(a.equals(null)).toBe(false);
+    });
+  });
+
+  describe("Slug", () => {
+    it("mantém a mensagem de formato padrão", () => {
+      expect(Slug.MESSAGE).toBe(
+        "Slug inválido: use de 3 a 40 caracteres com letras minúsculas, números e hífen.",
+      );
+    });
+
+    it("valida slug de organização válido", () => {
+      expect(Slug.validate("oopa")).toBeNull();
+      expect(Slug.validate("ong-esperanca-123")).toBeNull();
+      expect(Slug.isValid("oopa")).toBe(true);
+    });
+
+    it("normaliza slug para minúsculas e remove espaços", () => {
+      const slug = Slug.create("  OOPA-123  ");
+      expect(slug.value).toBe("oopa-123");
+      expect(slug.formatted()).toBe("oopa-123");
+    });
+
+    it("recusa slug com menos de 3 caracteres", () => {
+      expect(Slug.validate("ab")).toBe(Slug.MESSAGE);
+      expect(() => Slug.create("ab")).toThrow(Slug.MESSAGE);
+    });
+
+    it("recusa slug iniciando ou terminando com hífen", () => {
+      expect(Slug.validate("-inicia-hifen")).toBe(Slug.MESSAGE);
+      expect(Slug.validate("termina-hifen-")).toBe(Slug.MESSAGE);
+    });
+
+    it("recusa slug com espaços ou caracteres especiais", () => {
+      expect(Slug.validate("com espacos")).toBe(Slug.MESSAGE);
+      expect(Slug.validate("ong_com_underline")).toBe(Slug.MESSAGE);
+    });
+
+    it("compara igualdade estrutural", () => {
+      const a = Slug.create("ong-esperanca");
+      const b = Slug.create("ONG-ESPERANCA");
+      expect(a.equals(b)).toBe(true);
+      expect(a.equals(null)).toBe(false);
+    });
+  });
+
+  describe("BrandColor", () => {
+    it("aceita formato hexadecimal válido e normaliza para minúsculas", () => {
+      const brand = BrandColor.create("#A8651F");
+      expect(brand.value).toBe("#a8651f");
+      expect(brand.formatted()).toBe("#a8651f");
+      expect(BrandColor.isValid("#a8651f")).toBe(true);
+    });
+
+    it("recusa hexadecimais inválidos com mensagem contextual", () => {
+      expect(BrandColor.validate("invalido", "brand")).toBe(BrandColor.BRAND_MESSAGE);
+      expect(BrandColor.validate("invalido", "surface")).toBe(BrandColor.SURFACE_MESSAGE);
+      expect(BrandColor.validate("#fff", "brand")).toBe(BrandColor.BRAND_MESSAGE);
+      expect(() => BrandColor.create("#12345", "brand")).toThrow(BrandColor.BRAND_MESSAGE);
+    });
+
+    it("compara igualdade", () => {
+      const a = BrandColor.create("#1F5CA8", "surface");
+      const b = BrandColor.create("#1f5ca8", "surface");
+      expect(a.equals(b)).toBe(true);
+      expect(a.equals(null)).toBe(false);
+    });
+  });
+});
+
