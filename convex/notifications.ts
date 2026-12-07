@@ -2,17 +2,15 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
+import { Microchip } from "./domain/valueObjects/Microchip";
 import {
   entityTypeValidator,
-  isValidMicrochip,
-  normalizeMicrochip,
   notificationTypeValidator,
 } from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
 import { normalizePaginationOpts } from "./lib/pagination";
 import {
   fanOutNotification,
-  formatMicrochipForMessage,
   resolveNotificationHref,
 } from "./lib/notifications";
 import { hasPermission } from "./permissions";
@@ -191,12 +189,9 @@ export const reportDogNotFound = orgMutation({
       throw validationError("Use o cadastro de novo cão para este microchip.");
     }
 
-    const microchip = normalizeMicrochip(args.microchip);
-    if (!isValidMicrochip(microchip)) {
-      throw validationError("Informe um microchip válido com 15 dígitos.");
-    }
-
-    const formatted = formatMicrochipForMessage(microchip);
+    const microchipVo = Microchip.create(args.microchip);
+    const microchip = microchipVo.value;
+    const formatted = microchipVo.formatted();
     const recipients = await fanOutNotification(ctx, {
       organizationId,
       shouldNotify: (user) =>

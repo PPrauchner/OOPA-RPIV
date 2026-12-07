@@ -12,9 +12,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getErrorMessage } from "@/lib/auth-errors";
+import { maskPhone } from "@/lib/masks";
 import { createEmptyModuleMap, type ModulePermissionMap } from "@/lib/permissions";
 import { moduleMapToPermissions } from "@/lib/permission-map";
 import { usePermissions } from "@/hooks/usePermissions";
+import { Email, Phone } from "../../../convex/domain/valueObjects";
 
 export function TeamInvitePage() {
   const { can } = usePermissions();
@@ -48,15 +50,30 @@ export function TeamInvitePage() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setLoading(true);
     setError(null);
+
+    const emailErr = Email.validate(email);
+    if (emailErr) {
+      setError(emailErr);
+      return;
+    }
+
+    if (telefone.trim()) {
+      const telErr = Phone.validate(telefone);
+      if (telErr) {
+        setError(telErr);
+        return;
+      }
+    }
+
+    setLoading(true);
 
     try {
       await invite({
-        nome,
-        email,
-        organizacao,
-        telefone: telefone || undefined,
+        nome: nome.trim(),
+        email: Email.normalize(email),
+        organizacao: organizacao.trim(),
+        telefone: telefone.trim() ? Phone.normalize(telefone) : undefined,
         ...(permissionTemplateId ? { permissionTemplateId } : {}),
         permissions,
       });
@@ -87,7 +104,6 @@ export function TeamInvitePage() {
               id="email"
               onChange={(e) => setEmail(e.target.value)}
               required
-              type="email"
               value={email}
             />
           </div>
@@ -102,7 +118,11 @@ export function TeamInvitePage() {
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="telefone">Telefone</Label>
-            <Input id="telefone" onChange={(e) => setTelefone(e.target.value)} value={telefone} />
+            <Input
+              id="telefone"
+              onChange={(e) => setTelefone(maskPhone(e.target.value))}
+              value={telefone}
+            />
           </div>
         </div>
 

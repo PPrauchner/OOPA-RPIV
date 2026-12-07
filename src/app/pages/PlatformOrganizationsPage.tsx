@@ -33,7 +33,8 @@ import {
 import { Field } from "@/components/ui/field";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getErrorMessage } from "@/lib/auth-errors";
-import { maskCnpj, maskPhone } from "@/lib/masks";
+import { formatCnpj } from "@/lib/formatters";
+import { maskPhone } from "@/lib/masks";
 import { cn } from "@/lib/utils";
 import { Email, Phone } from "../../../convex/domain/valueObjects";
 import { validateRequired } from "@/lib/validations";
@@ -268,7 +269,7 @@ export function PlatformOrganizationsPage() {
                     </td>
                     <td className="px-4 py-4 sm:px-6 text-foreground">{org.cidade}</td>
                     <td className="px-4 py-4 sm:px-6 text-muted-foreground">
-                      {org.cnpj ? maskCnpj(org.cnpj) : "—"}
+                      {org.cnpj ? formatCnpj(org.cnpj) : "—"}
                     </td>
                     <td className="px-4 py-4 sm:px-6">
                       <Badge

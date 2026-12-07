@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { normalizeMicrochip } from "../domainValidators";
+import { Microchip } from "../domain/valueObjects/Microchip";
 import type { Permission } from "../permissions";
 import { listOrganizationMembers } from "./memberships";
 
@@ -151,6 +151,5 @@ export async function resolveNotificationHref(
 }
 
 export function formatMicrochipForMessage(microchip: string): string {
-  const digits = normalizeMicrochip(microchip);
-  return digits.replace(/(\d{3})(?=\d)/g, "$1 ").trim();
+  return Microchip.create(microchip).formatted();
 }
