@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ArrowLeftIcon } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -77,8 +77,21 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
   const [numero, setNumero] = useState(initial.endereco_numero ?? "");
   const [complemento, setComplemento] = useState(initial.endereco_complemento ?? "");
   const [cep, setCep] = useState(initial.endereco_cep ? maskCep(initial.endereco_cep) : "");
-  const [bairroId, setBairroId] = useState<Id<"bairros"> | undefined>(initial.bairro_id);
+  const [bairroId, setBairroId] = useState<Id<"bairros"> | undefined>(undefined);
+  const [bairroCleared, setBairroCleared] = useState(false);
   const [bairroLabel, setBairroLabel] = useState(initial.bairro_nome ?? "");
+  const resolvedBairroId = useMemo(() => {
+    if (
+      bairroId !== undefined ||
+      bairroCleared ||
+      !initial.bairro_nome ||
+      !Array.isArray(bairroOptions)
+    ) {
+      return bairroId;
+    }
+    const target = normalizeBairroName(initial.bairro_nome);
+    return bairroOptions.find((option) => normalizeBairroName(option.nome) === target)?._id;
+  }, [bairroCleared, bairroId, bairroOptions, initial.bairro_nome]);
   // O payload do `update` e a ficha inteira, entao o formulario precisa levar
   // o logo que ja esta la: sem isso, salvar qualquer outro campo o apagava.
   const [logoStorageId, setLogoStorageId] = useState<Id<"_storage"> | undefined>(
@@ -136,6 +149,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
           );
           if (match) {
             setBairroId(match._id);
+            setBairroCleared(false);
             setBairroLabel(match.nome);
           }
         }
@@ -185,7 +199,7 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
         endereco_numero: numero || undefined,
         endereco_complemento: complemento || undefined,
         endereco_cep: cep || undefined,
-        bairro_id: bairroId,
+        bairro_id: resolvedBairroId,
         telefone: telefone || undefined,
         email: email || undefined,
         logo_storage_id: logoStorageId ?? undefined,
@@ -327,9 +341,10 @@ function OrganizationSettingsForm({ initial }: OrganizationSettingsFormProps) {
             key={bairroLabel || "empty-bairro"}
             onChange={(id, label) => {
               setBairroId(id);
+              setBairroCleared(id === undefined);
               setBairroLabel(label);
             }}
-            value={bairroId}
+            value={resolvedBairroId}
           />
         </Section>
 

@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 
 import { PlatformOrganizationNewPage } from "@/app/pages/PlatformOrganizationNewPage";
@@ -169,9 +170,17 @@ describe("PlatformOrganizationNewPage", () => {
 
   it("aponta colisão de slug no campo correspondente sem perder outros dados preenchidos", async () => {
     const user = userEvent.setup({ delay: null });
-    const slugConflictError = new Error(
-      "Já existe uma organização cadastrada com este slug.",
-    );
+    const slugConflictError = new ConvexError({
+      code: "VALIDATION_ERROR",
+      message: "Já existe uma ONG com este slug.",
+      errors: [
+        {
+          field: "slug",
+          code: "SLUG_DUPLICADO",
+          message: "Já existe uma ONG com este slug.",
+        },
+      ],
+    });
     mockCreateOrganization.mockRejectedValueOnce(slugConflictError);
 
     renderPage();
@@ -186,9 +195,9 @@ describe("PlatformOrganizationNewPage", () => {
 
     await user.click(screen.getByRole("button", { name: /cadastrar organização/i }));
 
-    // Erro é apontado no campo de slug
+    // Erro amigável mapeado pelo código no campo de slug
     expect(
-      await screen.findByText("Já existe uma organização cadastrada com este slug."),
+      await screen.findByText("Este identificador público (slug) já está em uso por outra organização."),
     ).toBeInTheDocument();
 
     // Outros dados não são perdidos
@@ -199,9 +208,17 @@ describe("PlatformOrganizationNewPage", () => {
 
   it("aponta colisão de CNPJ no campo correspondente sem perder outros dados preenchidos", async () => {
     const user = userEvent.setup({ delay: null });
-    const cnpjConflictError = new Error(
-      "Já existe uma organização cadastrada com este CNPJ.",
-    );
+    const cnpjConflictError = new ConvexError({
+      code: "VALIDATION_ERROR",
+      message: "Já existe uma ONG com este CNPJ.",
+      errors: [
+        {
+          field: "cnpj",
+          code: "CNPJ_DUPLICADO",
+          message: "Já existe uma ONG com este CNPJ.",
+        },
+      ],
+    });
     mockCreateOrganization.mockRejectedValueOnce(cnpjConflictError);
 
     renderPage();
@@ -216,14 +233,50 @@ describe("PlatformOrganizationNewPage", () => {
 
     await user.click(screen.getByRole("button", { name: /cadastrar organização/i }));
 
-    // Erro é apontado no campo de CNPJ
+    // Erro amigável mapeado pelo código no campo de CNPJ
     expect(
-      await screen.findByText("Já existe uma organização cadastrada com este CNPJ."),
+      await screen.findByText("Este CNPJ já está cadastrado em outra organização."),
     ).toBeInTheDocument();
 
     // Outros dados não são perdidos
     expect(nomeInput).toHaveValue("ONG Esperança");
     expect(cidadeInput).toHaveValue("Porto Alegre");
     expect(cnpjInput).toHaveValue("11.444.777/0001-61");
+  });
+
+  it("aponta colisões de slug e CNPJ ao mesmo tempo nos dois campos", async () => {
+    const user = userEvent.setup({ delay: null });
+    const bothConflictError = new ConvexError({
+      code: "VALIDATION_ERROR",
+      message: "Já existe uma ONG com este slug.",
+      errors: [
+        {
+          field: "slug",
+          code: "SLUG_DUPLICADO",
+          message: "Já existe uma ONG com este slug.",
+        },
+        {
+          field: "cnpj",
+          code: "CNPJ_DUPLICADO",
+          message: "Já existe uma ONG com este CNPJ.",
+        },
+      ],
+    });
+    mockCreateOrganization.mockRejectedValueOnce(bothConflictError);
+
+    renderPage();
+
+    await user.type(screen.getByLabelText(/nome da organização/i), "ONG Esperança");
+    await user.type(screen.getByLabelText(/cidade/i), "Porto Alegre");
+    await user.type(screen.getByLabelText(/^cnpj/i), "11444777000161");
+
+    await user.click(screen.getByRole("button", { name: /cadastrar organização/i }));
+
+    expect(
+      await screen.findByText("Este identificador público (slug) já está em uso por outra organização."),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Este CNPJ já está cadastrado em outra organização."),
+    ).toBeInTheDocument();
   });
 });

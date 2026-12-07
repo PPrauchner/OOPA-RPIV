@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { getErrorMessage } from "@/lib/auth-errors";
+import { getErrorMessage, getFieldErrors } from "@/lib/auth-errors";
 import { maskCnpj, maskPhone } from "@/lib/masks";
 import { Cnpj, Email, Phone, Slug } from "../../../convex/domain/valueObjects";
 import { validateRequired } from "@/lib/validations";
@@ -46,8 +46,18 @@ export function PlatformOrganizationNewPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [generalError, setGeneralError] = useState<string | null>(null);
-  const [slugError, setSlugError] = useState<string | null>(null);
-  const [cnpjError, setCnpjError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!(field in prev)) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   const isPlatformAdmin = Boolean(user?.platform_admin);
 
@@ -60,30 +70,30 @@ export function PlatformOrganizationNewPage() {
   const handleNomeChange = (value: string) => {
     setNome(value);
     setGeneralError(null);
+    clearFieldError("nome");
     if (!slugTouchedManually) {
       setSlug(slugify(value));
-      setSlugError(null);
+      clearFieldError("slug");
     }
   };
 
   const handleSlugChange = (value: string) => {
     setSlugTouchedManually(true);
     setSlug(value.toLowerCase().replace(/[^a-z0-9-]/g, ""));
-    setSlugError(null);
+    clearFieldError("slug");
     setGeneralError(null);
   };
 
   const handleCnpjChange = (value: string) => {
     setCnpj(value);
-    setCnpjError(null);
+    clearFieldError("cnpj");
     setGeneralError(null);
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setGeneralError(null);
-    setSlugError(null);
-    setCnpjError(null);
+    setFieldErrors({});
 
     // Client-side validations
     const nomeErr = validateRequired(nome);
@@ -100,14 +110,14 @@ export function PlatformOrganizationNewPage() {
 
     const slugErr = Slug.validate(slug);
     if (slugErr) {
-      setSlugError(slugErr);
+      setFieldErrors({ slug: slugErr });
       return;
     }
 
     if (cnpj.trim() !== "") {
       const cnpjErr = Cnpj.validate(cnpj);
       if (cnpjErr) {
-        setCnpjError(cnpjErr);
+        setFieldErrors({ cnpj: cnpjErr });
         return;
       }
     }
@@ -179,15 +189,11 @@ export function PlatformOrganizationNewPage() {
 
       void navigate("/platform/organizations");
     } catch (error) {
-      const message = getErrorMessage(error, "Não foi possível cadastrar a organização.");
-      const lower = message.toLowerCase();
-
-      if (lower.includes("slug")) {
-        setSlugError(message);
-      } else if (lower.includes("cnpj")) {
-        setCnpjError(message);
+      const mapped = getFieldErrors(error);
+      if (Object.keys(mapped).length > 0) {
+        setFieldErrors(mapped);
       } else {
-        setGeneralError(message);
+        setGeneralError(getErrorMessage(error, "Não foi possível cadastrar a organização."));
       }
     } finally {
       setSubmitting(false);
@@ -242,6 +248,7 @@ export function PlatformOrganizationNewPage() {
             ) : null}
 
             <Field
+              error={fieldErrors.nome}
               id="nome"
               label="Nome da Organização"
               onChange={handleNomeChange}
@@ -252,7 +259,7 @@ export function PlatformOrganizationNewPage() {
 
             <div className="flex flex-col gap-1.5">
               <Field
-                error={slugError}
+                error={fieldErrors.slug}
                 hint="Identificador exclusivo usado no endereço web público. Apenas minúsculas, números e hífens."
                 id="slug"
                 label="Identificador Público (Slug)"
@@ -273,10 +280,12 @@ export function PlatformOrganizationNewPage() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
+                error={fieldErrors.cidade}
                 id="cidade"
                 label="Cidade"
                 onChange={(val) => {
                   setCidade(val);
+                  clearFieldError("cidade");
                   setGeneralError(null);
                 }}
                 placeholder="Ex: Bagé"
@@ -285,7 +294,7 @@ export function PlatformOrganizationNewPage() {
               />
 
               <Field
-                error={cnpjError}
+                error={fieldErrors.cnpj}
                 hint="Único na plataforma. Digite apenas os números."
                 id="cnpj"
                 label="CNPJ"
@@ -299,10 +308,12 @@ export function PlatformOrganizationNewPage() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
+                error={fieldErrors.email}
                 id="email"
                 label="Email de Contato (opcional)"
                 onChange={(val) => {
                   setEmail(val);
+                  clearFieldError("email");
                   setGeneralError(null);
                 }}
                 placeholder="contato@ong.org.br"
@@ -312,11 +323,13 @@ export function PlatformOrganizationNewPage() {
               />
 
               <Field
+                error={fieldErrors.telefone}
                 id="telefone"
                 label="Telefone (opcional)"
                 mask={maskPhone}
                 onChange={(val) => {
                   setTelefone(val);
+                  clearFieldError("telefone");
                   setGeneralError(null);
                 }}
                 placeholder="(00) 00000-0000"
