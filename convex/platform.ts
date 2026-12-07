@@ -7,15 +7,13 @@ import type { Id } from "./_generated/dataModel";
 // eslint-disable-next-line no-restricted-imports -- console da plataforma e funções internas do fluxo de convite
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
+import { organizationServices } from "./composition/organizationServices";
 import { Organization } from "./domain/entities/Organization";
-import type { OrganizationService } from "./domain/services/OrganizationService";
-import { OrganizationValidator } from "./domain/validation/OrganizationValidator";
 import { Email } from "./domain/valueObjects/Email";
 import { organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
 import { hasTeamAccess, requirePlatformAdmin } from "./lib/auth";
 import { insertMembership, isMembershipEffective } from "./lib/memberships";
-import { OrganizationRepository } from "./repositories/OrganizationRepository";
 import { generateRawToken, hashToken, INVITE_TTL_MS } from "./lib/tokens";
 import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
 import { provisionNewOrganization } from "./seeds";
@@ -112,7 +110,8 @@ export const listOrganizations = query({
   handler: async (ctx) => {
     await requirePlatformAdmin(ctx);
 
-    const records = await new OrganizationRepository(ctx.db).list();
+    const { organizationRepository } = organizationServices(ctx);
+    const records = await organizationRepository.list();
 
     return await Promise.all(
       records.map(async ({ id, document, organization }) => {
@@ -151,13 +150,12 @@ export const createOrganization = mutation({
   handler: async (ctx, args) => {
     const actor = await requirePlatformAdmin(ctx);
 
-    // «controller»: monta a entidade e a cadeia, e entrega ao primeiro elo.
+    // «controller»: delega à composition root; a controller não dá `new` em nada.
     // A entidade recusa presença e formato; o validator, slug e CNPJ repetidos;
     // o repository grava. Qualquer erro sobe como DomainError até a tela.
     const organization = Organization.create(args);
-    const repository = new OrganizationRepository(ctx.db);
-    const service: OrganizationService = new OrganizationValidator(repository, repository);
-    const organizationId = await service.save(organization, actor._id);
+    const { organizations } = organizationServices(ctx);
+    const organizationId = await organizations.save(organization, actor._id);
 
     // Provisionamento automático de catálogos padrão (RF37 / Issue #27)
     await provisionNewOrganization(ctx, organizationId);
@@ -183,15 +181,14 @@ export const suspendOrganization = mutation({
   handler: async (ctx, args) => {
     const actor = await requirePlatformAdmin(ctx);
 
-    const repository = new OrganizationRepository(ctx.db);
-    const record = await repository.findById(args.organizationId);
+    const { organizationRepository, organizations } = organizationServices(ctx);
+    const record = await organizationRepository.findById(args.organizationId);
     if (!record) {
       throw notFound("Organização");
     }
     // A regra "não suspender o que já está suspenso" é da entidade.
     record.organization.suspend();
-    const service: OrganizationService = new OrganizationValidator(repository, repository);
-    await service.update(record.id, record.organization, actor._id);
+    await organizations.update(record.id, record.organization, actor._id);
     return null;
   },
 });
@@ -493,14 +490,13 @@ export const reactivateOrganization = mutation({
   handler: async (ctx, args) => {
     const actor = await requirePlatformAdmin(ctx);
 
-    const repository = new OrganizationRepository(ctx.db);
-    const record = await repository.findById(args.organizationId);
+    const { organizationRepository, organizations } = organizationServices(ctx);
+    const record = await organizationRepository.findById(args.organizationId);
     if (!record) {
       throw notFound("Organização");
     }
     record.organization.reactivate();
-    const service: OrganizationService = new OrganizationValidator(repository, repository);
-    await service.update(record.id, record.organization, actor._id);
+    await organizations.update(record.id, record.organization, actor._id);
     return null;
   },
 });

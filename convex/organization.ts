@@ -1,15 +1,10 @@
 import { v, type Infer } from "convex/values";
 
 import { recordAudit } from "./audit";
-import { OrganizationProfile } from "./domain/entities/OrganizationProfile";
-import type { OrganizationProfileService } from "./domain/services/OrganizationProfileService";
-import { OrganizationProfileValidator } from "./domain/validation/OrganizationProfileValidator";
+import { organizationServices } from "./composition/organizationServices";
 import { requirePermission } from "./lib/auth";
 import { validateImageStorage } from "./lib/storage";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
-import { BairroRepository } from "./repositories/BairroRepository";
-import { OrganizationProfileRepository } from "./repositories/OrganizationProfileRepository";
-import { OrganizationRepository } from "./repositories/OrganizationRepository";
 
 const organizationValidator = v.object({
   /** `null` enquanto a ONG nao salvou a propria ficha cadastral. */
@@ -22,7 +17,6 @@ const organizationValidator = v.object({
   endereco_numero: v.optional(v.string()),
   endereco_complemento: v.optional(v.string()),
   endereco_cep: v.optional(v.string()),
-  bairro_id: v.optional(v.id("bairros")),
   bairro_nome: v.union(v.string(), v.null()),
   telefone: v.optional(v.string()),
   email: v.optional(v.string()),
@@ -48,10 +42,9 @@ export const get = orgQuery({
   returns: organizationValidator,
   handler: async (ctx): Promise<Infer<typeof organizationValidator>> => {
     const { organization, organizationId } = ctx;
+    const { organizationProfileRepository } = organizationServices(ctx);
 
-    const record = await new OrganizationProfileRepository(ctx.db).findByOrganization(
-      organizationId,
-    );
+    const record = await organizationProfileRepository.findByOrganization(organizationId);
     if (!record) {
       return {
         _id: null,
@@ -66,15 +59,13 @@ export const get = orgQuery({
       };
     }
 
-    const settings = record.profile.toDocument();
-    const bairro = settings.bairro_id
-      ? await new BairroRepository(ctx.db).findById(settings.bairro_id)
-      : null;
+    const { profile } = record;
+    const settings = profile.toDocument();
 
     return {
       ...settings,
       _id: record.id,
-      bairro_nome: bairro?.nome ?? null,
+      bairro_nome: profile.bairro?.nome ?? null,
       logo_url: settings.logo_storage_id
         ? await ctx.storage.getUrl(settings.logo_storage_id)
         : null,
@@ -104,10 +95,10 @@ export const brand = orgQuery({
   }),
   handler: async (ctx) => {
     const { organization, organizationId } = ctx;
+    const { organizationProfileRepository } = organizationServices(ctx);
 
-    const profile = (
-      await new OrganizationProfileRepository(ctx.db).findByOrganization(organizationId)
-    )?.profile;
+    const profile = (await organizationProfileRepository.findByOrganization(organizationId))
+      ?.profile;
 
     return {
       nome_exibido: profile?.displayName(organization.nome) ?? organization.nome,
@@ -140,22 +131,16 @@ export const update = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "organization.manage");
 
-    // «controller»: entidade (presença e formato) → validator (CNPJ de outra
-    // ONG, bairro ativo) → repository (grava a linha única da ficha).
-    const profile = OrganizationProfile.create(args);
+    // «controller»: delega à composition root; entidade (presença e formato) →
+    // validator (CNPJ de outra ONG, bairro ativo) → repository (Data Mapper + gravação).
+    const { organizationProfiles, resolveOrganizationProfile } = organizationServices(ctx);
+    const profile = await resolveOrganizationProfile(args);
 
     if (args.logo_storage_id) {
       await validateImageStorage(ctx, args.logo_storage_id);
     }
 
-    const service: OrganizationProfileService = new OrganizationProfileValidator(
-      {
-        organizations: new OrganizationRepository(ctx.db),
-        bairros: new BairroRepository(ctx.db),
-      },
-      new OrganizationProfileRepository(ctx.db),
-    );
-    const settingsId = await service.save(organizationId, profile, actor._id);
+    const settingsId = await organizationProfiles.save(organizationId, profile, actor._id);
 
     await recordAudit(ctx, {
       organizationId,

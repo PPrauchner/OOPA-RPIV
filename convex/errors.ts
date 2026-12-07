@@ -5,6 +5,7 @@ export const ERROR_CODES = {
   USER_INACTIVE: "USER_INACTIVE",
   FORBIDDEN: "FORBIDDEN",
   VALIDATION_ERROR: "VALIDATION_ERROR",
+  PERSISTENCE_ERROR: "PERSISTENCE_ERROR",
   NOT_FOUND: "NOT_FOUND",
   CONFLICT: "CONFLICT",
   TOKEN_EXPIRED: "TOKEN_EXPIRED",
@@ -18,14 +19,59 @@ export const ERROR_CODES = {
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
-type DomainErrorData = {
-  code: ErrorCode;
+export type FieldError = {
+  field: string;
+  code: string;
   message: string;
 };
 
+type DomainErrorData = {
+  code: ErrorCode;
+  message: string;
+  errors?: FieldError[];
+};
+
 export class DomainError extends ConvexError<DomainErrorData> {
-  constructor(code: ErrorCode, message: string) {
-    super({ code, message });
+  constructor(code: ErrorCode, message: string, errors?: FieldError[]) {
+    super(errors && errors.length > 0 ? { code, message, errors } : { code, message });
+  }
+}
+
+export class ValidationException extends DomainError {
+  public readonly errors: FieldError[];
+
+  constructor(errors: FieldError | FieldError[]) {
+    const list = Array.isArray(errors) ? errors : [errors];
+    if (list.length === 0) {
+      throw new Error("ValidationException deve conter ao menos um erro.");
+    }
+    super(ERROR_CODES.VALIDATION_ERROR, list[0].message, list);
+    this.errors = list;
+  }
+}
+
+export class PersistenceException extends DomainError {
+  constructor(
+    message = "Não foi possível salvar os dados no momento. Tente novamente em instantes.",
+  ) {
+    super(ERROR_CODES.PERSISTENCE_ERROR, message);
+  }
+}
+
+export function collectFieldError<T>(
+  errors: FieldError[],
+  field: string,
+  code: string,
+  fn: () => T,
+): T | undefined {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof DomainError) {
+      errors.push({ field, code, message: error.data.message });
+      return undefined;
+    }
+    throw error;
   }
 }
 
