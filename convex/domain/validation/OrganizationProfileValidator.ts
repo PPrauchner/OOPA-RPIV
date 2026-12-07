@@ -4,7 +4,10 @@ import type { BairroLookup } from "../services/BairroLookup";
 import type { OrganizationProfileService } from "../services/OrganizationProfileService";
 import type { OrganizationLookup } from "../services/OrganizationService";
 import type { DataValidator } from "./DataValidator";
-import { organizationDataValidator, type OrganizationRulesInput } from "./organizationDataValidator";
+import {
+  ORGANIZATION_PROFILE_RULES_CHAIN,
+  type OrganizationRulesContext,
+} from "./organizationDataValidator";
 
 /**
  * «validator» Elo da cadeia de escrita da ficha da ONG: o CNPJ da ficha não
@@ -12,14 +15,16 @@ import { organizationDataValidator, type OrganizationRulesInput } from "./organi
  * ao próximo elo (`OrganizationProfileRepository`).
  */
 export class OrganizationProfileValidator implements OrganizationProfileService {
-  private readonly rules: DataValidator<OrganizationRulesInput>;
+  private readonly lookups: { organizations: OrganizationLookup; bairros: BairroLookup };
+  private readonly rules: DataValidator<OrganizationRulesContext>;
   private readonly next: OrganizationProfileService;
 
   constructor(
     lookups: { organizations: OrganizationLookup; bairros: BairroLookup },
     next: OrganizationProfileService,
   ) {
-    this.rules = organizationDataValidator(lookups.organizations, lookups.bairros);
+    this.lookups = lookups;
+    this.rules = ORGANIZATION_PROFILE_RULES_CHAIN;
     this.next = next;
   }
 
@@ -28,10 +33,12 @@ export class OrganizationProfileValidator implements OrganizationProfileService 
     profile: OrganizationProfile,
     actorId: Id<"users">,
   ): Promise<Id<"organization_settings">> {
-    await this.rules.validate({
+    await this.rules.validateAll({
       cnpj: profile.cnpj,
-      bairroId: profile.bairroId,
+      bairro: profile.bairro,
       ownId: organizationId,
+      organizations: this.lookups.organizations,
+      bairros: this.lookups.bairros,
     });
     return await this.next.save(organizationId, profile, actorId);
   }
