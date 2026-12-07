@@ -4,6 +4,7 @@ import { Organization } from "../domain/entities/Organization";
 import type { OrganizationLookup, OrganizationService } from "../domain/services/OrganizationService";
 import { Cnpj } from "../domain/valueObjects/Cnpj";
 import { Slug } from "../domain/valueObjects/Slug";
+import { PersistenceException } from "../errors";
 
 /** Uma ONG lida do banco: a entidade, mais o documento para quem precisa dos campos de controle. */
 export type OrganizationRecord = {
@@ -85,11 +86,16 @@ export class OrganizationRepository implements OrganizationService, Organization
   }
 
   async save(organization: Organization, actorId?: Id<"users">): Promise<Id<"organizations">> {
-    return await this.writer().insert("organizations", {
-      ...organization.toDocument(),
-      criado_em: Date.now(),
-      criado_por: actorId,
-    });
+    const writer = this.writer();
+    try {
+      return await writer.insert("organizations", {
+        ...organization.toDocument(),
+        criado_em: Date.now(),
+        criado_por: actorId,
+      });
+    } catch {
+      throw new PersistenceException("Não foi possível cadastrar a organização. Tente novamente.");
+    }
   }
 
   async update(
@@ -97,11 +103,16 @@ export class OrganizationRepository implements OrganizationService, Organization
     organization: Organization,
     actorId?: Id<"users">,
   ): Promise<void> {
-    await this.writer().patch(id, {
-      ...organization.toDocument(),
-      atualizado_em: Date.now(),
-      atualizado_por: actorId,
-    });
+    const writer = this.writer();
+    try {
+      await writer.patch(id, {
+        ...organization.toDocument(),
+        atualizado_em: Date.now(),
+        atualizado_por: actorId,
+      });
+    } catch {
+      throw new PersistenceException("Não foi possível atualizar a organização. Tente novamente.");
+    }
   }
 
   /** Atalho para seeds e testes que mudam um campo sem passar pela entidade. */
@@ -110,11 +121,16 @@ export class OrganizationRepository implements OrganizationService, Organization
     patch: OrganizationPatch,
     actorId?: Id<"users">,
   ): Promise<void> {
-    await this.writer().patch(id, {
-      ...patch,
-      atualizado_em: Date.now(),
-      atualizado_por: actorId,
-    });
+    const writer = this.writer();
+    try {
+      await writer.patch(id, {
+        ...patch,
+        atualizado_em: Date.now(),
+        atualizado_por: actorId,
+      });
+    } catch {
+      throw new PersistenceException("Não foi possível atualizar a organização. Tente novamente.");
+    }
   }
 
   private writer(): DatabaseWriter {

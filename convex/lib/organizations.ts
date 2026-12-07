@@ -1,11 +1,10 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { organizationServices } from "../composition/organizationServices";
 import { Organization } from "../domain/entities/Organization";
-import type { OrganizationService } from "../domain/services/OrganizationService";
-import { OrganizationValidator } from "../domain/validation/OrganizationValidator";
 import { Slug } from "../domain/valueObjects";
 import { notFound, validationError } from "../errors";
-import { OrganizationRepository, type OrganizationPatch } from "../repositories/OrganizationRepository";
+import type { OrganizationPatch } from "../repositories/OrganizationRepository";
 
 // Funções de infraestrutura que outros domínios (portal público, sessão,
 // seeds, testes) já usam. Desde a fatia 0 (#148) elas só delegam ao
@@ -42,14 +41,14 @@ export async function findOrganizationBySlug(
   ctx: OrganizationCtx,
   slug: string,
 ): Promise<Doc<"organizations"> | null> {
-  return (await new OrganizationRepository(ctx.db).findBySlug(slug))?.document ?? null;
+  return (await organizationServices(ctx).organizationRepository.findBySlug(slug))?.document ?? null;
 }
 
 export async function findOrganizationByCnpj(
   ctx: OrganizationCtx,
   cnpj: string,
 ): Promise<Doc<"organizations"> | null> {
-  return (await new OrganizationRepository(ctx.db).findByCnpj(cnpj))?.document ?? null;
+  return (await organizationServices(ctx).organizationRepository.findByCnpj(cnpj))?.document ?? null;
 }
 
 /**
@@ -97,9 +96,8 @@ export async function insertOrganization(
   ctx: MutationCtx,
   input: NewOrganization,
 ): Promise<Id<"organizations">> {
-  const repository = new OrganizationRepository(ctx.db);
-  const service: OrganizationService = new OrganizationValidator(repository, repository);
-  return await service.save(Organization.create(input), input.criado_por);
+  const { organizations } = organizationServices(ctx);
+  return await organizations.save(Organization.create(input), input.criado_por);
 }
 
 export async function patchOrganization(
@@ -108,5 +106,9 @@ export async function patchOrganization(
   patch: OrganizationPatch,
   atualizadoPor?: Id<"users">,
 ): Promise<void> {
-  await new OrganizationRepository(ctx.db).patchFields(organizationId, patch, atualizadoPor);
+  await organizationServices(ctx).organizationRepository.patchFields(
+    organizationId,
+    patch,
+    atualizadoPor,
+  );
 }
