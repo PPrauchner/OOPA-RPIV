@@ -115,6 +115,29 @@ describe("AdoptionFollowupValidator", () => {
     expect(next.registerContact).not.toHaveBeenCalled();
   });
 
+  it("varre todas as falhas simultâneas e lança uma única exceção", async () => {
+    const { lookup, next } = createMocks({ record: fakeFollowup("contatado") });
+    const validator = new AdoptionFollowupValidator(lookup, next);
+
+    const input: RegisterContactInput = {
+      followupId: FOLLOWUP_ID,
+      status: "contatado",
+      resultado: "   ",
+    };
+
+    let caught: unknown;
+    try {
+      await validator.registerContact(actor, input);
+    } catch (error) {
+      caught = error;
+    }
+
+    const message = (caught as { data?: { message?: string } })?.data?.message ?? "";
+    expect(message).toMatch(/já foi encerrado/i);
+    expect(message).toMatch(/Informe a observação do contato/i);
+    expect(next.registerContact).not.toHaveBeenCalled();
+  });
+
   it("quando válido, chama next.registerContact exatamente uma vez", async () => {
     const { lookup, next } = createMocks();
     const validator = new AdoptionFollowupValidator(lookup, next);

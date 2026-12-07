@@ -1,11 +1,12 @@
 import type { Doc, Id } from "../../_generated/dataModel";
-import { notFound, validationError } from "../../errors";
+import { notFound } from "../../errors";
 import type { AdoptionFollowup } from "../entities/AdoptionFollowup";
 import type {
   AdoptionFollowupLookup,
   AdoptionFollowupService,
   RegisterContactInput,
 } from "../services/AdoptionFollowupService";
+import { ValidationNotification } from "./ValidationNotification";
 
 /**
  * «validator» Elo da cadeia de validação de acompanhamentos pós-adoção.
@@ -28,14 +29,13 @@ export class AdoptionFollowupValidator implements AdoptionFollowupService {
       throw notFound("Acompanhamento pós-adoção");
     }
 
-    if (record.followup.status !== "pendente") {
-      throw validationError("Este acompanhamento já foi encerrado.");
-    }
-
-    const resultado = input.resultado.trim();
-    if (!resultado) {
-      throw validationError("Informe a observação do contato.");
-    }
+    const notification = new ValidationNotification();
+    notification.addIf(
+      record.followup.status !== "pendente",
+      "Este acompanhamento já foi encerrado.",
+    );
+    notification.addIf(!input.resultado.trim(), "Informe a observação do contato.");
+    notification.throwIfHasErrors();
 
     return await this.next.registerContact(actor, input);
   }
