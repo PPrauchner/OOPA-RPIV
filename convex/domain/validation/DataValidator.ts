@@ -1,9 +1,11 @@
+import { DomainError, type FieldError, ValidationException } from "../../errors";
+
 /**
  * Elo base da Cadeia de Responsabilidade (Chain of Responsibility) para validações de operações de domínio.
  *
- * Cada elo tem responsabilidade única. A cadeia para no primeiro erro encontrado,
- * lançando o erro de domínio correspondente (DomainError) e evitando consultas
- * custosas ao banco quando regras mais baratas (como presença e formato) falharem.
+ * Cada elo tem responsabilidade única. `validate` para no primeiro erro encontrado
+ * (mantido para compatibilidade com Animais e Pessoas); `validateAll` percorre todos
+ * os elos e acumula os erros numa única `ValidationException`.
  */
 export abstract class DataValidator<T> {
   private nextValidator: DataValidator<T> | null = null;
@@ -28,8 +30,40 @@ export abstract class DataValidator<T> {
   }
 
   /**
+   * Executa todos os elos da cadeia e acumula todas as falhas numa única `ValidationException`.
+   */
+  public async validateAll(data: T): Promise<void> {
+    const errors: FieldError[] = [];
+    await this.collectAllErrors(data, errors);
+    if (errors.length > 0) {
+      throw new ValidationException(errors);
+    }
+  }
+
+  private async collectAllErrors(data: T, errors: FieldError[]): Promise<void> {
+    try {
+      await this.handle(data);
+    } catch (error) {
+      if (error instanceof ValidationException) {
+        errors.push(...error.errors);
+      } else if (error instanceof DomainError) {
+        errors.push({
+          field: "general",
+          code: error.data.code,
+          message: error.data.message,
+        });
+      } else {
+        throw error;
+      }
+    }
+    if (this.nextValidator) {
+      await this.nextValidator.collectAllErrors(data, errors);
+    }
+  }
+
+  /**
    * Implementação da verificação específica do elo concreto.
-   * Deve lançar erro (geralmente DomainError) em caso de falha.
+   * Deve lançar erro (geralmente DomainError/ValidationException) em caso de falha.
    */
   protected abstract handle(data: T): Promise<void> | void;
 }

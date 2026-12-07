@@ -1,5 +1,6 @@
 import type { Id } from "../../_generated/dataModel";
-import { conflict, validationError } from "../../errors";
+import { ValidationException } from "../../errors";
+import type { Bairro } from "../entities/Bairro";
 import type { BairroLookup } from "../services/BairroLookup";
 import type { OrganizationLookup } from "../services/OrganizationService";
 import type { Cnpj } from "../valueObjects/Cnpj";
@@ -13,83 +14,87 @@ import { DataValidator } from "./DataValidator";
 export type OrganizationRulesInput = {
   slug?: Slug;
   cnpj?: Cnpj;
-  bairroId?: Id<"bairros">;
+  bairro?: Bairro;
   /** Na edição, a própria ONG não conta como duplicata. */
   ownId?: Id<"organizations">;
 };
 
-/** Elo: o slug é único na plataforma. */
-export class OrganizationUniqueSlugDataValidator extends DataValidator<OrganizationRulesInput> {
-  private readonly organizations: OrganizationLookup;
+export type OrganizationRulesContext = OrganizationRulesInput & {
+  organizations: OrganizationLookup;
+  bairros?: BairroLookup;
+};
 
-  constructor(organizations: OrganizationLookup) {
-    super();
-    this.organizations = organizations;
-  }
-
-  protected async handle(data: OrganizationRulesInput): Promise<void> {
+/** Elo sem estado: o slug é único na plataforma. */
+export class OrganizationUniqueSlugDataValidator extends DataValidator<OrganizationRulesContext> {
+  protected async handle(data: OrganizationRulesContext): Promise<void> {
     if (!data.slug) {
       return;
     }
-    const existingId = await this.organizations.findIdBySlug(data.slug);
+    const existingId = await data.organizations.findIdBySlug(data.slug);
     if (existingId && existingId !== data.ownId) {
-      throw conflict("Já existe uma ONG com este slug.");
+      throw new ValidationException({
+        field: "slug",
+        code: "SLUG_DUPLICADO",
+        message: "Já existe uma ONG com este slug.",
+      });
     }
   }
 }
 
-/** Elo: o CNPJ, quando informado, é único na plataforma. */
-export class OrganizationUniqueCnpjDataValidator extends DataValidator<OrganizationRulesInput> {
-  private readonly organizations: OrganizationLookup;
-
-  constructor(organizations: OrganizationLookup) {
-    super();
-    this.organizations = organizations;
-  }
-
-  protected async handle(data: OrganizationRulesInput): Promise<void> {
+/** Elo sem estado: o CNPJ, quando informado, é único na plataforma. */
+export class OrganizationUniqueCnpjDataValidator extends DataValidator<OrganizationRulesContext> {
+  protected async handle(data: OrganizationRulesContext): Promise<void> {
     if (!data.cnpj) {
       return;
     }
-    const existingId = await this.organizations.findIdByCnpj(data.cnpj);
+    const existingId = await data.organizations.findIdByCnpj(data.cnpj);
     if (existingId && existingId !== data.ownId) {
-      throw conflict("Já existe uma ONG com este CNPJ.");
+      throw new ValidationException({
+        field: "cnpj",
+        code: "CNPJ_DUPLICADO",
+        message: "Já existe uma ONG com este CNPJ.",
+      });
     }
   }
 }
 
-/** Elo: o bairro informado existe e está ativo. */
-export class OrganizationActiveBairroDataValidator extends DataValidator<OrganizationRulesInput> {
-  private readonly bairros: BairroLookup;
-
-  constructor(bairros: BairroLookup) {
-    super();
-    this.bairros = bairros;
-  }
-
-  protected async handle(data: OrganizationRulesInput): Promise<void> {
-    if (!data.bairroId) {
+/** Elo sem estado: o bairro informado existe e está ativo. */
+export class OrganizationActiveBairroDataValidator extends DataValidator<OrganizationRulesContext> {
+  protected async handle(data: OrganizationRulesContext): Promise<void> {
+    if (!data.bairro) {
       return;
     }
-    if (!(await this.bairros.isActive(data.bairroId))) {
-      throw validationError("Bairro inválido ou inativo.");
+    const isActiveInDb =
+      data.bairro.id && data.bairros ? await data.bairros.isActive(data.bairro.id) : true;
+    if (!data.bairro.ativo || !isActiveInDb) {
+      throw new ValidationException({
+        field: "bairro",
+        code: "BAIRRO_INATIVO",
+        message: "Bairro inválido ou inativo.",
+      });
     }
   }
+}
+
+function buildOrganizationRulesChain(includeBairro: boolean): DataValidator<OrganizationRulesContext> {
+  const first = new OrganizationUniqueSlugDataValidator();
+  const last = first.setNext(new OrganizationUniqueCnpjDataValidator());
+  if (includeBairro) {
+    last.setNext(new OrganizationActiveBairroDataValidator());
+  }
+  return first;
 }
 
 /**
- * Monta a cadeia de regras da ONG: slug único → CNPJ único → bairro ativo.
- * O elo de bairro só entra quando quem monta tem bairro para conferir (a ficha
- * da ONG tem; o cadastro na plataforma não).
+ * Cadeias Singleton sem estado: não guardam `ctx.db` nem `Lookup` em campo de
+ * instância, por isso podem ser reutilizadas entre todas as requisições.
  */
-export function organizationDataValidator(
-  organizations: OrganizationLookup,
-  bairros?: BairroLookup,
-): DataValidator<OrganizationRulesInput> {
-  const first = new OrganizationUniqueSlugDataValidator(organizations);
-  const last = first.setNext(new OrganizationUniqueCnpjDataValidator(organizations));
-  if (bairros) {
-    last.setNext(new OrganizationActiveBairroDataValidator(bairros));
-  }
-  return first;
+export const ORGANIZATION_RULES_CHAIN: DataValidator<OrganizationRulesContext> =
+  buildOrganizationRulesChain(false);
+
+export const ORGANIZATION_PROFILE_RULES_CHAIN: DataValidator<OrganizationRulesContext> =
+  buildOrganizationRulesChain(true);
+
+export function organizationDataValidator(withBairro = false): DataValidator<OrganizationRulesContext> {
+  return withBairro ? ORGANIZATION_PROFILE_RULES_CHAIN : ORGANIZATION_RULES_CHAIN;
 }
