@@ -10,7 +10,8 @@ import { recordAudit } from "./audit";
 import { Organization } from "./domain/entities/Organization";
 import type { OrganizationWriter } from "./domain/repositories/OrganizationWriter";
 import { OrganizationValidator } from "./domain/validation/OrganizationValidator";
-import { isValidEmail, organizationStatusValidator } from "./domainValidators";
+import { Email } from "./domain/valueObjects/Email";
+import { organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
 import { hasTeamAccess, requirePlatformAdmin } from "./lib/auth";
 import { insertMembership, isMembershipEffective } from "./lib/memberships";
@@ -407,10 +408,7 @@ export const inviteFirstCoordinator = action({
       throw validationError("Nome do coordenador deve ter pelo menos 2 caracteres.");
     }
 
-    const email = args.email.trim().toLowerCase();
-    if (!isValidEmail(email)) {
-      throw validationError("Email inválido.");
-    }
+    const email = Email.create(args.email).value;
 
     const rawToken = generateRawToken();
 

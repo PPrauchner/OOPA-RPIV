@@ -95,4 +95,29 @@ describe("TeamInvitePage", () => {
       }),
     );
   });
+
+  it("exibe mensagem do objeto de valor Email ao submeter email com formato invalido", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.type(screen.getByLabelText("Nome"), "Pessoa Teste");
+    await user.type(screen.getByLabelText("Email"), "email-invalido");
+    await user.click(screen.getByRole("button", { name: "Enviar convite" }));
+
+    expect(screen.getByText("Email inválido.")).toBeInTheDocument();
+    expect(mockInvite).not.toHaveBeenCalled();
+  });
+
+  it("exibe mensagem do objeto de valor Phone ao submeter telefone com formato invalido", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.type(screen.getByLabelText("Nome"), "Pessoa Teste");
+    await user.type(screen.getByLabelText("Email"), "teste@ong.local");
+    await user.type(screen.getByLabelText("Telefone"), "123");
+    await user.click(screen.getByRole("button", { name: "Enviar convite" }));
+
+    expect(screen.getByText("Telefone deve ter 10 ou 11 dígitos.")).toBeInTheDocument();
+    expect(mockInvite).not.toHaveBeenCalled();
+  });
 });
