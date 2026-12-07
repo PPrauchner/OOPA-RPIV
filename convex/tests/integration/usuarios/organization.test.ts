@@ -1,5 +1,6 @@
 import { defineTestModules } from "../../support/testModules";
 
+import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 
@@ -496,4 +497,76 @@ test("cor de superficie vazia volta a seguir a cor de marca", async () => {
     client.query(api.organization.brand, {}),
   );
   expect(marca.cor_superficie).toBeNull();
+});
+
+test("update com vários campos inválidos devolve todos os erros e recusa bairro inativo com BAIRRO_INATIVO", async () => {
+  const t = convexTest(schema, modules);
+  await ensureSeeds(t);
+  const adminId = await seedAdmin(t);
+
+  const bairroInativoId = await t.run(async (ctx) => {
+    const org = await ctx.db.query("organizations").first();
+    if (!org) {
+      throw new Error("ONG de seed não encontrada");
+    }
+    return await ctx.db.insert("bairros", {
+      organization_id: org._id,
+      nome: "Bairro Desativado",
+      ativo: false,
+      criado_em: Date.now(),
+    });
+  });
+
+  let caughtMultiple: unknown;
+  try {
+    await asUser(t, adminId, async (client) =>
+      client.mutation(api.organization.update, {
+        razao_social: " ",
+        cnpj: "11111111111111",
+        cor_marca: "invalida",
+        bairro_id: bairroInativoId,
+      }),
+    );
+  } catch (error) {
+    caughtMultiple = error;
+  }
+
+  expect(caughtMultiple).toBeInstanceOf(ConvexError);
+  const multipleData = (
+    caughtMultiple as ConvexError<{
+      message: string;
+      errors?: Array<{ field: string; code: string }>;
+    }>
+  ).data;
+  expect(multipleData.errors).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ field: "razao_social", code: "RAZAO_SOCIAL_OBRIGATORIA" }),
+      expect.objectContaining({ field: "cnpj", code: "CNPJ_INVALIDO" }),
+      expect.objectContaining({ field: "cor_marca", code: "COR_MARCA_INVALIDA" }),
+    ]),
+  );
+
+  let caughtBairro: unknown;
+  try {
+    await asUser(t, adminId, async (client) =>
+      client.mutation(api.organization.update, {
+        razao_social: "ONG A",
+        cnpj: VALID_CNPJ,
+        bairro_id: bairroInativoId,
+      }),
+    );
+  } catch (error) {
+    caughtBairro = error;
+  }
+
+  expect(caughtBairro).toBeInstanceOf(ConvexError);
+  const bairroData = (
+    caughtBairro as ConvexError<{
+      message: string;
+      errors?: Array<{ field: string; code: string }>;
+    }>
+  ).data;
+  expect(bairroData.errors).toEqual([
+    expect.objectContaining({ field: "bairro", code: "BAIRRO_INATIVO" }),
+  ]);
 });

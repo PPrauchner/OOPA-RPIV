@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { BrandColor, Cnpj, Slug } from "../../../domain/valueObjects";
+import { Bairro } from "../../../domain/entities/Bairro";
 import { Organization, type OrganizationDocument } from "../../../domain/entities/Organization";
 import { Cep, Email, Phone } from "../../../domain/valueObjects";
 import {
   OrganizationProfile,
   type OrganizationProfileDocument,
 } from "../../../domain/entities/OrganizationProfile";
+import { ValidationException } from "../../../errors";
 
 describe("Entidade Organization e Value Objects (Cnpj, Slug, BrandColor)", () => {
   describe("Cnpj", () => {
@@ -149,6 +151,42 @@ describe("Entidade Organization e Value Objects (Cnpj, Slug, BrandColor)", () =>
       expect(() => Organization.create({ ...base, email: "sem-arroba" })).toThrow(Email.MESSAGE);
     });
 
+    it("create junta todos os erros de presença e formato em ValidationException e message é o primeiro", () => {
+      let caught: unknown;
+      try {
+        Organization.create({
+          nome: "A",
+          cidade: "   ",
+          slug: "x",
+          cnpj: "11111111111111",
+          telefone: "123",
+          email: "invalido",
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(ValidationException);
+      const err = caught as ValidationException;
+      expect(err.data.message).toBe("Nome da organização deve ter no mínimo 2 caracteres.");
+      expect(err.errors).toEqual([
+        {
+          field: "nome",
+          code: "NOME_OBRIGATORIO",
+          message: "Nome da organização deve ter no mínimo 2 caracteres.",
+        },
+        {
+          field: "cidade",
+          code: "CIDADE_OBRIGATORIA",
+          message: "Cidade é obrigatória.",
+        },
+        { field: "slug", code: "SLUG_INVALIDO", message: Slug.MESSAGE },
+        { field: "cnpj", code: "CNPJ_INVALIDO", message: Cnpj.MESSAGE },
+        { field: "telefone", code: "TELEFONE_INVALIDO", message: Phone.MESSAGE },
+        { field: "email", code: "EMAIL_INVALIDO", message: Email.MESSAGE },
+      ]);
+    });
+
     it("fromDocument não revalida: uma ONG antiga com slug fora da regra atual continua legível", () => {
       const legada = Organization.fromDocument({ ...sampleOrgDoc, slug: "ONG_Antiga" });
       expect(legada.slug.value).toBe("ONG_Antiga");
@@ -179,7 +217,6 @@ describe("Entidade Organization e Value Objects (Cnpj, Slug, BrandColor)", () =>
       endereco_numero: "100",
       endereco_complemento: undefined,
       endereco_cep: "97500-000",
-      bairro_id: undefined,
       telefone: "(55) 3421-0000",
       email: "contato@amigos.org",
       logo_storage_id: undefined,
@@ -187,10 +224,41 @@ describe("Entidade Organization e Value Objects (Cnpj, Slug, BrandColor)", () =>
       cor_superficie: "#1f5ca8",
     };
 
-    it("ida e volta fromDocument → toDocument sem perda, com todas as chaves", () => {
-      expect(OrganizationProfile.fromDocument(sampleProfileDoc).toDocument()).toEqual(
-        sampleProfileDoc,
-      );
+    it("ida e volta fromDocument → toDocument sem perda, com todas as chaves e objeto Bairro", () => {
+      const bairro = Bairro.create("Centro");
+      const profile = OrganizationProfile.fromDocument(sampleProfileDoc, bairro);
+      expect(profile.toDocument()).toEqual(sampleProfileDoc);
+      expect(profile.bairro?.nome).toBe("Centro");
+    });
+
+    it("create junta todos os erros da ficha numa ValidationException com message igual ao primeiro", () => {
+      let caught: unknown;
+      try {
+        OrganizationProfile.create({
+          razao_social: "  ",
+          cnpj: "11111111111111",
+          cor_marca: "#fff",
+          cor_superficie: "x",
+          telefone: "123",
+          email: "invalido",
+          endereco_cep: "123",
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(ValidationException);
+      const err = caught as ValidationException;
+      expect(err.data.message).toBe("Razão social obrigatória.");
+      expect(err.errors.map((e) => [e.field, e.code])).toEqual([
+        ["razao_social", "RAZAO_SOCIAL_OBRIGATORIA"],
+        ["cnpj", "CNPJ_INVALIDO"],
+        ["cor_marca", "COR_MARCA_INVALIDA"],
+        ["cor_superficie", "COR_SUPERFICIE_INVALIDA"],
+        ["telefone", "TELEFONE_INVALIDO"],
+        ["email", "EMAIL_INVALIDO"],
+        ["endereco_cep", "CEP_INVALIDO"],
+      ]);
     });
 
     it("create normaliza CNPJ e cores e recusa na ordem de antes", () => {

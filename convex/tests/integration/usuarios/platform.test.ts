@@ -1,5 +1,6 @@
 import { defineTestModules } from "../../support/testModules";
 
+import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 
@@ -116,6 +117,43 @@ test("cadastro recusa CNPJ duplicado com erro de conflito", async () => {
       });
     }),
   ).rejects.toThrow(/CNPJ/i);
+});
+
+test("cadastro recusa slug e CNPJ duplicados ao mesmo tempo devolvendo os dois erros", async () => {
+  const t = convexTest(schema, modules);
+  const platformAdminId = await seedPlatformAdmin(t);
+
+  await asUser(t, platformAdminId, async (client) => {
+    await client.mutation(api.platform.createOrganization, {
+      nome: "Primeira ONG",
+      cidade: "Bagé",
+      slug: "ong-repetida",
+      cnpj: VALID_CNPJ,
+    });
+  });
+
+  let caught: unknown;
+  try {
+    await asUser(t, platformAdminId, async (client) => {
+      await client.mutation(api.platform.createOrganization, {
+        nome: "Segunda ONG",
+        cidade: "Caxias",
+        slug: "ong-repetida",
+        cnpj: FORMATTED_CNPJ,
+      });
+    });
+  } catch (error) {
+    caught = error;
+  }
+
+  expect(caught).toBeInstanceOf(ConvexError);
+  const data = (caught as ConvexError<{ message: string; errors?: Array<{ field: string; code: string }> }>).data;
+  expect(data.errors).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ field: "slug", code: "SLUG_DUPLICADO" }),
+      expect.objectContaining({ field: "cnpj", code: "CNPJ_DUPLICADO" }),
+    ]),
+  );
 });
 
 test("cadastro recusa slug inválido", async () => {
