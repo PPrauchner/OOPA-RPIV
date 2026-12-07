@@ -1,4 +1,4 @@
-import type { Doc } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import { validationError } from "../../errors";
 
 type SystemField = "_id" | "_creationTime";
@@ -12,10 +12,12 @@ type ControlField =
 export type BairroDocument = Omit<Doc<"bairros">, SystemField | ControlField>;
 
 export class Bairro {
+  private readonly _id?: Id<"bairros">;
   private readonly _nome: string;
   private _ativo: boolean;
 
-  private constructor(nome: string, ativo: boolean) {
+  private constructor(nome: string, ativo: boolean, id?: Id<"bairros">) {
+    this._id = id;
     this._nome = nome;
     this._ativo = ativo;
   }
@@ -32,8 +34,8 @@ export class Bairro {
     return new Bairro(normalized, true);
   }
 
-  public static fromDocument(document: BairroDocument): Bairro {
-    return new Bairro(document.nome, document.ativo);
+  public static fromDocument(document: BairroDocument, id?: Id<"bairros">): Bairro {
+    return new Bairro(document.nome, document.ativo, id);
   }
 
   public setActive(ativo: boolean): boolean {
@@ -50,6 +52,10 @@ export class Bairro {
       ativo: this._ativo,
     } satisfies Record<keyof BairroDocument, unknown>;
     return document;
+  }
+
+  public get id(): Id<"bairros"> | undefined {
+    return this._id;
   }
 
   public get nome(): string {
