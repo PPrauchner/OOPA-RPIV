@@ -36,6 +36,11 @@ export class Phone {
     return new Phone(Phone.normalize(raw));
   }
 
+  /** Reidrata um valor gravado sem aplicar novamente as regras de criação. */
+  public static fromPersisted(this: void, value: string): Phone {
+    return new Phone(value);
+  }
+
   public get value(): string {
     return this.normalizedValue;
   }

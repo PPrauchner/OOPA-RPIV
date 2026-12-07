@@ -1,193 +1,95 @@
 import type { Id } from "../../_generated/dataModel";
-import type { DatabaseReader } from "../../_generated/server";
 import { conflict, validationError } from "../../errors";
-import { BrandColor, Cep, Cnpj, Email, Phone, Slug } from "../valueObjects";
+import type { BairroLookup } from "../services/BairroLookup";
+import type { OrganizationLookup } from "../services/OrganizationService";
+import type { Cnpj } from "../valueObjects/Cnpj";
+import type { Slug } from "../valueObjects/Slug";
 import { DataValidator } from "./DataValidator";
 
-export type OrganizationValidationPayload = {
-  nome?: string;
-  razao_social?: string;
-  cidade?: string;
-  slug?: string;
-  cnpj?: string;
-  telefone?: string;
-  email?: string;
-  endereco_cep?: string;
-  bairro_id?: Id<"bairros">;
-  cor_marca?: string;
-  cor_superficie?: string;
+/**
+ * O que as regras de contexto da ONG conferem. Presença e formato já foram
+ * garantidos pela entidade: aqui só entra o que depende do banco.
+ */
+export type OrganizationRulesInput = {
+  slug?: Slug;
+  cnpj?: Cnpj;
+  bairroId?: Id<"bairros">;
+  /** Na edição, a própria ONG não conta como duplicata. */
+  ownId?: Id<"organizations">;
 };
 
-export type DatabaseContext = {
-  db: DatabaseReader;
-};
+/** Elo: o slug é único na plataforma. */
+export class OrganizationUniqueSlugDataValidator extends DataValidator<OrganizationRulesInput> {
+  private readonly organizations: OrganizationLookup;
 
-export type OrganizationValidationMode = "platform_create" | "settings_update";
-
-/**
- * 1º Elo: Verificação de campos obrigatórios conforme o modo da operação.
- */
-export class OrganizationRequiredFieldsDataValidator extends DataValidator<OrganizationValidationPayload> {
-  private readonly mode: OrganizationValidationMode;
-
-  constructor(mode: OrganizationValidationMode) {
+  constructor(organizations: OrganizationLookup) {
     super();
-    this.mode = mode;
+    this.organizations = organizations;
   }
 
-  protected handle(data: OrganizationValidationPayload): void {
-    if (this.mode === "platform_create") {
-      const nome = data.nome?.trim() ?? "";
-      if (nome.length < 2) {
-        throw validationError("Nome da organização deve ter no mínimo 2 caracteres.");
-      }
-      const cidade = data.cidade?.trim() ?? "";
-      if (!cidade) {
-        throw validationError("Cidade é obrigatória.");
-      }
-    } else if (this.mode === "settings_update") {
-      const razaoSocial = data.razao_social?.trim() ?? "";
-      if (!razaoSocial) {
-        throw validationError("Razão social obrigatória.");
-      }
-      if (!data.cnpj || !data.cnpj.trim()) {
-        throw validationError(Cnpj.MESSAGE);
-      }
-    }
-  }
-}
-
-/**
- * 2º Elo: Verificação de formato (delega aos construtores dos Objetos de Valor).
- */
-export class OrganizationFormatDataValidator extends DataValidator<OrganizationValidationPayload> {
-  protected handle(data: OrganizationValidationPayload): void {
-    if (data.slug && data.slug.trim().length > 0) {
-      Slug.create(data.slug);
-    }
-    if (data.cnpj && data.cnpj.trim().length > 0) {
-      Cnpj.create(data.cnpj);
-    }
-    if (data.cor_marca && data.cor_marca.trim().length > 0) {
-      BrandColor.create(data.cor_marca, "brand");
-    }
-    if (data.cor_superficie && data.cor_superficie.trim().length > 0) {
-      BrandColor.create(data.cor_superficie, "surface");
-    }
-    if (data.telefone && data.telefone.trim().length > 0) {
-      Phone.create(data.telefone);
-    }
-    if (data.email && data.email.trim().length > 0) {
-      Email.create(data.email);
-    }
-    if (data.endereco_cep && data.endereco_cep.trim().length > 0) {
-      Cep.create(data.endereco_cep);
-    }
-  }
-}
-
-/**
- * 3º Elo: Unicidade do Slug na plataforma.
- */
-export class OrganizationUniqueSlugDataValidator extends DataValidator<OrganizationValidationPayload> {
-  private readonly ctx: DatabaseContext;
-  private readonly excludeOrgId?: Id<"organizations">;
-
-  constructor(ctx: DatabaseContext, excludeOrgId?: Id<"organizations">) {
-    super();
-    this.ctx = ctx;
-    this.excludeOrgId = excludeOrgId;
-  }
-
-  protected async handle(data: OrganizationValidationPayload): Promise<void> {
-    if (!data.slug || !data.slug.trim()) {
+  protected async handle(data: OrganizationRulesInput): Promise<void> {
+    if (!data.slug) {
       return;
     }
-
-    const normalized = Slug.normalize(data.slug);
-    const existing = await this.ctx.db
-      .query("organizations")
-      .withIndex("by_slug", (q) => q.eq("slug", normalized))
-      .unique();
-
-    if (existing && existing._id !== this.excludeOrgId) {
+    const existingId = await this.organizations.findIdBySlug(data.slug);
+    if (existingId && existingId !== data.ownId) {
       throw conflict("Já existe uma ONG com este slug.");
     }
   }
 }
 
-/**
- * 4º Elo: Unicidade do CNPJ na plataforma (quando informado).
- */
-export class OrganizationUniqueCnpjDataValidator extends DataValidator<OrganizationValidationPayload> {
-  private readonly ctx: DatabaseContext;
-  private readonly excludeOrgId?: Id<"organizations">;
+/** Elo: o CNPJ, quando informado, é único na plataforma. */
+export class OrganizationUniqueCnpjDataValidator extends DataValidator<OrganizationRulesInput> {
+  private readonly organizations: OrganizationLookup;
 
-  constructor(ctx: DatabaseContext, excludeOrgId?: Id<"organizations">) {
+  constructor(organizations: OrganizationLookup) {
     super();
-    this.ctx = ctx;
-    this.excludeOrgId = excludeOrgId;
+    this.organizations = organizations;
   }
 
-  protected async handle(data: OrganizationValidationPayload): Promise<void> {
-    if (!data.cnpj || !data.cnpj.trim()) {
+  protected async handle(data: OrganizationRulesInput): Promise<void> {
+    if (!data.cnpj) {
       return;
     }
-
-    const normalized = Cnpj.normalize(data.cnpj);
-    const existing = await this.ctx.db
-      .query("organizations")
-      .withIndex("by_cnpj", (q) => q.eq("cnpj", normalized))
-      .unique();
-
-    if (existing && existing._id !== this.excludeOrgId) {
+    const existingId = await this.organizations.findIdByCnpj(data.cnpj);
+    if (existingId && existingId !== data.ownId) {
       throw conflict("Já existe uma ONG com este CNPJ.");
     }
   }
 }
 
-/**
- * 5º Elo: Bairro válido e ativo (usado em configurações de endereço).
- */
-export class OrganizationActiveBairroDataValidator extends DataValidator<OrganizationValidationPayload> {
-  private readonly ctx: DatabaseContext;
+/** Elo: o bairro informado existe e está ativo. */
+export class OrganizationActiveBairroDataValidator extends DataValidator<OrganizationRulesInput> {
+  private readonly bairros: BairroLookup;
 
-  constructor(ctx: DatabaseContext) {
+  constructor(bairros: BairroLookup) {
     super();
-    this.ctx = ctx;
+    this.bairros = bairros;
   }
 
-  protected async handle(data: OrganizationValidationPayload): Promise<void> {
-    if (!data.bairro_id) {
+  protected async handle(data: OrganizationRulesInput): Promise<void> {
+    if (!data.bairroId) {
       return;
     }
-
-    const bairro = await this.ctx.db.get("bairros", data.bairro_id);
-    if (!bairro || !bairro.ativo) {
+    if (!(await this.bairros.isActive(data.bairroId))) {
       throw validationError("Bairro inválido ou inativo.");
     }
   }
 }
 
 /**
- * Fábrica da cadeia de validação de organização.
+ * Monta a cadeia de regras da ONG: slug único → CNPJ único → bairro ativo.
+ * O elo de bairro só entra quando quem monta tem bairro para conferir (a ficha
+ * da ONG tem; o cadastro na plataforma não).
  */
 export function organizationDataValidator(
-  ctx: DatabaseContext,
-  mode: OrganizationValidationMode,
-  options?: { excludeOrgId?: Id<"organizations"> },
-): DataValidator<OrganizationValidationPayload> {
-  const required = new OrganizationRequiredFieldsDataValidator(mode);
-  const format = new OrganizationFormatDataValidator();
-  const uniqueSlug = new OrganizationUniqueSlugDataValidator(ctx, options?.excludeOrgId);
-  const uniqueCnpj = new OrganizationUniqueCnpjDataValidator(ctx, options?.excludeOrgId);
-  const activeBairro = new OrganizationActiveBairroDataValidator(ctx);
-
-  required
-    .setNext(format)
-    .setNext(uniqueSlug)
-    .setNext(uniqueCnpj)
-    .setNext(activeBairro);
-
-  return required;
+  organizations: OrganizationLookup,
+  bairros?: BairroLookup,
+): DataValidator<OrganizationRulesInput> {
+  const first = new OrganizationUniqueSlugDataValidator(organizations);
+  const last = first.setNext(new OrganizationUniqueCnpjDataValidator(organizations));
+  if (bairros) {
+    last.setNext(new OrganizationActiveBairroDataValidator(bairros));
+  }
+  return first;
 }

@@ -7,13 +7,15 @@ import type { Id } from "./_generated/dataModel";
 // eslint-disable-next-line no-restricted-imports -- console da plataforma e funções internas do fluxo de convite
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
-import { organizationDataValidator } from "./domain/validation/organizationDataValidator";
+import { Organization } from "./domain/entities/Organization";
+import type { OrganizationService } from "./domain/services/OrganizationService";
+import { OrganizationValidator } from "./domain/validation/OrganizationValidator";
 import { Email } from "./domain/valueObjects/Email";
 import { organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
 import { hasTeamAccess, requirePlatformAdmin } from "./lib/auth";
 import { insertMembership, isMembershipEffective } from "./lib/memberships";
-import { insertOrganization, isOrganizationOperational, patchOrganization } from "./lib/organizations";
+import { OrganizationRepository } from "./repositories/OrganizationRepository";
 import { generateRawToken, hashToken, INVITE_TTL_MS } from "./lib/tokens";
 import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
 import { provisionNewOrganization } from "./seeds";
@@ -110,23 +112,17 @@ export const listOrganizations = query({
   handler: async (ctx) => {
     await requirePlatformAdmin(ctx);
 
-    const orgs = await ctx.db.query("organizations").collect();
-    const sorted = orgs.sort((a, b) => b.criado_em - a.criado_em);
+    const records = await new OrganizationRepository(ctx.db).list();
 
     return await Promise.all(
-      sorted.map(async (org) => {
-        const coordenador = await getOrganizationCoordinator(ctx, org._id);
+      records.map(async ({ id, document, organization }) => {
+        // O coordenador vem de vínculos e convites (domínio de usuários, fora da fatia 0).
+        const coordenador = await getOrganizationCoordinator(ctx, id);
         return {
-          _id: org._id,
-          _creationTime: org._creationTime,
-          nome: org.nome,
-          slug: org.slug,
-          cidade: org.cidade,
-          cnpj: org.cnpj,
-          email: org.email,
-          telefone: org.telefone,
-          situacao: org.situacao,
-          criado_em: org.criado_em,
+          ...organization.toDocument(),
+          _id: id,
+          _creationTime: document._creationTime,
+          criado_em: document.criado_em,
           coordenador,
         };
       }),
@@ -155,33 +151,20 @@ export const createOrganization = mutation({
   handler: async (ctx, args) => {
     const actor = await requirePlatformAdmin(ctx);
 
-    const validator = organizationDataValidator(ctx, "platform_create");
-    await validator.validate(args);
-
-    const nome = args.nome.trim();
-    const cidade = args.cidade.trim();
-
-    const organizationId = await insertOrganization(ctx, {
-      nome,
-      cidade,
-      slug: args.slug,
-      cnpj: args.cnpj,
-      email: args.email?.trim() || undefined,
-      telefone: args.telefone?.trim() || undefined,
-      criado_por: actor._id,
-    });
+    // «controller»: monta a entidade e a cadeia, e entrega ao primeiro elo.
+    // A entidade recusa presença e formato; o validator, slug e CNPJ repetidos;
+    // o repository grava. Qualquer erro sobe como DomainError até a tela.
+    const organization = Organization.create(args);
+    const repository = new OrganizationRepository(ctx.db);
+    const service: OrganizationService = new OrganizationValidator(repository, repository);
+    const organizationId = await service.save(organization, actor._id);
 
     // Provisionamento automático de catálogos padrão (RF37 / Issue #27)
     await provisionNewOrganization(ctx, organizationId);
 
-    const created = await ctx.db.get("organizations", organizationId);
-    if (!created) {
-      throw validationError("Falha ao cadastrar organização.");
-    }
-
     return {
       organizationId,
-      slug: created.slug,
+      slug: organization.slug.value,
     };
   },
 });
@@ -198,16 +181,17 @@ export const suspendOrganization = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await requirePlatformAdmin(ctx);
+    const actor = await requirePlatformAdmin(ctx);
 
-    const org = await ctx.db.get("organizations", args.organizationId);
-    if (!org) {
+    const repository = new OrganizationRepository(ctx.db);
+    const record = await repository.findById(args.organizationId);
+    if (!record) {
       throw notFound("Organização");
     }
-    if (!isOrganizationOperational(org)) {
-      throw validationError("A organização já está suspensa.");
-    }
-    await patchOrganization(ctx, args.organizationId, { situacao: "suspensa" });
+    // A regra "não suspender o que já está suspenso" é da entidade.
+    record.organization.suspend();
+    const service: OrganizationService = new OrganizationValidator(repository, repository);
+    await service.update(record.id, record.organization, actor._id);
     return null;
   },
 });
@@ -507,16 +491,16 @@ export const reactivateOrganization = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await requirePlatformAdmin(ctx);
+    const actor = await requirePlatformAdmin(ctx);
 
-    const org = await ctx.db.get("organizations", args.organizationId);
-    if (!org) {
+    const repository = new OrganizationRepository(ctx.db);
+    const record = await repository.findById(args.organizationId);
+    if (!record) {
       throw notFound("Organização");
     }
-    if (isOrganizationOperational(org)) {
-      throw validationError("A organização já está ativa.");
-    }
-    await patchOrganization(ctx, args.organizationId, { situacao: "ativa" });
+    record.organization.reactivate();
+    const service: OrganizationService = new OrganizationValidator(repository, repository);
+    await service.update(record.id, record.organization, actor._id);
     return null;
   },
 });

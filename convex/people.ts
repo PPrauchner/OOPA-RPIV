@@ -3,6 +3,8 @@ import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
 import { recordAudit } from "./audit";
+import { Person } from "./domain/entities/Person";
+import { Cpf, Rg } from "./domain/valueObjects";
 import {
   dogStatusValidator,
   personPapelValidator,
@@ -12,16 +14,16 @@ import { forbidden, notFound } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { normalizePaginationOpts } from "./lib/pagination";
-import { Cpf, Rg } from "./domain/valueObjects";
-import { Person } from "./domain/entities/Person";
-import { personDataValidator } from "./domain/validation/personDataValidator";
 import {
   canReadSensitivePersonData,
   computePersonAlert,
   getAttributableOccurrences,
 } from "./lib/people";
 import { hasPermission } from "./permissions";
-import type { QueryCtx } from "./_generated/server";
+import { BairroRepository } from "./repositories/BairroRepository";
+import { PersonRepository } from "./repositories/PersonRepository";
+import type { PersonService } from "./domain/services/PersonService";
+import { PersonValidator } from "./domain/validation/PersonValidator";
 
 const personAlertLevelValidator = v.union(
   v.literal("none"),
@@ -120,17 +122,15 @@ const personDetailValidator = v.object({
   atualizado_em: v.optional(v.number()),
 });
 
-
-
 async function getBairroNome(
-  ctx: QueryCtx,
+  bairros: BairroRepository,
   bairroId: Id<"bairros"> | undefined,
 ): Promise<string | null> {
   if (!bairroId) {
     return null;
   }
 
-  const bairro = await ctx.db.get("bairros", bairroId);
+  const bairro = await bairros.findById(bairroId);
   return bairro?.nome ?? null;
 }
 
@@ -141,20 +141,17 @@ export const create = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "people.create");
 
-        const validator = personDataValidator(ctx, organizationId);
-    await validator.validate(args);
-
-    const person = Person.fromDocument(args);
+    const person = Person.create(args);
     const data = person.toDocument();
-
-    const now = Date.now();
-    const personId = await ctx.db.insert("people", {
-      organization_id: organizationId,
-      ...data,
-      papeis: args.papeis ?? [],
-      criado_em: now,
-      criado_por: actor._id,
-    });
+    const repository = PersonRepository.fromContext(ctx, organizationId);
+    const service: PersonService = new PersonValidator(
+      {
+        people: repository,
+        bairros: BairroRepository.fromContext(ctx),
+      },
+      repository,
+    );
+    const personId = await service.save(organizationId, person, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -179,26 +176,25 @@ export const update = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "people.edit");
 
-    const person = await ctx.db.get("people", args.personId);
-    if (!person) {
+    const repository = PersonRepository.fromContext(ctx, organizationId);
+    const current = await repository.findById(args.personId);
+    if (!current) {
       throw notFound("Pessoa");
     }
 
-        const validator = personDataValidator(ctx, organizationId, {
-      excludePersonId: args.personId,
+    const updatedPerson = Person.create({
+      ...args,
+      papeis: args.papeis ?? current.document.papeis ?? [],
     });
-    await validator.validate(args);
-
-    const updatedPerson = Person.fromDocument(args);
     const data = updatedPerson.toDocument();
-
-    const now = Date.now();
-    await ctx.db.patch(args.personId, {
-      ...data,
-      papeis: args.papeis ?? person.papeis ?? [],
-      atualizado_em: now,
-      atualizado_por: actor._id,
-    });
+    const service: PersonService = new PersonValidator(
+      {
+        people: repository,
+        bairros: BairroRepository.fromContext(ctx),
+      },
+      repository,
+    );
+    await service.update(args.personId, updatedPerson, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -243,30 +239,21 @@ export const checkDuplicate = orgQuery({
 
     const empty = { exists: false, nome: null as string | null };
     const result = { cpf: { ...empty }, rg: { ...empty } };
+    const repository = PersonRepository.fromContext(ctx, organizationId);
 
     const cpf = args.cpf ? Cpf.normalize(args.cpf) : "";
     if (cpf.length === 11) {
-      const match = await ctx.db
-        .query("people")
-        .withIndex("by_organization_and_cpf", (q) =>
-          q.eq("organization_id", organizationId).eq("cpf", cpf),
-        )
-        .unique();
-      if (match && match._id !== args.excludePersonId) {
-        result.cpf = { exists: true, nome: match.nome_completo };
+      const match = await repository.findByCpf(Cpf.fromPersisted(cpf));
+      if (match && match.id !== args.excludePersonId) {
+        result.cpf = { exists: true, nome: match.document.nome_completo };
       }
     }
 
     const rg = args.rg ? Rg.normalize(args.rg) : "";
     if (rg.length >= 5) {
-      const match = await ctx.db
-        .query("people")
-        .withIndex("by_organization_and_rg", (q) =>
-          q.eq("organization_id", organizationId).eq("rg", rg),
-        )
-        .unique();
-      if (match && match._id !== args.excludePersonId) {
-        result.rg = { exists: true, nome: match.nome_completo };
+      const match = await repository.findByRg(Rg.fromPersisted(rg));
+      if (match && match.id !== args.excludePersonId) {
+        result.rg = { exists: true, nome: match.document.nome_completo };
       }
     }
 
@@ -285,33 +272,24 @@ export const get = orgQuery({
       throw forbidden();
     }
 
-    const person = await ctx.db.get("people", args.personId);
-    if (!person) {
+    const repository = PersonRepository.fromContext(ctx, organizationId);
+    const record = await repository.findById(args.personId);
+    if (!record) {
       return null;
     }
+    const person = record.document;
 
     const canSeeSensitive = canReadSensitivePersonData(actor.permissions);
     const bairro = person.bairro_id
-      ? await ctx.db.get("bairros", person.bairro_id)
+      ? await BairroRepository.fromContext(ctx).findById(person.bairro_id)
       : null;
 
-    const currentDogs = await ctx.db
-      .query("dogs")
-      .withIndex("by_organization_and_pessoa", (q) =>
-        q.eq("organization_id", organizationId).eq("pessoa_atual_id", args.personId),
-      )
-      .collect();
-
-    const historyRows = await ctx.db
-      .query("person_dog_history")
-      .withIndex("by_organization_and_pessoa", (q) =>
-        q.eq("organization_id", organizationId).eq("pessoa_id", args.personId),
-      )
-      .collect();
+    const currentDogs = await repository.listCurrentDogs(args.personId);
+    const historyRows = await repository.listHistoryByPerson(args.personId);
 
     const history = await Promise.all(
       historyRows.map(async (entry) => {
-        const dog = await ctx.db.get("dogs", entry.dog_id);
+        const dog = await repository.findDog(entry.dog_id);
         return {
           _id: entry._id,
           dog_id: entry.dog_id,
@@ -355,7 +333,7 @@ export const get = orgQuery({
       const occurrences = await Promise.all(
         alertOccurrences.map(async (occurrence) => {
           const dog = occurrence.dog_id
-            ? await ctx.db.get("dogs", occurrence.dog_id)
+            ? await repository.findDog(occurrence.dog_id)
             : null;
           return {
             _id: occurrence._id,
@@ -438,22 +416,12 @@ export const list = orgQuery({
     const searchLower = search?.toLowerCase();
     const cpfSearch = canSeeSensitive && search ? search.replace(/\D/g, "") : "";
 
-    const bairroFilter = args.bairro_id;
-    const baseQuery = bairroFilter
-      ? ctx.db
-          .query("people")
-          .withIndex("by_organization_and_bairro", (q) =>
-            q.eq("organization_id", organizationId).eq("bairro_id", bairroFilter),
-          )
-      : ctx.db
-          .query("people")
-          .withIndex("by_organization", (q) =>
-            q.eq("organization_id", organizationId),
-          );
-
-    const result = await baseQuery
-      .order("desc")
-      .paginate(normalizePaginationOpts(args.paginationOpts));
+    const repository = PersonRepository.fromContext(ctx, organizationId);
+    const bairros = BairroRepository.fromContext(ctx);
+    const result = await repository.list(
+      normalizePaginationOpts(args.paginationOpts),
+      args.bairro_id,
+    );
 
     const page = (
       await Promise.all(
@@ -471,7 +439,7 @@ export const list = orgQuery({
             }
           }
 
-          const bairroNome = await getBairroNome(ctx, person.bairro_id);
+          const bairroNome = await getBairroNome(bairros, person.bairro_id);
           let alert_level: "none" | "yellow" | "red" | undefined;
 
           if (canSeeSensitive) {
@@ -518,26 +486,21 @@ export const listHistoryByDog = orgQuery({
       throw forbidden();
     }
 
-    const dog = await ctx.db.get("dogs", args.dogId);
+    const repository = PersonRepository.fromContext(ctx, organizationId);
+    const dog = await repository.findDog(args.dogId);
     if (!dog) {
       throw notFound("Cao");
     }
 
-    const entries = await ctx.db
-      .query("person_dog_history")
-      .withIndex("by_organization_and_dog", (q) =>
-        q.eq("organization_id", organizationId).eq("dog_id", args.dogId),
-      )
-      .order("desc")
-      .take(100);
+    const entries = await repository.listHistoryByDog(args.dogId);
 
     const history = await Promise.all(
       entries.map(async (entry) => {
-        const person = await ctx.db.get("people", entry.pessoa_id);
+        const person = await repository.findById(entry.pessoa_id);
         return {
           _id: entry._id,
           pessoa_id: entry.pessoa_id,
-          pessoa_nome: person?.nome_completo ?? "Pessoa removida",
+          pessoa_nome: person?.document.nome_completo ?? "Pessoa removida",
           inicio: entry.inicio,
           fim: entry.fim,
           tipo_inicio: entry.tipo_inicio,

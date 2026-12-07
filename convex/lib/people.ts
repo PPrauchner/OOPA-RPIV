@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { hasPermission } from "../permissions";
+import { PersonRepository } from "../repositories/PersonRepository";
 
 export type PersonAlertLevel = "none" | "yellow" | "red";
 
@@ -8,22 +9,6 @@ export type PersonAlertSummary = {
   level: PersonAlertLevel;
   altaCount: number;
   mediaCount: number;
-};
-
-export type PersonInput = {
-  nome_completo: string;
-  cpf?: string;
-  rg?: string;
-  telefone?: string;
-  email?: string;
-  endereco_logradouro?: string;
-  endereco_numero?: string;
-  endereco_complemento?: string;
-  endereco_cep?: string;
-  bairro_id?: Id<"bairros">;
-  data_nascimento?: number;
-  data_cadastro_cadunico?: number;
-  observacoes?: string;
 };
 
 export function canReadSensitivePersonData(permissions: readonly string[]): boolean {
@@ -54,14 +39,10 @@ export async function getAttributableOccurrences(
   organizationId: Id<"organizations">,
   pessoaId: Id<"people">,
 ): Promise<Doc<"occurrences">[]> {
-  const occurrences = await ctx.db
-    .query("occurrences")
-    .withIndex("by_organization_and_pessoa", (q) =>
-      q.eq("organization_id", organizationId).eq("pessoa_id", pessoaId),
-    )
-    .collect();
-
-  return occurrences.filter((occurrence) => occurrence.atribuivel_a_pessoa);
+  return await PersonRepository.fromContext(
+    ctx,
+    organizationId,
+  ).listAttributableOccurrences(pessoaId);
 }
 
 export function computePersonAlertFromOccurrences(
@@ -95,5 +76,3 @@ export async function computePersonAlert(
   const occurrences = await getAttributableOccurrences(ctx, organizationId, pessoaId);
   return computePersonAlertFromOccurrences(occurrences);
 }
-
-
