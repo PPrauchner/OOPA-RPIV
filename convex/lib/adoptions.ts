@@ -1,5 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { collectAdoptionPayloadErrors } from "../domain/validation/adoptionPayloadValidation";
+import { ValidationNotification } from "../domain/validation/ValidationNotification";
 import { validationError } from "../errors";
 import {
   buildPersonSnapshot,
@@ -34,21 +36,9 @@ export type AdoptionPayloadInput = {
 };
 
 export function validateAdoptionPayload(payload: AdoptionPayloadInput): void {
-  if (!Number.isFinite(payload.data_adocao) || payload.data_adocao <= 0) {
-    throw validationError("Data de adoção inválida.");
-  }
-  if (!payload.numero_termo_adocao.trim()) {
-    throw validationError("Número do termo de adoção obrigatório.");
-  }
-  if (!payload.condicoes_adocao.trim()) {
-    throw validationError("Condições de adoção obrigatórias.");
-  }
-  if (!payload.confirmou_documentos) {
-    throw validationError("Confirme a entrega dos documentos.");
-  }
-  if (!payload.confirmou_orientacoes) {
-    throw validationError("Confirme as orientacoes ao tutor.");
-  }
+  const notification = new ValidationNotification();
+  collectAdoptionPayloadErrors(payload, notification);
+  notification.throwIfHasErrors();
 }
 
 async function resolvePersonBairroId(

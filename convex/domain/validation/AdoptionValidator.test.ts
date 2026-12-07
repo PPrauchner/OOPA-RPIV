@@ -180,6 +180,35 @@ describe("AdoptionValidator", () => {
       expect(next.create).not.toHaveBeenCalled();
     });
 
+    it("varre todas as falhas simultâneas em create e lança uma única exceção", async () => {
+      const { lookup, next } = createMocks({
+        dog: fakeDog({ status_atual: "adotado" }),
+        isResponsavelActive: false,
+        validatePdfError: new Error("O arquivo deve ter no maximo 8 MB."),
+      });
+      const validator = new AdoptionValidator(lookup, next, ORG_ID);
+
+      let caught: unknown;
+      try {
+        await validator.create(actor, {
+          ...validCreateInput(),
+          termo_adocao_storage_id: STORAGE_ID,
+          numero_termo_adocao: "   ",
+          confirmou_documentos: false,
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      const message = (caught as { data?: { message?: string } })?.data?.message ?? "";
+      expect(message).toMatch(/Animal não está disponível para adoção/);
+      expect(message).toMatch(/Responsavel ONG inválido/);
+      expect(message).toMatch(/8 MB/);
+      expect(message).toMatch(/Número do termo de adoção obrigatório/);
+      expect(message).toMatch(/Confirme a entrega dos documentos/);
+      expect(next.create).not.toHaveBeenCalled();
+    });
+
     it("quando todas as regras passam, chama next.create exatamente uma vez", async () => {
       const { lookup, next } = createMocks();
       const validator = new AdoptionValidator(lookup, next, ORG_ID);
@@ -219,6 +248,29 @@ describe("AdoptionValidator", () => {
       expect(next.returnToOng).not.toHaveBeenCalled();
     });
 
+    it("varre todas as falhas simultâneas em returnToOng em uma única exceção", async () => {
+      const { lookup, next } = createMocks({ dog: fakeDog({ pessoa_atual_id: undefined }) });
+      const validator = new AdoptionValidator(lookup, next, ORG_ID);
+
+      const input: ReturnToOngInput = {
+        dogId: DOG_ID,
+        descricao: "   ",
+        photo_storage_ids: [],
+      };
+
+      let caught: unknown;
+      try {
+        await validator.returnToOng(actor, input);
+      } catch (error) {
+        caught = error;
+      }
+
+      const message = (caught as { data?: { message?: string } })?.data?.message ?? "";
+      expect(message).toMatch(/não possui tutor atual/i);
+      expect(message).toMatch(/Motivo da devolução obrigatório/i);
+      expect(next.returnToOng).not.toHaveBeenCalled();
+    });
+
     it("quando válido, chama next.returnToOng exatamente uma vez", async () => {
       const { lookup, next } = createMocks({ dog: fakeDog({ pessoa_atual_id: PERSON_ID }) });
       const validator = new AdoptionValidator(lookup, next, ORG_ID);
@@ -252,6 +304,32 @@ describe("AdoptionValidator", () => {
       await expect(validator.transferTutor(actor, input)).rejects.toThrow(
         /deve ser diferente do tutor atual/i,
       );
+      expect(next.transferTutor).not.toHaveBeenCalled();
+    });
+
+    it("varre todas as falhas simultâneas em transferTutor em uma única exceção", async () => {
+      const { lookup, next } = createMocks({
+        dog: fakeDog({ pessoa_atual_id: PERSON_ID }),
+        person: fakePerson({ _id: PERSON_ID }),
+      });
+      const validator = new AdoptionValidator(lookup, next, ORG_ID);
+
+      const input: TransferTutorInput = {
+        dogId: DOG_ID,
+        newPersonId: PERSON_ID,
+        descricao: "   ",
+      };
+
+      let caught: unknown;
+      try {
+        await validator.transferTutor(actor, input);
+      } catch (error) {
+        caught = error;
+      }
+
+      const message = (caught as { data?: { message?: string } })?.data?.message ?? "";
+      expect(message).toMatch(/deve ser diferente do tutor atual/i);
+      expect(message).toMatch(/Descrição da transferencia obrigatória/i);
       expect(next.transferTutor).not.toHaveBeenCalled();
     });
 
