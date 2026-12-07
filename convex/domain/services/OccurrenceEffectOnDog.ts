@@ -27,6 +27,11 @@ const AFFECTING_TYPES = new Set([
  * É a ÚNICA fonte de quais tipos têm efeito sobre o animal no sistema.
  */
 export class OccurrenceEffectOnDog {
+  /** O tipo passa a guarda para outra pessoa, que precisa ser informada. */
+  public static requiresDestinationPerson(typeName: string): boolean {
+    return typeName === "Adoção" || typeName === "Transferência de Tutor";
+  }
+
   /** Informa se o tipo de ocorrência produz alteração no animal ou na guarda. */
   public static hasEffect(typeName: string): boolean {
     return AFFECTING_TYPES.has(typeName);

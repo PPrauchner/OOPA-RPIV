@@ -1,16 +1,20 @@
 import { v } from "convex/values";
 
 import type { Doc } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
+import { RescueRequest } from "./domain/entities/RescueRequest";
+import type { RescueWriter } from "./domain/repositories/RescueWriter";
+import { RescueValidator } from "./domain/validation/RescueValidator";
 import { rescueStatusValidator, severityValidator } from "./domainValidators";
-import { forbidden, notFound, validationError } from "./errors";
+import { forbidden, notFound } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { fanOutNotification } from "./lib/notifications";
 import { validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
 import { privateFilePath, registerPrivateFile } from "./lib/privateFiles";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import { BairroRepository } from "./repositories/BairroRepository";
+import { RescueRepository } from "./repositories/RescueRepository";
 
 const SEVERITY_RANK: Record<string, number> = {
   alta: 3,
@@ -42,11 +46,15 @@ const rescueDetailValidator = rescueSummaryValidator.extend({
   atualizado_em: v.optional(v.number()),
 });
 
-async function enrichRescue(ctx: Pick<QueryCtx, "db">, rescue: Doc<"rescue_requests">) {
-  const [bairro, dog, solicitante] = await Promise.all([
-    rescue.bairro_id ? ctx.db.get("bairros", rescue.bairro_id) : null,
-    rescue.dog_id ? ctx.db.get("dogs", rescue.dog_id) : null,
-    rescue.solicitante_id ? ctx.db.get("people", rescue.solicitante_id) : null,
+async function enrichRescue(
+  rescues: RescueRepository,
+  bairros: BairroRepository,
+  rescue: Doc<"rescue_requests">,
+) {
+  const [bairro, dogNome, solicitanteNome] = await Promise.all([
+    rescue.bairro_id ? bairros.findById(rescue.bairro_id) : null,
+    rescue.dog_id ? rescues.findDogName(rescue.dog_id) : undefined,
+    rescue.solicitante_id ? rescues.findPersonName(rescue.solicitante_id) : undefined,
   ]);
 
   return {
@@ -58,9 +66,9 @@ async function enrichRescue(ctx: Pick<QueryCtx, "db">, rescue: Doc<"rescue_reque
     bairro_id: rescue.bairro_id,
     bairro_nome: bairro?.nome ?? null,
     dog_id: rescue.dog_id,
-    dog_nome: dog?.nome,
+    dog_nome: dogNome,
     solicitante_id: rescue.solicitante_id,
-    solicitante_nome: solicitante?.nome_completo,
+    solicitante_nome: solicitanteNome,
     criado_em: rescue.criado_em,
   };
 }
@@ -81,57 +89,30 @@ export const create = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "rescues.create");
 
-    const tipo = args.tipo.trim();
-    if (!tipo) {
-      throw validationError("Tipo de resgate obrigatório.");
-    }
+    const rescue = RescueRequest.create({
+      solicitante_id: args.solicitante_id,
+      tipo: args.tipo,
+      gravidade: args.gravidade,
+      descricao_solicitante: args.descricao_solicitante,
+      bairro_id: args.bairro_id,
+      local_descricao: args.local_descricao,
+      dog_id: args.dog_id,
+      fotos: args.photo_storage_ids,
+    });
 
-    const descricao = args.descricao_solicitante.trim();
-    if (!descricao) {
-      throw validationError("Descrição obrigatória.");
-    }
+    const repository = RescueRepository.fromContext(ctx, organizationId);
+    const writer: RescueWriter = new RescueValidator(
+      repository,
+      BairroRepository.fromContext(ctx),
+      repository,
+    );
+    const rescueId = await writer.save(organizationId, rescue, actor._id);
 
-    if (args.bairro_id) {
-      const bairro = await ctx.db.get("bairros", args.bairro_id);
-      if (!bairro?.ativo) {
-        throw validationError("Bairro inválido ou inativo.");
-      }
-    }
-
-    if (args.dog_id) {
-      const dog = await ctx.db.get("dogs", args.dog_id);
-      if (!dog) {
-        throw notFound("Cão");
-      }
-    }
-
-    if (args.solicitante_id) {
-      const solicitante = await ctx.db.get("people", args.solicitante_id);
-      if (!solicitante) {
-        throw notFound("Pessoa");
-      }
-    }
-
+    // Roda na mesma transação da gravação: foto recusada desfaz a solicitação.
     for (const storageId of args.photo_storage_ids) {
       await validateImageStorage(ctx, storageId);
       await registerPrivateFile(ctx, organizationId, storageId, "rescue_photo");
     }
-
-    const now = Date.now();
-    const rescueId = await ctx.db.insert("rescue_requests", {
-      organization_id: organizationId,
-      solicitante_id: args.solicitante_id,
-      tipo,
-      gravidade: args.gravidade,
-      descricao_solicitante: descricao,
-      bairro_id: args.bairro_id,
-      local_descricao: args.local_descricao?.trim() || undefined,
-      status: "aberta",
-      dog_id: args.dog_id,
-      fotos: args.photo_storage_ids,
-      criado_por: actor._id,
-      criado_em: now,
-    });
 
     await recordAudit(ctx, {
       organizationId,
@@ -139,7 +120,7 @@ export const create = orgMutation({
       action: "rescues.create",
       entityType: "rescue_request",
       entityId: rescueId,
-      summary: `Solicitação de resgate registrada: ${tipo}`,
+      summary: `Solicitação de resgate registrada: ${rescue.tipo}`,
       metadata: { gravidade: args.gravidade },
     });
 
@@ -155,7 +136,7 @@ export const create = orgMutation({
           user.membership.receber_alertas_resgate !== false,
         tipo: "rescue_alert",
         titulo: "Alerta de resgate urgente",
-        mensagem: `${actor.nome} registrou um resgate de gravidade alta: ${tipo}.`,
+        mensagem: `${actor.nome} registrou um resgate de gravidade alta: ${rescue.tipo}.`,
         entidade_tipo: "rescue_request",
         entidade_id: rescueId,
       });
@@ -175,19 +156,23 @@ export const updateStatus = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "rescues.manage");
 
-    const rescue = await ctx.db.get("rescue_requests", args.rescueId);
+    const repository = RescueRepository.fromContext(ctx, organizationId);
+    const rescue = await repository.findById(args.rescueId);
     if (!rescue) {
       throw notFound("Solicitação de resgate");
     }
 
-    if (rescue.status === args.status) {
+    const { changed, previousStatus } = rescue.changeStatus(args.status);
+    if (!changed) {
       return null;
     }
 
-    await ctx.db.patch(args.rescueId, {
-      status: args.status,
-      atualizado_em: Date.now(),
-    });
+    const writer: RescueWriter = new RescueValidator(
+      repository,
+      BairroRepository.fromContext(ctx),
+      repository,
+    );
+    await writer.update(rescue);
 
     await recordAudit(ctx, {
       organizationId,
@@ -196,7 +181,7 @@ export const updateStatus = orgMutation({
       entityType: "rescue_request",
       entityId: args.rescueId,
       summary: `Status do resgate alterado para ${args.status}`,
-      metadata: { status_anterior: rescue.status, status_novo: args.status },
+      metadata: { status_anterior: previousStatus, status_novo: args.status },
     });
 
     return null;
@@ -213,20 +198,20 @@ export const setOngDescription = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "rescues.manage");
 
-    const rescue = await ctx.db.get("rescue_requests", args.rescueId);
+    const repository = RescueRepository.fromContext(ctx, organizationId);
+    const rescue = await repository.findById(args.rescueId);
     if (!rescue) {
       throw notFound("Solicitação de resgate");
     }
 
-    const descricao = args.descricao_ong.trim();
-    if (!descricao) {
-      throw validationError("Descrição obrigatória.");
-    }
+    rescue.describeByOng(args.descricao_ong);
 
-    await ctx.db.patch(args.rescueId, {
-      descricao_ong: descricao,
-      atualizado_em: Date.now(),
-    });
+    const writer: RescueWriter = new RescueValidator(
+      repository,
+      BairroRepository.fromContext(ctx),
+      repository,
+    );
+    await writer.update(rescue);
 
     await recordAudit(ctx, {
       organizationId,
@@ -252,20 +237,8 @@ export const list = orgQuery({
       throw forbidden();
     }
 
-    const status = args.status;
-    const rescues = status
-      ? await ctx.db
-          .query("rescue_requests")
-          .withIndex("by_organization_and_status", (q) =>
-            q.eq("organization_id", organizationId).eq("status", status),
-          )
-          .collect()
-      : await ctx.db
-          .query("rescue_requests")
-          .withIndex("by_organization_and_status", (q) =>
-            q.eq("organization_id", organizationId),
-          )
-          .collect();
+    const repository = RescueRepository.fromContext(ctx, organizationId);
+    const rescues = await repository.list(args.status);
 
     const sorted = [...rescues].sort((left, right) => {
       const gravityDiff =
@@ -282,7 +255,10 @@ export const list = orgQuery({
       return right._creationTime - left._creationTime;
     });
 
-    return await Promise.all(sorted.map((rescue) => enrichRescue(ctx, rescue)));
+    const bairros = BairroRepository.fromContext(ctx);
+    return await Promise.all(
+      sorted.map((rescue) => enrichRescue(repository, bairros, rescue)),
+    );
   },
 });
 
@@ -297,12 +273,13 @@ export const get = orgQuery({
       throw forbidden();
     }
 
-    const rescue = await ctx.db.get("rescue_requests", args.rescueId);
+    const repository = RescueRepository.fromContext(ctx, ctx.organizationId);
+    const rescue = await repository.findDocumentById(args.rescueId);
     if (!rescue) {
       return null;
     }
 
-    const summary = await enrichRescue(ctx, rescue);
+    const summary = await enrichRescue(repository, BairroRepository.fromContext(ctx), rescue);
     const fotosUrls = (await Promise.all(
       rescue.fotos.map((storageId) => privateFilePath(ctx, rescue.organization_id, storageId, "rescue_photo")),
     )).filter((url): url is string => url !== null);

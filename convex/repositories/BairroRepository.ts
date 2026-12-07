@@ -1,5 +1,5 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type { DatabaseReader } from "../_generated/server";
+import type { DatabaseReader, QueryCtx } from "../_generated/server";
 import type { BairroLookup } from "../domain/repositories/BairroLookup";
 
 /**
@@ -11,6 +11,10 @@ export class BairroRepository implements BairroLookup {
 
   constructor(db: DatabaseReader) {
     this.db = db;
+  }
+
+  public static fromContext(context: Pick<QueryCtx, "db">): BairroRepository {
+    return new BairroRepository(context.db);
   }
 
   async findById(id: Id<"bairros">): Promise<Doc<"bairros"> | null> {
