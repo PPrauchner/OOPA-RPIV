@@ -6,6 +6,8 @@ import { conflict, forbidden, notFound, validationError } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { hasPermission } from "./permissions";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import { Supply } from "./domain/entities/Supply";
+import { SupplyRepository } from "./domain/repositories/SupplyRepository";
 
 const supplyValidator = v.object({
   _id: v.id("supplies"),
@@ -41,22 +43,10 @@ export const list = orgQuery({
       throw forbidden();
     }
 
-    const search = args.search?.trim().toLowerCase();
-    const supplies = await ctx.db
-      .query("supplies")
-      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
-      .collect();
+    const repository = new SupplyRepository(ctx, organizationId);
+    const supplies = await repository.list(args.search, args.ativo);
 
     return supplies
-      .filter((supply) => {
-        if (args.ativo !== undefined && supply.ativo !== args.ativo) {
-          return false;
-        }
-        if (search && !supply.nome.toLowerCase().includes(search)) {
-          return false;
-        }
-        return true;
-      })
       .sort((left, right) => left.nome.localeCompare(right.nome, "pt-BR"))
       .map((supply) => ({
         _id: supply._id,
@@ -80,10 +70,8 @@ export const listActiveForAppointments = orgQuery({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.create");
 
-    const supplies = await ctx.db
-      .query("supplies")
-      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
-      .take(500);
+    const repository = new SupplyRepository(ctx, organizationId);
+    const supplies = (await repository.list(undefined, true)).slice(0, 500);
     return supplies
       .filter((supply) => supply.ativo)
       .sort((left, right) => left.nome.localeCompare(right.nome, "pt-BR"))
@@ -120,28 +108,19 @@ export const create = orgMutation({
     }
     assertValidValor(args.valor_padrao);
 
-    const existing = (
-      await ctx.db
-        .query("supplies")
-        .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
-        .collect()
-    ).find((supply) => supply.nome.toLowerCase() === nome.toLowerCase());
+    const repository = new SupplyRepository(ctx, organizationId);
+    const existing = await repository.findByName(nome);
     if (existing) {
       throw conflict("Já existe um insumo com este nome.");
     }
 
-    const now = Date.now();
-    const supplyId = await ctx.db.insert("supplies", {
-      organization_id: organizationId,
+    const supplyId = await repository.save(new Supply({
       nome,
-      descricao: args.descricao?.trim() || undefined,
+      descricao: args.descricao,
       categoria: args.categoria,
-      unidade_medida: args.unidade_medida?.trim() || undefined,
-      valor_padrao: args.valor_padrao,
-      ativo: true,
-      criado_em: now,
-      criado_por: actor._id,
-    });
+      unidadeMedida: args.unidade_medida,
+      valorPadrao: args.valor_padrao,
+    }), actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -170,7 +149,8 @@ export const update = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "supplies.manage");
 
-    const supply = await ctx.db.get("supplies", args.supplyId);
+    const repository = new SupplyRepository(ctx, organizationId);
+    const supply = await repository.findDocumentById(args.supplyId);
     if (!supply) {
       throw notFound("Insumo");
     }
@@ -181,28 +161,12 @@ export const update = orgMutation({
     }
     assertValidValor(args.valor_padrao);
 
-    const duplicate = (
-      await ctx.db
-        .query("supplies")
-        .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
-        .collect()
-    ).find(
-      (item) =>
-        item._id !== args.supplyId && item.nome.toLowerCase() === nome.toLowerCase(),
-    );
+    const duplicate = await repository.findByName(nome, args.supplyId);
     if (duplicate) {
       throw conflict("Já existe um insumo com este nome.");
     }
 
-    await ctx.db.patch(args.supplyId, {
-      nome,
-      descricao: args.descricao?.trim() || undefined,
-      categoria: args.categoria,
-      unidade_medida: args.unidade_medida?.trim() || undefined,
-      valor_padrao: args.valor_padrao,
-      atualizado_em: Date.now(),
-      atualizado_por: actor._id,
-    });
+    await repository.update(new Supply({ id: args.supplyId, nome, descricao: args.descricao, categoria: args.categoria, unidadeMedida: args.unidade_medida, valorPadrao: args.valor_padrao, ativo: supply.ativo }), actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -227,7 +191,8 @@ export const setActive = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "supplies.manage");
 
-    const supply = await ctx.db.get("supplies", args.supplyId);
+    const repository = new SupplyRepository(ctx, organizationId);
+    const supply = await repository.findDocumentById(args.supplyId);
     if (!supply) {
       throw notFound("Insumo");
     }
@@ -236,11 +201,7 @@ export const setActive = orgMutation({
       return null;
     }
 
-    await ctx.db.patch(args.supplyId, {
-      ativo: args.ativo,
-      atualizado_em: Date.now(),
-      atualizado_por: actor._id,
-    });
+    await repository.setActive(args.supplyId, args.ativo, actor._id);
 
     await recordAudit(ctx, {
       organizationId,

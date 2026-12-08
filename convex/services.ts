@@ -6,6 +6,8 @@ import { conflict, forbidden, notFound, validationError } from "./errors";
 import { requirePermission } from "./lib/auth";
 import { hasPermission } from "./permissions";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import { ServiceItem } from "./domain/entities/ServiceItem";
+import { ServiceItemRepository } from "./domain/repositories/ServiceItemRepository";
 
 const serviceValidator = v.object({
   _id: v.id("services"),
@@ -40,22 +42,10 @@ export const list = orgQuery({
       throw forbidden();
     }
 
-    const search = args.search?.trim().toLowerCase();
-    const services = await ctx.db
-      .query("services")
-      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
-      .collect();
+    const repository = new ServiceItemRepository(ctx, organizationId);
+    const services = await repository.list(args.search, args.ativo);
 
     return services
-      .filter((service) => {
-        if (args.ativo !== undefined && service.ativo !== args.ativo) {
-          return false;
-        }
-        if (search && !service.nome.toLowerCase().includes(search)) {
-          return false;
-        }
-        return true;
-      })
       .sort((left, right) => left.nome.localeCompare(right.nome, "pt-BR"))
       .map((service) => ({
         _id: service._id,
@@ -78,10 +68,8 @@ export const listActiveForAppointments = orgQuery({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.create");
 
-    const services = await ctx.db
-      .query("services")
-      .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
-      .take(500);
+    const repository = new ServiceItemRepository(ctx, organizationId);
+    const services = (await repository.list(undefined, true)).slice(0, 500);
     return services
       .filter((service) => service.ativo)
       .sort((left, right) => left.nome.localeCompare(right.nome, "pt-BR"))
@@ -116,27 +104,18 @@ export const create = orgMutation({
     }
     assertValidValor(args.valor_padrao);
 
-    const existing = (
-      await ctx.db
-        .query("services")
-        .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
-        .collect()
-    ).find((service) => service.nome.toLowerCase() === nome.toLowerCase());
+    const repository = new ServiceItemRepository(ctx, organizationId);
+    const existing = await repository.findByName(nome);
     if (existing) {
       throw conflict("Já existe um serviço com este nome.");
     }
 
-    const now = Date.now();
-    const serviceId = await ctx.db.insert("services", {
-      organization_id: organizationId,
+    const serviceId = await repository.save(new ServiceItem({
       nome,
-      descricao: args.descricao?.trim() || undefined,
+      descricao: args.descricao,
       categoria: args.categoria,
-      valor_padrao: args.valor_padrao,
-      ativo: true,
-      criado_em: now,
-      criado_por: actor._id,
-    });
+      valorPadrao: args.valor_padrao,
+    }), actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -164,7 +143,8 @@ export const update = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "services.manage");
 
-    const service = await ctx.db.get("services", args.serviceId);
+    const repository = new ServiceItemRepository(ctx, organizationId);
+    const service = await repository.findDocumentById(args.serviceId);
     if (!service) {
       throw notFound("Serviço");
     }
@@ -175,27 +155,12 @@ export const update = orgMutation({
     }
     assertValidValor(args.valor_padrao);
 
-    const duplicate = (
-      await ctx.db
-        .query("services")
-        .withIndex("by_organization", (q) => q.eq("organization_id", organizationId))
-        .collect()
-    ).find(
-      (item) =>
-        item._id !== args.serviceId && item.nome.toLowerCase() === nome.toLowerCase(),
-    );
+    const duplicate = await repository.findByName(nome, args.serviceId);
     if (duplicate) {
       throw conflict("Já existe um serviço com este nome.");
     }
 
-    await ctx.db.patch(args.serviceId, {
-      nome,
-      descricao: args.descricao?.trim() || undefined,
-      categoria: args.categoria,
-      valor_padrao: args.valor_padrao,
-      atualizado_em: Date.now(),
-      atualizado_por: actor._id,
-    });
+    await repository.update(new ServiceItem({ id: args.serviceId, nome, descricao: args.descricao, categoria: args.categoria, valorPadrao: args.valor_padrao, ativo: service.ativo }), actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -220,7 +185,8 @@ export const setActive = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "services.manage");
 
-    const service = await ctx.db.get("services", args.serviceId);
+    const repository = new ServiceItemRepository(ctx, organizationId);
+    const service = await repository.findDocumentById(args.serviceId);
     if (!service) {
       throw notFound("Serviço");
     }
@@ -229,11 +195,7 @@ export const setActive = orgMutation({
       return null;
     }
 
-    await ctx.db.patch(args.serviceId, {
-      ativo: args.ativo,
-      atualizado_em: Date.now(),
-      atualizado_por: actor._id,
-    });
+    await repository.setActive(args.serviceId, args.ativo, actor._id);
 
     await recordAudit(ctx, {
       organizationId,

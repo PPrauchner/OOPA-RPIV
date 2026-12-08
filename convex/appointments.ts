@@ -10,6 +10,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 // eslint-disable-next-line no-restricted-imports -- ver comentário acima
 import { action, internalQuery } from "./_generated/server";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import type { OrgMutationCtx, OrgQueryCtx } from "./lib/orgFunctions";
 import { recordAudit } from "./audit";
 import {
   appointmentStatusValidator,
@@ -26,6 +27,14 @@ import { fanOutNotification } from "./lib/notifications";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { hasPermission } from "./permissions";
 import { parseNfeXml } from "./lib/nfe";
+import { ServiceItemRepository } from "./domain/repositories/ServiceItemRepository";
+import { SupplyRepository } from "./domain/repositories/SupplyRepository";
+import { ServiceAppointmentRepository } from "./domain/repositories/ServiceAppointmentRepository";
+import { ServiceAppointmentValidator } from "./domain/validation/ServiceAppointmentValidator";
+import { ServiceAppointment } from "./domain/entities/ServiceAppointment";
+import { AppointmentItem } from "./domain/valueObjects/AppointmentItem";
+import { VitalSigns } from "./domain/valueObjects/VitalSigns";
+import { MedicalRecord } from "./domain/entities/MedicalRecord";
 
 const serviceLineInputValidator = v.object({
   service_id: v.id("services"),
@@ -166,12 +175,6 @@ function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-function assertPositiveQuantity(value: number): void {
-  if (!Number.isFinite(value) || value <= 0) {
-    throw validationError("A quantidade deve ser maior que zero.");
-  }
-}
-
 function assertNonNegativeMoney(value: number): void {
   if (!Number.isFinite(value) || value < 0) {
     throw validationError("Os valores devem ser números maiores ou iguais a zero.");
@@ -184,73 +187,12 @@ function assertDate(value: number, label: string): void {
   }
 }
 
-async function validateServiceLines(
-  ctx: Parameters<typeof getCurrentUser>[0],
-  lines: Array<{
-    service_id: Id<"services">;
-    quantidade: number;
-    valor_unitario: number;
-  }>,
-) {
-  const ids = new Set<Id<"services">>();
-  const services = await Promise.all(
-    lines.map(async (line) => {
-      assertPositiveQuantity(line.quantidade);
-      assertNonNegativeMoney(line.valor_unitario);
-      if (ids.has(line.service_id)) {
-        throw validationError("Não repita o mesmo serviço no atendimento.");
-      }
-      ids.add(line.service_id);
-
-      const service = await ctx.db.get("services", line.service_id);
-      if (!service) {
-        throw notFound("Serviço");
-      }
-      if (!service.ativo) {
-        throw validationError(`O serviço "${service.nome}" está inativo.`);
-      }
-      return { line, service };
-    }),
-  );
-  return services;
-}
-
-async function validateSupplyLines(
-  ctx: Parameters<typeof getCurrentUser>[0],
-  lines: Array<{
-    supply_id: Id<"supplies">;
-    quantidade: number;
-    valor_unitario: number;
-  }>,
-) {
-  const ids = new Set<Id<"supplies">>();
-  const supplies = await Promise.all(
-    lines.map(async (line) => {
-      assertPositiveQuantity(line.quantidade);
-      assertNonNegativeMoney(line.valor_unitario);
-      if (ids.has(line.supply_id)) {
-        throw validationError("Não repita o mesmo insumo no atendimento.");
-      }
-      ids.add(line.supply_id);
-
-      const supply = await ctx.db.get("supplies", line.supply_id);
-      if (!supply) {
-        throw notFound("Insumo");
-      }
-      if (!supply.ativo) {
-        throw validationError(`O insumo "${supply.nome}" está inativo.`);
-      }
-      return { line, supply };
-    }),
-  );
-  return supplies;
-}
-
 async function getAppointmentOrThrow(
-  ctx: Parameters<typeof getCurrentUser>[0],
+  ctx: OrgQueryCtx | OrgMutationCtx,
   appointmentId: Id<"service_appointments">,
 ) {
-  const appointment = await ctx.db.get("service_appointments", appointmentId);
+  const repository = new ServiceAppointmentRepository(ctx, ctx.organizationId);
+  const appointment = await repository.findById(appointmentId);
   if (!appointment) {
     throw notFound("Atendimento");
   }
@@ -258,10 +200,10 @@ async function getAppointmentOrThrow(
 }
 
 async function buildVeterinarianSummary(
-  ctx: Parameters<typeof getCurrentUser>[0],
+  repository: ServiceAppointmentRepository,
   userId: Id<"users">,
 ) {
-  const user = await ctx.db.get("users", userId);
+  const user = await repository.findUser(userId);
   return {
     _id: userId,
     nome: user?.nome ?? "Usuário removido",
@@ -271,14 +213,15 @@ async function buildVeterinarianSummary(
 
 async function buildAppointmentListItem(
   ctx: Parameters<typeof getCurrentUser>[0],
+  repository: ServiceAppointmentRepository,
   appointment: Doc<"service_appointments">,
 ) {
   const [dog, person, veterinarian, notaFiscalUrl] = await Promise.all([
-    ctx.db.get("dogs", appointment.dog_id),
+    repository.findDog(appointment.dog_id),
     appointment.solicitante_id
-      ? ctx.db.get("people", appointment.solicitante_id)
+      ? repository.findPerson(appointment.solicitante_id)
       : null,
-    buildVeterinarianSummary(ctx, appointment.veterinario_user_id),
+    buildVeterinarianSummary(repository, appointment.veterinario_user_id),
     appointment.nota_fiscal_storage_id
       ? privateFilePath(ctx, appointment.organization_id, appointment.nota_fiscal_storage_id, "appointment_document")
       : null,
@@ -312,10 +255,11 @@ async function buildAppointmentListItem(
 
 async function buildMedicalRecord(
   ctx: Parameters<typeof getCurrentUser>[0],
+  repository: ServiceAppointmentRepository,
   record: Doc<"medical_records">,
 ) {
   const [veterinario, anexosUrls] = await Promise.all([
-    buildVeterinarianSummary(ctx, record.veterinario_user_id),
+    buildVeterinarianSummary(repository, record.veterinario_user_id),
     Promise.all(record.anexos.map((storageId) => privateFilePath(ctx, record.organization_id, storageId, "medical_attachment"))).then(
       (urls) => urls.filter((url): url is string => Boolean(url)),
     ),
@@ -359,73 +303,10 @@ export const list = orgQuery({
       throw validationError("O período informado é inválido.");
     }
 
-    const appointments = ctx.db.query("service_appointments");
-    const baseQuery = args.dogId
-      ? appointments.withIndex("by_organization_and_dog_and_date", (q) =>
-          q.eq("organization_id", organizationId).eq("dog_id", args.dogId!),
-        )
-      : args.solicitanteId
-        ? appointments.withIndex("by_organization_and_person_and_date", (q) =>
-            q
-              .eq("organization_id", organizationId)
-              .eq("solicitante_id", args.solicitanteId),
-          )
-        : args.status
-          ? appointments.withIndex("by_organization_and_status_and_date", (q) =>
-              q.eq("organization_id", organizationId).eq("status", args.status!),
-            )
-          : args.inicio !== undefined && args.fim !== undefined
-            ? ctx.db
-                .query("service_appointments")
-                .withIndex("by_organization_and_date", (q) =>
-                  q
-                    .eq("organization_id", organizationId)
-                    .gte("data_atendimento", args.inicio!)
-                    .lte("data_atendimento", args.fim!),
-                )
-            : args.inicio !== undefined
-              ? ctx.db
-                  .query("service_appointments")
-                  .withIndex("by_organization_and_date", (q) =>
-                    q
-                      .eq("organization_id", organizationId)
-                      .gte("data_atendimento", args.inicio!),
-                  )
-              : args.fim !== undefined
-                ? ctx.db
-                    .query("service_appointments")
-                    .withIndex("by_organization_and_date", (q) =>
-                      q
-                        .eq("organization_id", organizationId)
-                        .lte("data_atendimento", args.fim!),
-                    )
-                : appointments.withIndex("by_organization_and_date", (q) =>
-                    q.eq("organization_id", organizationId),
-                  );
-
-    const result = await baseQuery
-      .order("desc")
-      .paginate(normalizePaginationOpts(args.paginationOpts));
-    const filteredPage = result.page.filter((appointment) => {
-      if (args.dogId && appointment.dog_id !== args.dogId) {
-        return false;
-      }
-      if (args.solicitanteId && appointment.solicitante_id !== args.solicitanteId) {
-        return false;
-      }
-      if (args.status && appointment.status !== args.status) {
-        return false;
-      }
-      if (args.inicio !== undefined && appointment.data_atendimento < args.inicio) {
-        return false;
-      }
-      if (args.fim !== undefined && appointment.data_atendimento > args.fim) {
-        return false;
-      }
-      return true;
-    });
+    const repository = new ServiceAppointmentRepository(ctx, organizationId);
+    const result = await repository.list(normalizePaginationOpts(args.paginationOpts), args);
     const page = await Promise.all(
-      filteredPage.map((appointment) => buildAppointmentListItem(ctx, appointment)),
+      result.page.map((appointment) => buildAppointmentListItem(ctx, repository, appointment)),
     );
 
     return {
@@ -443,12 +324,13 @@ export const get = orgQuery({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.read");
     const appointment = await getAppointmentOrThrow(ctx, args.appointmentId);
-    const summary = await buildAppointmentListItem(ctx, appointment);
+    const appointmentRepository = new ServiceAppointmentRepository(ctx, organizationId);
+    const summary = await buildAppointmentListItem(ctx, appointmentRepository, appointment);
 
     const [services, supplies, record] = await Promise.all([
       Promise.all(
         appointment.servicos.map(async (line) => {
-          const service = await ctx.db.get("services", line.service_id);
+          const service = await appointmentRepository.findService(line.service_id);
           return {
             service_id: line.service_id,
             nome: service?.nome ?? "Serviço removido",
@@ -461,7 +343,7 @@ export const get = orgQuery({
       ),
       Promise.all(
         appointment.insumos.map(async (line) => {
-          const supply = await ctx.db.get("supplies", line.supply_id);
+          const supply = await appointmentRepository.findSupply(line.supply_id);
           return {
             supply_id: line.supply_id,
             nome: supply?.nome ?? "Insumo removido",
@@ -473,12 +355,7 @@ export const get = orgQuery({
           };
         }),
       ),
-      ctx.db
-        .query("medical_records")
-        .withIndex("by_organization_and_appointment", (q) =>
-          q.eq("organization_id", organizationId).eq("appointment_id", appointment._id),
-        )
-        .unique(),
+      appointmentRepository.findMedicalRecord(appointment._id),
     ]);
 
     return {
@@ -486,7 +363,7 @@ export const get = orgQuery({
       servicos: services,
       insumos: supplies,
       desconto_valor: appointment.desconto_valor ?? 0,
-      medical_record: record ? await buildMedicalRecord(ctx, record) : null,
+      medical_record: record ? await buildMedicalRecord(ctx, appointmentRepository, record) : null,
     };
   },
 });
@@ -520,15 +397,13 @@ export const listMedicalRecordsByDog = orgQuery({
   handler: async (ctx, args) => {
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.read");
-    const result = await ctx.db
-      .query("medical_records")
-      .withIndex("by_organization_and_dog_and_date", (q) =>
-        q.eq("organization_id", organizationId).eq("dog_id", args.dogId),
-      )
-      .order("desc")
-      .paginate(normalizePaginationOpts(args.paginationOpts));
+    const repository = new ServiceAppointmentRepository(ctx, organizationId);
+    const result = await repository.listMedicalRecords(
+      args.dogId,
+      normalizePaginationOpts(args.paginationOpts),
+    );
     const page = await Promise.all(
-      result.page.map((record) => buildMedicalRecord(ctx, record)),
+      result.page.map((record) => buildMedicalRecord(ctx, repository, record)),
     );
 
     return {
@@ -560,18 +435,19 @@ export const create = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.create");
 
-    const dog = await ctx.db.get("dogs", args.dogId);
+    const repository = new ServiceAppointmentRepository(ctx, organizationId);
+    const dog = await repository.findDog(args.dogId);
     if (!dog) {
       throw notFound("Animal");
     }
-    if (args.solicitanteId && !(await ctx.db.get("people", args.solicitanteId))) {
+    if (args.solicitanteId && !(await repository.findPerson(args.solicitanteId))) {
       throw notFound("Pessoa solicitante");
     }
 
     // Da equipe **desta** ONG, pelo vinculo — o mesmo criterio da lista de
     // veterinarios. A conta segue ativa em quem saiu daqui, e o texto livre de
     // `users.organizacao` nao diz de qual ONG a pessoa e.
-    const veterinarian = await ctx.db.get("users", args.veterinarioUserId);
+    const veterinarian = await repository.findUser(args.veterinarioUserId);
     if (
       !veterinarian ||
       !(await isActiveOrganizationMember(ctx, veterinarian, organizationId))
@@ -588,8 +464,12 @@ export const create = orgMutation({
     }
     assertDate(args.dataAtendimento, "Data do atendimento");
 
-    const services = await validateServiceLines(ctx, args.servicos);
-    const supplies = await validateSupplyLines(ctx, args.insumos);
+    const validator = new ServiceAppointmentValidator(
+      new ServiceItemRepository(ctx, organizationId),
+      new SupplyRepository(ctx, organizationId),
+    );
+    const services = await validator.validateServices(args.servicos);
+    const supplies = await validator.validateSupplies(args.insumos);
     const desconto = args.descontoValor ?? 0;
     assertNonNegativeMoney(desconto);
 
@@ -617,37 +497,22 @@ export const create = orgMutation({
       assertDate(args.dataEmissaoNotaFiscal, "Data de emissão da nota fiscal");
     }
 
-    const now = Date.now();
-    const appointmentId = await ctx.db.insert("service_appointments", {
-      organization_id: organizationId,
-      dog_id: args.dogId,
-      solicitante_id: args.solicitanteId,
-      veterinario_user_id: args.veterinarioUserId,
-      tipo_atendimento: args.tipoAtendimento,
-      data_atendimento: args.dataAtendimento,
+    const appointment = new ServiceAppointment({
+      dogId: args.dogId,
+      solicitanteId: args.solicitanteId,
+      veterinarioUserId: args.veterinarioUserId,
+      tipoAtendimento: args.tipoAtendimento,
+      dataAtendimento: args.dataAtendimento,
       historico,
-      servicos: services.map(({ line }) => ({
-        service_id: line.service_id,
-        quantidade: line.quantidade,
-        valor_unitario: roundMoney(line.valor_unitario),
-      })),
-      insumos: supplies.map(({ line }) => ({
-        supply_id: line.supply_id,
-        quantidade: line.quantidade,
-        valor_unitario: roundMoney(line.valor_unitario),
-      })),
-      desconto_valor: roundMoney(desconto),
-      valor_total: roundMoney(subtotal - desconto),
-      nota_fiscal_storage_id: args.notaFiscalStorageId,
-      nota_fiscal_numero: normalizeOptionalText(args.notaFiscalNumero),
-      nota_fiscal_valor:
-        args.notaFiscalValor === undefined
-          ? undefined
-          : roundMoney(args.notaFiscalValor),
-      data_emissao_nota_fiscal: args.dataEmissaoNotaFiscal,
-      status: "agendado",
-      criado_em: now,
-      criado_por: actor._id,
+      servicos: args.servicos.map(line => new AppointmentItem({ id: line.service_id, quantidade: line.quantidade, valorUnitario: line.valor_unitario })),
+      insumos: args.insumos.map(line => new AppointmentItem({ id: line.supply_id, quantidade: line.quantidade, valorUnitario: line.valor_unitario })),
+      descontoValor: desconto,
+    });
+    const appointmentId = await repository.save(appointment, actor._id, {
+      notaFiscalStorageId: args.notaFiscalStorageId,
+      notaFiscalNumero: normalizeOptionalText(args.notaFiscalNumero),
+      notaFiscalValor: args.notaFiscalValor === undefined ? undefined : roundMoney(args.notaFiscalValor),
+      dataEmissaoNotaFiscal: args.dataEmissaoNotaFiscal,
     });
 
     await recordAudit(ctx, {
@@ -707,59 +572,38 @@ export const complete = orgMutation({
       }
     }
 
+    const appointmentRepository = new ServiceAppointmentRepository(ctx, organizationId);
     const wasCompleted = appointment.status === "realizado";
-    await ctx.db.patch(appointment._id, {
-      status: "realizado",
-      atualizado_em: Date.now(),
-      atualizado_por: actor._id,
-    });
-
     let medicalRecordId: Id<"medical_records"> | null = null;
     const isClinical = appointmentTypeForMedicalRecord.has(
       appointment.tipo_atendimento,
     );
     if (isClinical) {
-      const existingRecord = await ctx.db
-        .query("medical_records")
-        .withIndex("by_organization_and_appointment", (q) =>
-          q.eq("organization_id", organizationId).eq("appointment_id", appointment._id),
-        )
-        .unique();
-      const fields = {
-        dog_id: appointment.dog_id,
-        appointment_id: appointment._id,
-        data_atendimento: appointment.data_atendimento,
+      const existingRecord = await appointmentRepository.findMedicalRecord(appointment._id);
+      const anexos = medicalRecord?.anexos ?? existingRecord?.anexos ?? [];
+      for (const storageId of anexos) {
+        await registerPrivateFile(ctx, organizationId, storageId, "medical_attachment");
+      }
+      const record = new MedicalRecord({
+        id: existingRecord?._id,
+        dogId: appointment.dog_id,
+        appointmentId: appointment._id,
+        dataAtendimento: appointment.data_atendimento,
         tipo: appointment.tipo_atendimento,
-        veterinario_user_id: appointment.veterinario_user_id,
+        veterinarioUserId: appointment.veterinario_user_id,
         anamnese: normalizeOptionalText(medicalRecord?.anamnese),
         diagnostico: normalizeOptionalText(medicalRecord?.diagnostico),
         procedimentos: normalizeOptionalText(medicalRecord?.procedimentos),
         medicamentos: normalizeOptionalText(medicalRecord?.medicamentos),
-        peso_kg: medicalRecord?.peso_kg,
-        temperatura_c: medicalRecord?.temperatura_c,
-        anexos: medicalRecord?.anexos ?? existingRecord?.anexos ?? [],
-        atualizado_em: Date.now(),
-        atualizado_por: actor._id,
-      };
-
-      for (const storageId of fields.anexos) {
-        await registerPrivateFile(ctx, organizationId, storageId, "medical_attachment");
-      }
-
-      if (existingRecord) {
-        await ctx.db.patch(existingRecord._id, fields);
-        medicalRecordId = existingRecord._id;
-      } else {
-        medicalRecordId = await ctx.db.insert("medical_records", {
-          organization_id: organizationId,
-          ...fields,
-          criado_em: Date.now(),
-          criado_por: actor._id,
-        });
-      }
+        sinaisVitais: new VitalSigns(medicalRecord?.peso_kg, medicalRecord?.temperatura_c),
+        anexos,
+      });
+      medicalRecordId = await appointmentRepository.complete(appointment._id, record, actor._id);
+    } else {
+      await appointmentRepository.complete(appointment._id, undefined, actor._id);
     }
 
-    const dog = await ctx.db.get("dogs", appointment.dog_id);
+    const dog = await appointmentRepository.findDog(appointment.dog_id);
     let notified = 0;
     if (!wasCompleted && dog && !dog.microchip) {
       notified = await fanOutNotification(ctx, {
@@ -797,6 +641,7 @@ export const cancel = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "appointments.manage");
     const appointment = await getAppointmentOrThrow(ctx, args.appointmentId);
+    const repository = new ServiceAppointmentRepository(ctx, organizationId);
     if (appointment.status === "realizado") {
       throw conflict("Um atendimento realizado não pode ser cancelado.");
     }
@@ -804,11 +649,7 @@ export const cancel = orgMutation({
       return null;
     }
 
-    await ctx.db.patch(appointment._id, {
-      status: "cancelado",
-      atualizado_em: Date.now(),
-      atualizado_por: actor._id,
-    });
+    await repository.cancel(appointment._id, actor._id);
     await recordAudit(ctx, {
       organizationId,
       actorUserId: actor._id,
