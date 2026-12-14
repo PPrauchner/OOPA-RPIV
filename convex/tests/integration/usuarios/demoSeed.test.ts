@@ -1,9 +1,10 @@
-/// <reference types="vite/client" />
+import { defineTestModules } from "../../support/testModules";
+
 import { convexTest, type TestConvex } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import { api, internal } from "../../../_generated/api";
+import type { Id } from "../../../_generated/dataModel";
 import {
   DEMO_ACCOUNTS,
   DEMO_PLATFORM_ADMIN_EMAIL,
@@ -11,12 +12,14 @@ import {
   DEMO_PRESENTER_PELOTAS_PROFILE,
   DEMO_SHARED_CPF,
   demoProfilePermissions,
-} from "./demoSeedData";
-import { E2E_ORGANIZATIONS } from "./e2eAccount";
-import schema from "./schema";
-import { asUser, ensureOrganization } from "./testHelpers";
+} from "../../../demoSeedData";
+import { E2E_ORGANIZATIONS } from "../../../e2eAccount";
+import schema from "../../../schema";
+import { asUser, ensureOrganization } from "../../support/testHelpers";
 
-const modules = import.meta.glob("./**/*.ts");
+const modules = defineTestModules(
+  import.meta.glob(["../../../**/*.ts", "!../../../tests/**/*.test.ts"]),
+);
 
 const PASSWORD = "senha-da-demo-1";
 
