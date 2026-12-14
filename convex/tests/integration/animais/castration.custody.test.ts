@@ -1,12 +1,15 @@
-/// <reference types="vite/client" />
+import { defineTestModules } from "../../support/testModules";
+
 import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 
-import { api } from "./_generated/api";
-import { asUser, ensureSeeds, seedAdmin } from "./testHelpers";
-import schema from "./schema";
+import { api } from "../../../_generated/api";
+import schema from "../../../schema";
+import { asUser, ensureSeeds, seedAdmin } from "../../support/testHelpers";
 
-const modules = import.meta.glob("./**/*.ts");
+const modules = defineTestModules(
+  import.meta.glob(["../../../**/*.ts", "!../../../tests/**/*.test.ts"]),
+);
 
 /**
  * R2 do PRD #162: concluir uma castração sem animal vinculado cria o animal
