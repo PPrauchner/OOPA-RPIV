@@ -1,5 +1,9 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { OccurrenceEffectOnDog } from "../domain/services/OccurrenceEffectOnDog";
+import type { DogWriter } from "../domain/repositories/DogWriter";
+import { DogValidator } from "../domain/validation/DogValidator";
+import { DogRepository } from "../repositories/DogRepository";
 import { validationError } from "../errors";
 
 export async function getVigenteHistory(
@@ -94,94 +98,28 @@ export async function applyHistoryForOccurrence(
   const { dog, occurrenceId, typeName, occurredAt, newPessoaId } = args;
   const organizationId = dog.organization_id;
 
-  switch (typeName) {
-    case "Adoção": {
-      if (!newPessoaId) {
-        throw validationError("Adoção exige pessoa de destino.");
-      }
-      await closeVigenteHistory(ctx, organizationId, dog._id, {
-        fim: occurredAt,
-        tipo_fim: typeName,
-        occurrence_id_fim: occurrenceId,
-      });
-      await openHistory(ctx, {
-        organization_id: organizationId,
-        dog_id: dog._id,
-        pessoa_id: newPessoaId,
-        inicio: occurredAt,
-        tipo_inicio: typeName,
-        occurrence_id_inicio: occurrenceId,
-      });
-      await ctx.db.patch(dog._id, {
-        pessoa_atual_id: newPessoaId,
-        status_atual: "adotado",
-      });
-      return;
-    }
-    case "Transferência de Tutor": {
-      if (!newPessoaId) {
-        throw validationError("Transferência exige pessoa de destino.");
-      }
-      await closeVigenteHistory(ctx, organizationId, dog._id, {
-        fim: occurredAt,
-        tipo_fim: typeName,
-        occurrence_id_fim: occurrenceId,
-      });
-      await openHistory(ctx, {
-        organization_id: organizationId,
-        dog_id: dog._id,
-        pessoa_id: newPessoaId,
-        inicio: occurredAt,
-        tipo_inicio: typeName,
-        occurrence_id_inicio: occurrenceId,
-      });
-      await ctx.db.patch(dog._id, {
-        pessoa_atual_id: newPessoaId,
-      });
-      return;
-    }
-    case "Devolução a ONG": {
-      await closeVigenteHistory(ctx, organizationId, dog._id, {
-        fim: occurredAt,
-        tipo_fim: typeName,
-        occurrence_id_fim: occurrenceId,
-      });
-      await ctx.db.patch(dog._id, {
-        pessoa_atual_id: undefined,
-        status_atual: "na_ong",
-      });
-      return;
-    }
-    case "Abandono Suspeito": {
-      await closeVigenteHistory(ctx, organizationId, dog._id, {
-        fim: occurredAt,
-        tipo_fim: typeName,
-        occurrence_id_fim: occurrenceId,
-      });
-      await ctx.db.patch(dog._id, {
-        pessoa_atual_id: undefined,
-      });
-      return;
-    }
-    case "Óbito": {
-      await closeVigenteHistory(ctx, organizationId, dog._id, {
-        fim: occurredAt,
-        tipo_fim: typeName,
-        occurrence_id_fim: occurrenceId,
-      });
-      await ctx.db.patch(dog._id, {
-        pessoa_atual_id: undefined,
-        status_atual: "falecido",
-      });
-      return;
-    }
-    case "Fuga Confirmada": {
-      await ctx.db.patch(dog._id, {
-        status_atual: "desaparecido",
-      });
-      return;
-    }
-    default:
-      return;
+  const repo = DogRepository.fromContext(ctx, organizationId);
+  const writer: DogWriter = new DogValidator(repo, repo);
+
+  const dogAggregate = await repo.findById(dog._id);
+  if (!dogAggregate) {
+    throw validationError("Cão não encontrado.");
+  }
+
+  const effectService = new OccurrenceEffectOnDog();
+  const hadEffect = effectService.apply(
+    dogAggregate,
+    {
+      id: occurrenceId,
+      _id: occurrenceId,
+      data_ocorrencia: occurredAt,
+      pessoa_id: newPessoaId,
+      new_pessoa_id: newPessoaId,
+    },
+    typeName,
+  );
+
+  if (hadEffect) {
+    await writer.updateStatus(dogAggregate);
   }
 }
