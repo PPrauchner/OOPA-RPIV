@@ -2,6 +2,9 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
+import { Occurrence } from "./domain/entities/Occurrence";
+import type { OccurrenceWriter } from "./domain/repositories/OccurrenceWriter";
+import { OccurrenceValidator } from "./domain/validation/OccurrenceValidator";
 import { publicReportStatusValidator } from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
 import {
@@ -16,6 +19,10 @@ import { normalizePaginationOpts } from "./lib/pagination";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { MAX_PUBLIC_REPORT_PHOTOS, validateImageStorage } from "./lib/storage";
 import { privateFilePath, registerPrivateFile } from "./lib/privateFiles";
+import { BairroRepository } from "./repositories/BairroRepository";
+import { OccurrenceRepository } from "./repositories/OccurrenceRepository";
+import { OccurrenceTypeRepository } from "./repositories/OccurrenceTypeRepository";
+import { PublicReportRepository } from "./repositories/PublicReportRepository";
 import { hasPermission } from "./permissions";
 // Portal público (ADR 0001): `createUploadUrl`, `create`, `publicBrand` e `portalStatus` são o formulário de
 // denúncia em `/o/{slug}/denuncia`, usado por visitantes não logados — resolvem a ONG
@@ -352,18 +359,14 @@ export const convertToOccurrence = orgMutation({
       throw forbidden();
     }
 
-    const report = await ctx.db.get("public_reports", args.publicReportId);
+    const reports = PublicReportRepository.fromContext(ctx, organizationId);
     // A denuncia de outra ONG nao existe para esta: converte-la importaria a
     // denuncia e as fotos dela para dentro desta base.
-    if (!report || report.organization_id !== organizationId) {
+    const report = await reports.findById(args.publicReportId);
+    if (!report) {
       throw notFound("Denúncia");
     }
-    if (report.status === "convertido") {
-      throw validationError("Denúncia já convertida em ocorrência.");
-    }
-    if (report.status === "arquivado") {
-      throw validationError("Denúncia arquivada não pode ser convertida.");
-    }
+    report.assertCanConvert();
 
     if (args.dogId) {
       const dog = await ctx.db.get("dogs", args.dogId);
@@ -383,42 +386,33 @@ export const convertToOccurrence = orgMutation({
       );
     }
 
-    const contatoLine = [report.nome_denunciante, report.contato]
-      .filter(Boolean)
-      .join(" · ");
-    const descricao = contatoLine
-      ? `${report.descricao}\n\nDenunciante: ${contatoLine}`
-      : report.descricao;
+    const occurrences = OccurrenceRepository.fromContext(ctx, organizationId);
+    const writer: OccurrenceWriter = new OccurrenceValidator(
+      {
+        types: OccurrenceTypeRepository.fromContext(ctx, organizationId),
+        references: occurrences,
+        bairros: BairroRepository.fromContext(ctx),
+      },
+      occurrences,
+      { newRecord: false },
+    );
+    const occurrenceId = await writer.save(
+      organizationId,
+      Occurrence.fromPublicReport({
+        typeId: type._id,
+        gravidade: type.gravidade_padrao,
+        descricao: report.occurrenceDescription(),
+        dataOcorrencia: args.data_ocorrencia ?? Date.now(),
+        dogId: args.dogId,
+        bairroId: report.bairroId,
+        localDescricao: report.localDescricao,
+        photoStorageIds: report.fotos,
+      }),
+      actor._id,
+    );
 
-    const now = Date.now();
-    const occurrenceId = await ctx.db.insert("occurrences", {
-      organization_id: organizationId,
-      dog_id: args.dogId,
-      atribuivel_a_pessoa: false,
-      occurrence_type_id: type._id,
-      gravidade: type.gravidade_padrao,
-      data_ocorrencia: args.data_ocorrencia ?? now,
-      bairro_id: report.bairro_id,
-      local_descricao: report.local_descricao,
-      descricao,
-      registrado_por: actor._id,
-      criado_em: now,
-    });
-
-    for (const storageId of report.fotos) {
-      await ctx.db.insert("occurrence_photos", {
-        organization_id: organizationId,
-        occurrence_id: occurrenceId,
-        storage_id: storageId,
-        criado_em: now,
-        criado_por: actor._id,
-      });
-    }
-
-    await ctx.db.patch(args.publicReportId, {
-      status: "convertido",
-      occurrence_id_gerada: occurrenceId,
-    });
+    report.markConverted(occurrenceId);
+    await reports.update(report);
 
     await recordAudit(ctx, {
       organizationId,

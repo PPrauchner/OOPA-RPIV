@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { BrandColor, Cnpj, Slug } from "../../../domain/valueObjects";
+import { BrandColor, Cep, Cnpj, Email, Phone, Slug } from "../../../domain/valueObjects";
 import { Organization, type OrganizationDocument } from "../../../domain/entities/Organization";
-import { Cep, Email, Phone } from "../../../domain/valueObjects";
 import {
   OrganizationProfile,
   type OrganizationProfileDocument,

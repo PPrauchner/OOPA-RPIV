@@ -1,19 +1,20 @@
 import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
+import { OccurrenceType } from "./domain/entities/OccurrenceType";
+import type { OccurrenceTypeWriter } from "./domain/repositories/OccurrenceTypeWriter";
+import { OccurrenceTypeValidator } from "./domain/validation/OccurrenceTypeValidator";
 import { occurrenceCategoryValidator, severityValidator } from "./domainValidators";
-import { conflict, forbidden, notFound, validationError } from "./errors";
+import { forbidden, notFound } from "./errors";
 import { requirePermission } from "./lib/auth";
 import {
   canCreateOccurrenceCategory,
   categoryPermissionLabel,
 } from "./lib/occurrences";
 import { hasPermission } from "./permissions";
-import {
-  isReservedOccurrenceTypeName,
-  RECTIFICATION_TYPE_NAME,
-} from "./lib/occurrenceTypeNames";
+import { RECTIFICATION_TYPE_NAME } from "./lib/occurrenceTypeNames";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import { OccurrenceTypeRepository } from "./repositories/OccurrenceTypeRepository";
 
 const occurrenceTypeSummaryValidator = v.object({
   _id: v.id("occurrence_types"),
@@ -35,10 +36,6 @@ const occurrenceTypeOptionValidator = v.object({
   gravidade_padrao: severityValidator,
 });
 
-function normalizeNome(nome: string): string {
-  return nome.trim().replace(/\s+/g, " ");
-}
-
 export const list = orgQuery({
   args: {
     search: v.optional(v.string()),
@@ -52,12 +49,7 @@ export const list = orgQuery({
     }
 
     const search = args.search?.trim().toLowerCase();
-    const types = await ctx.db
-      .query("occurrence_types")
-      .withIndex("by_organization_and_nome", (q) =>
-        q.eq("organization_id", organizationId),
-      )
-      .collect();
+    const types = await OccurrenceTypeRepository.fromContext(ctx, organizationId).listDocuments();
 
     return types
       .filter((type) => {
@@ -89,12 +81,7 @@ export const availableForCreate = orgQuery({
   returns: v.array(occurrenceTypeOptionValidator),
   handler: async (ctx) => {
     const { user: actor, organizationId } = ctx;
-    const types = await ctx.db
-      .query("occurrence_types")
-      .withIndex("by_organization_and_nome", (q) =>
-        q.eq("organization_id", organizationId),
-      )
-      .collect();
+    const types = await OccurrenceTypeRepository.fromContext(ctx, organizationId).listDocuments();
 
     return types
       .filter(
@@ -126,38 +113,16 @@ export const create = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "occurrence_types.manage");
 
-    const nome = normalizeNome(args.nome);
-    if (!nome) {
-      throw validationError("Nome do tipo obrigatório.");
-    }
-
-    if (isReservedOccurrenceTypeName(nome)) {
-      throw validationError(`O nome "${nome}" é reservado pelo sistema.`);
-    }
-
-    const existing = (
-      await ctx.db
-        .query("occurrence_types")
-        .withIndex("by_organization_and_nome", (q) =>
-          q.eq("organization_id", organizationId),
-        )
-        .collect()
-    ).find((type) => type.nome.toLowerCase() === nome.toLowerCase());
-    if (existing) {
-      throw conflict("Já existe um tipo com este nome.");
-    }
-
-    const now = Date.now();
-    const typeId = await ctx.db.insert("occurrence_types", {
-      organization_id: organizationId,
-      nome,
+    const type = OccurrenceType.create({
+      nome: args.nome,
       categoria: args.categoria,
       requer_foto: args.requer_foto,
       gravidade_padrao: args.gravidade_padrao,
-      ativo: true,
-      criado_em: now,
-      criado_por: actor._id,
     });
+
+    const repository = OccurrenceTypeRepository.fromContext(ctx, organizationId);
+    const writer: OccurrenceTypeWriter = new OccurrenceTypeValidator(repository, repository);
+    const typeId = await writer.save(organizationId, type, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -165,7 +130,7 @@ export const create = orgMutation({
       action: "occurrence_types.create",
       entityType: "occurrence_type",
       entityId: typeId,
-      summary: `Tipo de ocorrência criado: ${nome}`,
+      summary: `Tipo de ocorrência criado: ${type.nome}`,
     });
 
     return typeId;
@@ -185,59 +150,21 @@ export const update = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "occurrence_types.manage");
 
-    const type = await ctx.db.get("occurrence_types", args.occurrenceTypeId);
+    const repository = OccurrenceTypeRepository.fromContext(ctx, organizationId);
+    const type = await repository.findById(args.occurrenceTypeId);
     if (!type) {
       throw notFound("Tipo de ocorrência");
     }
 
-    const nome = normalizeNome(args.nome);
-    if (!nome) {
-      throw validationError("Nome do tipo obrigatório.");
-    }
-
-    // Tipos reservados são achados pelo nome (ver lib/occurrenceTypeNames.ts),
-    // e a categoria decide a permissão checada no fluxo deles: os dois ficam
-    // travados. Gravidade padrão e exigência de foto continuam editáveis.
-    if (isReservedOccurrenceTypeName(type.nome)) {
-      if (nome !== type.nome) {
-        throw validationError(
-          `O tipo "${type.nome}" é usado pelo sistema e não pode ser renomeado.`,
-        );
-      }
-      if (args.categoria !== type.categoria) {
-        throw validationError(
-          `A categoria do tipo "${type.nome}" é usada pelo sistema e não pode ser alterada.`,
-        );
-      }
-    } else if (isReservedOccurrenceTypeName(nome)) {
-      throw validationError(`O nome "${nome}" é reservado pelo sistema.`);
-    }
-
-    const duplicate = (
-      await ctx.db
-        .query("occurrence_types")
-        .withIndex("by_organization_and_nome", (q) =>
-          q.eq("organization_id", organizationId),
-        )
-        .collect()
-    ).find(
-      (item) =>
-        item._id !== args.occurrenceTypeId &&
-        item.nome.toLowerCase() === nome.toLowerCase(),
-    );
-    if (duplicate) {
-      throw conflict("Já existe um tipo com este nome.");
-    }
-
-    const now = Date.now();
-    await ctx.db.patch(args.occurrenceTypeId, {
-      nome,
+    type.rename(args.nome);
+    type.configure({
       categoria: args.categoria,
       requer_foto: args.requer_foto,
       gravidade_padrao: args.gravidade_padrao,
-      atualizado_em: now,
-      atualizado_por: actor._id,
     });
+
+    const writer: OccurrenceTypeWriter = new OccurrenceTypeValidator(repository, repository);
+    await writer.update(type, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -245,7 +172,7 @@ export const update = orgMutation({
       action: "occurrence_types.update",
       entityType: "occurrence_type",
       entityId: args.occurrenceTypeId,
-      summary: `Tipo de ocorrência atualizado: ${nome}`,
+      summary: `Tipo de ocorrência atualizado: ${type.nome}`,
     });
 
     return null;
@@ -262,21 +189,18 @@ export const setActive = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "occurrence_types.manage");
 
-    const type = await ctx.db.get("occurrence_types", args.occurrenceTypeId);
+    const repository = OccurrenceTypeRepository.fromContext(ctx, organizationId);
+    const type = await repository.findById(args.occurrenceTypeId);
     if (!type) {
       throw notFound("Tipo de ocorrência");
     }
 
-    if (type.ativo === args.ativo) {
+    if (!type.setActive(args.ativo)) {
       return null;
     }
 
-    const now = Date.now();
-    await ctx.db.patch(args.occurrenceTypeId, {
-      ativo: args.ativo,
-      atualizado_em: now,
-      atualizado_por: actor._id,
-    });
+    const writer: OccurrenceTypeWriter = new OccurrenceTypeValidator(repository, repository);
+    await writer.updateStatus(type, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
