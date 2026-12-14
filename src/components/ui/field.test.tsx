@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
 import { Field } from "@/components/ui/field";
-import { validateCpf } from "@/lib/validations";
+import { Cpf } from "../../../convex/domain/valueObjects";
 import { maskCpf } from "@/lib/masks";
 
 function ControlledField(props: { validate?: (value: string) => string | null; mask?: (value: string) => string }) {
@@ -22,13 +22,13 @@ function ControlledField(props: { validate?: (value: string) => string | null; m
 
 describe("Field", () => {
   it("nao mostra erro antes de tocar o campo", () => {
-    render(<ControlledField validate={validateCpf} />);
+    render(<ControlledField validate={Cpf.validate} />);
     expect(screen.queryByText("CPF inválido.")).not.toBeInTheDocument();
   });
 
   it("mostra erro ao sair do campo com valor invalido", async () => {
     const user = userEvent.setup();
-    render(<ControlledField validate={validateCpf} />);
+    render(<ControlledField validate={Cpf.validate} />);
 
     const input = screen.getByLabelText("CPF");
     await user.type(input, "123");
