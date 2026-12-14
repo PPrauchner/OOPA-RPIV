@@ -1,6 +1,7 @@
 import type { Id } from "../../_generated/dataModel";
 import type { CastrationRequest } from "../entities/CastrationRequest";
-import type { CastrationLookup, CastrationService } from "../services/CastrationService";
+import type { CastrationLookup } from "../repositories/CastrationLookup";
+import type { CastrationWriter } from "../repositories/CastrationWriter";
 import type { DataValidator } from "./DataValidator";
 import { castrationDataValidator, type CastrationRulesInput } from "./castrationDataValidator";
 
@@ -11,12 +12,12 @@ import { castrationDataValidator, type CastrationRulesInput } from "./castration
  * as referências (pessoa e animal existem na ONG) e, se passar, entrega ao
  * próximo elo — em produção, o `CastrationRepository`.
  */
-export class CastrationValidator implements CastrationService {
+export class CastrationValidator implements CastrationWriter {
   private readonly createRules: DataValidator<CastrationRulesInput>;
   private readonly updateRules: DataValidator<CastrationRulesInput>;
-  private readonly next: CastrationService;
+  private readonly next: CastrationWriter;
 
-  constructor(references: CastrationLookup, next: CastrationService) {
+  constructor(references: CastrationLookup, next: CastrationWriter) {
     this.createRules = castrationDataValidator(references, { includePerson: true });
     this.updateRules = castrationDataValidator(references, { includePerson: false });
     this.next = next;
@@ -31,8 +32,8 @@ export class CastrationValidator implements CastrationService {
     return await this.next.save(organizationId, request, actorId);
   }
 
-  async update(id: Id<"castration_requests">, request: CastrationRequest): Promise<void> {
+  async update(request: CastrationRequest): Promise<void> {
     await this.updateRules.validate({ request });
-    await this.next.update(id, request);
+    await this.next.update(request);
   }
 }

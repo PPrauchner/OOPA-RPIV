@@ -1,14 +1,3 @@
-import {
-  BrandColor,
-  Cep,
-  Cnpj,
-  Cpf,
-  Email,
-  Microchip,
-  Phone,
-  Rg,
-  Slug,
-} from "./domain/valueObjects";
 import { v } from "convex/values";
 
 export const MICROCHIP_LENGTH = 15;
@@ -217,76 +206,6 @@ export const membershipAcceptanceValidator = v.union(
   v.literal("aceito"),
 );
 
-export function isValidMicrochip(value: string): boolean {
-  return Microchip.isValid(value);
-}
-
-export function normalizeMicrochip(value: string): string {
-  return Microchip.normalize(value);
-}
-
-export function isValidCpf(value: string): boolean {
-  return Cpf.isValid(value);
-}
-
-export function normalizeCpf(value: string): string {
-  return Cpf.normalize(value);
-}
-
-export function isValidCnpj(value: string): boolean {
-  return Cnpj.isValid(value);
-}
-
-export function normalizeCnpj(value: string): string {
-  return Cnpj.normalize(value);
-}
-
-export function isValidBrandColor(value: string): boolean {
-  return BrandColor.isValid(value);
-}
-
-export function normalizeBrandColor(value: string): string {
-  return BrandColor.normalize(value);
-}
-
-export function isValidPhone(value: string): boolean {
-  return Phone.isValid(value);
-}
-
-export function normalizePhone(value: string): string {
-  return Phone.normalize(value);
-}
-
-export function isValidEmail(value: string): boolean {
-  return Email.isValid(value);
-}
-
-export function isValidCep(value: string): boolean {
-  return Cep.isValid(value);
-}
-
-export function normalizeCep(value: string): string {
-  return Cep.normalize(value);
-}
-
-export function normalizeRg(value: string): string {
-  return Rg.normalize(value);
-}
-
-export function isValidRg(value: string): boolean {
-  return Rg.isValid(value);
-}
-
 export const VALIDATION_MESSAGES = {
-  microchip: Microchip.MESSAGE,
-  cpf: Cpf.MESSAGE,
-  cnpj: Cnpj.MESSAGE,
-  rg: Rg.MESSAGE,
-  phone: Phone.MESSAGE,
-  email: Email.MESSAGE,
-  cep: Cep.MESSAGE,
-  brandColor: BrandColor.BRAND_MESSAGE,
-  surfaceColor: BrandColor.SURFACE_MESSAGE,
-  slug: Slug.MESSAGE,
   required: "Campo obrigatório.",
 } as const;

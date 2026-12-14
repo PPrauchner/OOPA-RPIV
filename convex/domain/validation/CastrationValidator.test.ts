@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Id } from "../../_generated/dataModel";
 import { CastrationRequest } from "../entities/CastrationRequest";
-import type { CastrationLookup, CastrationService } from "../services/CastrationService";
+import type { CastrationLookup } from "../repositories/CastrationLookup";
+import type { CastrationWriter } from "../repositories/CastrationWriter";
 import { CastrationValidator } from "./CastrationValidator";
 
 const ORGANIZATION_ID = "organizations_1" as Id<"organizations">;
@@ -22,6 +23,18 @@ function request(dogId?: Id<"dogs">) {
   );
 }
 
+/** Solicitação já gravada: carrega a própria identidade, como sai do repository. */
+function stored(dogId?: Id<"dogs">) {
+  return CastrationRequest.fromDocument({
+    _id: CASTRATION_ID,
+    pessoa_id: PEOPLE_ID,
+    dog_id: dogId,
+    animal_descricao: { especie: "cao", porte: "medio", sexo: "macho" },
+    data_solicitacao: 1_700_000_000_000,
+    status: "aguardando",
+  });
+}
+
 function references(found: { person?: boolean; dog?: boolean } = {}): CastrationLookup & {
   personExists: ReturnType<typeof vi.fn>;
   dogExists: ReturnType<typeof vi.fn>;
@@ -32,7 +45,7 @@ function references(found: { person?: boolean; dog?: boolean } = {}): Castration
   };
 }
 
-function nextLink(): CastrationService & {
+function nextLink(): CastrationWriter & {
   save: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
 } {
@@ -97,7 +110,7 @@ describe("CastrationValidator", () => {
     const next = nextLink();
     const refs = references();
 
-    await new CastrationValidator(refs, next).update(CASTRATION_ID, request(DOG_ID));
+    await new CastrationValidator(refs, next).update(stored(DOG_ID));
 
     expect(refs.personExists).not.toHaveBeenCalled();
     expect(refs.dogExists).toHaveBeenCalledWith(DOG_ID);
@@ -108,10 +121,7 @@ describe("CastrationValidator", () => {
     const next = nextLink();
 
     await expect(
-      new CastrationValidator(references({ dog: false }), next).update(
-        CASTRATION_ID,
-        request(DOG_ID),
-      ),
+      new CastrationValidator(references({ dog: false }), next).update(stored(DOG_ID)),
     ).rejects.toThrow(/cão/i);
 
     expect(next.update).not.toHaveBeenCalled();

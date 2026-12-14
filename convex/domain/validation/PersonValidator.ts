@@ -1,6 +1,6 @@
 import type { Id } from "../../_generated/dataModel";
 import type { Person } from "../entities/Person";
-import type { BairroLookup } from "../services/BairroLookup";
+import type { BairroLookup } from "../repositories/BairroLookup";
 import { personDataValidator, type PersonRulesInput } from "./personDataValidator";
 import type { DataValidator } from "./DataValidator";
 import type { PersonLookup, PersonService } from "../services/PersonService";

@@ -106,6 +106,25 @@ describe("Dog.fromDocument", () => {
   });
 });
 
+describe("identidade do animal", () => {
+  it("o animal novo ainda não tem id, e o que vem do banco carrega o dele", () => {
+    const dogId = "dogs_1" as Id<"dogs">;
+
+    expect(Dog.create(input).id).toBeUndefined();
+    expect(
+      Dog.fromDocument({
+        _id: dogId,
+        nome: "Pipoca",
+        sexo: "femea",
+        porte: "medio",
+        status_atual: "na_ong",
+        castrado: false,
+        vacinas_em_dia: false,
+      }).id,
+    ).toBe(dogId);
+  });
+});
+
 describe("Dog.updateProfile", () => {
   const base = (): Dog => Dog.create(input, { requireProfilePhoto: true });
   const changes = {

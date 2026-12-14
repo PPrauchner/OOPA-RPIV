@@ -7,7 +7,7 @@ import {
   dogStatusValidator,
 } from "../domainValidators";
 import { hasPermission } from "../permissions";
-import { DogRepository } from "../repositories/DogRepository";
+import { OccurrenceRepository } from "../repositories/OccurrenceRepository";
 
 export const GRAVE_OCCURRENCE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -18,7 +18,7 @@ export async function dogHasRecentGraveOccurrence(
   now: number,
 ): Promise<boolean> {
   const cutoff = now - GRAVE_OCCURRENCE_WINDOW_MS;
-  return await DogRepository.fromContext(ctx, organizationId).hasGraveOccurrenceSince(
+  return await OccurrenceRepository.fromContext(ctx, organizationId).hasGraveOccurrenceSince(
     dogId,
     cutoff,
   );

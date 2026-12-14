@@ -8,32 +8,20 @@ import type {
   QueryCtx,
 } from "../_generated/server";
 import { CastrationRequest } from "../domain/entities/CastrationRequest";
-import type {
-  CastrationLookup,
-  CastrationService,
-} from "../domain/services/CastrationService";
-
-export type CastrationRecord = {
-  id: Id<"castration_requests">;
-  document: Doc<"castration_requests">;
-  request: CastrationRequest;
-};
+import type { CastrationLookup } from "../domain/repositories/CastrationLookup";
+import type { CastrationWriter } from "../domain/repositories/CastrationWriter";
 
 type DatabaseContext = Pick<QueryCtx | MutationCtx, "db">;
-
-function toRecord(document: Doc<"castration_requests">): CastrationRecord {
-  return {
-    id: document._id,
-    document,
-    request: CastrationRequest.fromDocument(document),
-  };
-}
 
 /**
  * «repository» Único ponto de acesso ao banco para solicitações de castração.
  * Recebe o `db` já escopado pela ONG, como os demais repositories.
+ *
+ * `findById` devolve a entidade, para quem vai alterá-la. As telas usam as
+ * projeções `findDocumentById`, `list` e `find*Name`, que devolvem o documento
+ * cru ou o dado de outra tabela que a tela mostra junto.
  */
-export class CastrationRepository implements CastrationService, CastrationLookup {
+export class CastrationRepository implements CastrationWriter, CastrationLookup {
   private readonly db: DatabaseReader | DatabaseWriter;
   private readonly organizationId: Id<"organizations">;
 
@@ -52,12 +40,19 @@ export class CastrationRepository implements CastrationService, CastrationLookup
     return new CastrationRepository(context.db, organizationId);
   }
 
-  async findById(id: Id<"castration_requests">): Promise<CastrationRecord | null> {
-    const document = await this.db.get("castration_requests", id);
-    return document ? toRecord(document) : null;
+  async findById(id: Id<"castration_requests">): Promise<CastrationRequest | null> {
+    const document = await this.findDocumentById(id);
+    return document ? CastrationRequest.fromDocument(document) : null;
   }
 
-  /** A fila anda por ordem de solicitação: a mais antiga primeiro (FIFO). */
+  /** Projeção: o documento cru da solicitação, para a tela. */
+  async findDocumentById(
+    id: Id<"castration_requests">,
+  ): Promise<Doc<"castration_requests"> | null> {
+    return await this.db.get("castration_requests", id);
+  }
+
+  /** Projeção: a fila anda por ordem de solicitação, a mais antiga primeiro (FIFO). */
   async list(
     paginationOpts: PaginationOptions,
   ): Promise<PaginationResult<Doc<"castration_requests">>> {
@@ -70,10 +65,12 @@ export class CastrationRepository implements CastrationService, CastrationLookup
       .paginate(paginationOpts);
   }
 
+  /** Projeção: o nome da pessoa que a tela mostra ao lado da solicitação. */
   async findPersonName(id: Id<"people">): Promise<string | undefined> {
     return (await this.db.get("people", id))?.nome_completo;
   }
 
+  /** Projeção: o nome do animal que a tela mostra ao lado da solicitação. */
   async findDogName(id: Id<"dogs">): Promise<string | undefined> {
     return (await this.db.get("dogs", id))?.nome;
   }
@@ -99,8 +96,11 @@ export class CastrationRepository implements CastrationService, CastrationLookup
     });
   }
 
-  async update(id: Id<"castration_requests">, request: CastrationRequest): Promise<void> {
-    await this.writer().patch("castration_requests", id, request.toDocument());
+  async update(request: CastrationRequest): Promise<void> {
+    if (!request.id) {
+      throw new Error("CastrationRepository recebeu uma solicitação que nunca foi gravada.");
+    }
+    await this.writer().patch("castration_requests", request.id, request.toDocument());
   }
 
   private writer(): DatabaseWriter {

@@ -1,7 +1,7 @@
 import { forbidden } from "../../errors";
 import { MAX_GALLERY_PHOTOS } from "../../lib/storage";
 import type { DogPhoto } from "../entities/DogPhoto";
-import type { DogPhotoLookup } from "../services/DogPhotoService";
+import type { DogPhotoLookup } from "../repositories/DogPhotoLookup";
 import { DataValidator } from "./DataValidator";
 
 export type DogPhotoRulesInput = { photo: DogPhoto };

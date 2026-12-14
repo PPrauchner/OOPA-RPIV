@@ -1,6 +1,7 @@
 import type { Id } from "../../_generated/dataModel";
 import type { DogPhoto } from "../entities/DogPhoto";
-import type { DogPhotoLookup, DogPhotoService } from "../services/DogPhotoService";
+import type { DogPhotoLookup } from "../repositories/DogPhotoLookup";
+import type { DogPhotoWriter } from "../repositories/DogPhotoWriter";
 import type { DataValidator } from "./DataValidator";
 import { dogPhotoDataValidator, type DogPhotoRulesInput } from "./dogPhotoDataValidator";
 
@@ -8,11 +9,11 @@ import { dogPhotoDataValidator, type DogPhotoRulesInput } from "./dogPhotoDataVa
  * «validator» Elo da cadeia de escrita da galeria do animal.
  * Confere o limite de fotos e, se passar, entrega ao próximo elo.
  */
-export class DogPhotoValidator implements DogPhotoService {
+export class DogPhotoValidator implements DogPhotoWriter {
   private readonly rules: DataValidator<DogPhotoRulesInput>;
-  private readonly next: DogPhotoService;
+  private readonly next: DogPhotoWriter;
 
-  constructor(photos: DogPhotoLookup, next: DogPhotoService) {
+  constructor(photos: DogPhotoLookup, next: DogPhotoWriter) {
     this.rules = dogPhotoDataValidator(photos);
     this.next = next;
   }

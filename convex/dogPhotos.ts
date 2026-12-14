@@ -2,7 +2,7 @@ import { v } from "convex/values";
 
 import { recordAudit } from "./audit";
 import { DogPhoto } from "./domain/entities/DogPhoto";
-import type { DogPhotoService } from "./domain/services/DogPhotoService";
+import type { DogPhotoWriter } from "./domain/repositories/DogPhotoWriter";
 import { DogPhotoValidator } from "./domain/validation/DogPhotoValidator";
 import { forbidden, notFound } from "./errors";
 import { requirePermission } from "./lib/auth";
@@ -88,8 +88,8 @@ export const add = orgMutation({
       descricao: args.descricao,
     });
     const repository = DogPhotoRepository.fromContext(ctx, organizationId);
-    const service: DogPhotoService = new DogPhotoValidator(repository, repository);
-    const photoId = await service.save(organizationId, photo, actor._id);
+    const writer: DogPhotoWriter = new DogPhotoValidator(repository, repository);
+    const photoId = await writer.save(organizationId, photo, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -97,7 +97,7 @@ export const add = orgMutation({
       action: "dog_photos.add",
       entityType: "dog",
       entityId: args.dogId,
-      summary: `Foto adicionada ao cao ${current.dog.nome}`,
+      summary: `Foto adicionada ao cao ${current.nome}`,
     });
 
     return photoId;

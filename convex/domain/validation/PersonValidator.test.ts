@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Doc, Id } from "../../_generated/dataModel";
 import { Person } from "../entities/Person";
-import type { BairroLookup } from "../services/BairroLookup";
+import type { BairroLookup } from "../repositories/BairroLookup";
 import type { PersonLookup, PersonService } from "../services/PersonService";
 import { PersonValidator } from "./PersonValidator";
 

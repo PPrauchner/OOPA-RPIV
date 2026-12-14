@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { Id } from "../../_generated/dataModel";
 import { MAX_GALLERY_PHOTOS } from "../../lib/storage";
 import { DogPhoto } from "../entities/DogPhoto";
-import type { DogPhotoLookup, DogPhotoService } from "../services/DogPhotoService";
+import type { DogPhotoLookup } from "../repositories/DogPhotoLookup";
+import type { DogPhotoWriter } from "../repositories/DogPhotoWriter";
 import { DogPhotoValidator } from "./DogPhotoValidator";
 
 const ORGANIZATION_ID = "organizations_1" as Id<"organizations">;
@@ -18,7 +19,7 @@ function lookup(count: number): DogPhotoLookup & { countByDog: ReturnType<typeof
   return { countByDog: vi.fn(() => Promise.resolve(count)) };
 }
 
-function nextLink(): DogPhotoService & { save: ReturnType<typeof vi.fn> } {
+function nextLink(): DogPhotoWriter & { save: ReturnType<typeof vi.fn> } {
   return { save: vi.fn(() => Promise.resolve(PHOTO_ID)) };
 }
 

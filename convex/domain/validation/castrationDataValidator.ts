@@ -1,6 +1,6 @@
 import { notFound } from "../../errors";
 import type { CastrationRequest } from "../entities/CastrationRequest";
-import type { CastrationLookup } from "../services/CastrationService";
+import type { CastrationLookup } from "../repositories/CastrationLookup";
 import { DataValidator } from "./DataValidator";
 
 export type CastrationRulesInput = { request: CastrationRequest };

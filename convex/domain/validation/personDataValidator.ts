@@ -2,7 +2,7 @@ import type { Id } from "../../_generated/dataModel";
 import { conflict, notFound, validationError } from "../../errors";
 import type { PersonLookup } from "../services/PersonService";
 import type { Person } from "../entities/Person";
-import type { BairroLookup } from "../services/BairroLookup";
+import type { BairroLookup } from "../repositories/BairroLookup";
 import { DataValidator } from "./DataValidator";
 
 export type PersonRulesInput = {

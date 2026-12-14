@@ -4,8 +4,8 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { recordAudit } from "./audit";
 import { CastrationRequest } from "./domain/entities/CastrationRequest";
-import type { CastrationService } from "./domain/services/CastrationService";
-import type { DogService } from "./domain/services/DogService";
+import type { CastrationWriter } from "./domain/repositories/CastrationWriter";
+import type { DogWriter } from "./domain/repositories/DogWriter";
 import { CastrationValidator } from "./domain/validation/CastrationValidator";
 import { DogValidator } from "./domain/validation/DogValidator";
 import {
@@ -70,8 +70,8 @@ export const create = orgMutation({
 
     const request = CastrationRequest.create(args, Date.now());
     const repository = CastrationRepository.fromContext(ctx, organizationId);
-    const service: CastrationService = new CastrationValidator(repository, repository);
-    const castrationId = await service.save(organizationId, request, actor._id);
+    const writer: CastrationWriter = new CastrationValidator(repository, repository);
+    const castrationId = await writer.save(organizationId, request, actor._id);
 
     const pessoaNome = await repository.findPersonName(args.pessoa_id);
     await recordAudit(ctx, {
@@ -103,11 +103,11 @@ export const updateDataSolicitacao = orgMutation({
       throw notFound("Solicitação de castração");
     }
 
-    const request = current.request;
+    const request = current;
     const previousDate = request.dataSolicitacao;
     request.reorder(args.data_solicitacao);
-    const service: CastrationService = new CastrationValidator(repository, repository);
-    await service.update(args.castrationId, request);
+    const writer: CastrationWriter = new CastrationValidator(repository, repository);
+    await writer.update(request);
 
     await recordAudit(ctx, {
       organizationId,
@@ -143,11 +143,11 @@ export const updateStatus = orgMutation({
       throw notFound("Solicitação de castração");
     }
 
-    const request = current.request;
+    const request = current;
     const previousStatus = request.status;
     request.changeStatus(args.status, args.data_agendada);
-    const service: CastrationService = new CastrationValidator(repository, repository);
-    await service.update(args.castrationId, request);
+    const writer: CastrationWriter = new CastrationValidator(repository, repository);
+    await writer.update(request);
 
     await recordAudit(ctx, {
       organizationId,
@@ -179,7 +179,7 @@ export const markRealizada = orgMutation({
       throw notFound("Solicitação de castração");
     }
 
-    const request = current.request;
+    const request = current;
     request.assertCanMarkDone();
 
     let dogId = args.dogId ?? request.dogId;
@@ -189,9 +189,9 @@ export const markRealizada = orgMutation({
       // Sem animal vinculado, a castração cadastra um pela mesma cadeia do cão
       // (DogValidator → DogRepository), sem repetir a regra do animal.
       const dogRepository = DogRepository.fromContext(ctx, organizationId);
-      const dogService: DogService = new DogValidator(dogRepository, dogRepository);
+      const dogWriter: DogWriter = new DogValidator(dogRepository, dogRepository);
       const newDog = request.toNewDog();
-      dogId = await dogService.save(organizationId, newDog, actor._id);
+      dogId = await dogWriter.save(organizationId, newDog, actor._id);
       dogCriado = true;
 
       await recordAudit(ctx, {
@@ -205,8 +205,8 @@ export const markRealizada = orgMutation({
     }
 
     request.markDone(dogId);
-    const service: CastrationService = new CastrationValidator(repository, repository);
-    await service.update(args.castrationId, request);
+    const writer: CastrationWriter = new CastrationValidator(repository, repository);
+    await writer.update(request);
 
     await recordAudit(ctx, {
       organizationId,
@@ -271,11 +271,11 @@ export const get = orgQuery({
     }
 
     const repository = CastrationRepository.fromContext(ctx, organizationId);
-    const current = await repository.findById(args.castrationId);
-    if (!current) {
+    const document = await repository.findDocumentById(args.castrationId);
+    if (!document) {
       return null;
     }
 
-    return await enrichCastration(repository, current.document);
+    return await enrichCastration(repository, document);
   },
 });

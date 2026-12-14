@@ -6,15 +6,20 @@ import type {
   QueryCtx,
 } from "../_generated/server";
 import type { DogPhoto } from "../domain/entities/DogPhoto";
-import type { DogPhotoLookup, DogPhotoService } from "../domain/services/DogPhotoService";
+import type { DogPhotoLookup } from "../domain/repositories/DogPhotoLookup";
+import type { DogPhotoWriter } from "../domain/repositories/DogPhotoWriter";
 
 type DatabaseContext = Pick<QueryCtx | MutationCtx, "db">;
 
 /**
  * «repository» Único ponto de acesso ao banco para a galeria de fotos.
  * Recebe o `db` já escopado pela ONG, como os demais repositories.
+ *
+ * A foto só nasce e nunca é carregada para alteração, então não há `findById`
+ * de entidade: a galeria é lida como projeção (`listByDog`), com os campos de
+ * controle que a tela mostra.
  */
-export class DogPhotoRepository implements DogPhotoService, DogPhotoLookup {
+export class DogPhotoRepository implements DogPhotoWriter, DogPhotoLookup {
   private readonly db: DatabaseReader | DatabaseWriter;
   private readonly organizationId: Id<"organizations">;
 
@@ -33,7 +38,7 @@ export class DogPhotoRepository implements DogPhotoService, DogPhotoLookup {
     return new DogPhotoRepository(context.db, organizationId);
   }
 
-  /** Fotos do animal, da mais recente para a mais antiga. */
+  /** Projeção: fotos do animal, da mais recente para a mais antiga. */
   async listByDog(dogId: Id<"dogs">): Promise<Doc<"dog_photos">[]> {
     return await this.db
       .query("dog_photos")

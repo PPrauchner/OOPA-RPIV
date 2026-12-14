@@ -27,6 +27,15 @@ describe("DogPhoto", () => {
     expect(DogPhoto.fromDocument(document).toDocument()).toEqual(document);
   });
 
+  it("a foto nova ainda não tem id, e a que vem do banco carrega o dela", () => {
+    const photoId = "dog_photos_1" as Id<"dog_photos">;
+
+    expect(DogPhoto.create({ dog_id: DOG_ID, storage_id: STORAGE_ID }).id).toBeUndefined();
+    expect(
+      DogPhoto.fromDocument({ _id: photoId, dog_id: DOG_ID, storage_id: STORAGE_ID }).id,
+    ).toBe(photoId);
+  });
+
   it("documento cobre todos os campos da tabela dog_photos", () => {
     type Sistema = "_id" | "_creationTime";
     type Controle = "organization_id" | "criado_em" | "criado_por";

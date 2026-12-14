@@ -11,6 +11,11 @@ export type CastrationDocument = Omit<
   SystemField | ControlField
 >;
 
+/** O documento como sai do banco: os campos de domínio e, se já gravado, o `_id`. */
+export type StoredCastrationDocument = CastrationDocument & {
+  _id?: Id<"castration_requests">;
+};
+
 export type CastrationStatus = CastrationDocument["status"];
 export type CastrationAnimalDescription = CastrationDocument["animal_descricao"];
 
@@ -27,6 +32,8 @@ export type CastrationInput = Pick<
  * `aguardando` para `agendada`, para `realizada` e assim por diante.
  */
 export class CastrationRequest {
+  /** Vazio até o primeiro `save`: a identidade é dada pelo banco. */
+  private readonly _id: Id<"castration_requests"> | undefined;
   private _pessoaId: Id<"people">;
   private _dogId?: Id<"dogs">;
   private _animalDescricao: CastrationAnimalDescription;
@@ -35,7 +42,8 @@ export class CastrationRequest {
   private _status: CastrationStatus;
   private _observacoes?: string;
 
-  private constructor(doc: CastrationDocument) {
+  private constructor(doc: StoredCastrationDocument) {
+    this._id = doc._id;
     this._pessoaId = doc.pessoa_id;
     this._dogId = doc.dog_id;
     this._animalDescricao = doc.animal_descricao;
@@ -64,7 +72,7 @@ export class CastrationRequest {
   }
 
   /** Reidrata o que está no banco, sem tratar os textos de novo. */
-  public static fromDocument(doc: CastrationDocument): CastrationRequest {
+  public static fromDocument(doc: StoredCastrationDocument): CastrationRequest {
     return new CastrationRequest(doc);
   }
 
@@ -139,6 +147,10 @@ export class CastrationRequest {
       pessoa_atual_id: this._pessoaId,
       observacoes: this._observacoes,
     });
+  }
+
+  public get id(): Id<"castration_requests"> | undefined {
+    return this._id;
   }
 
   public get pessoaId(): Id<"people"> {

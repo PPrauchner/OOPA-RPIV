@@ -11,7 +11,7 @@ import {
 import { forbidden, notFound } from "./errors";
 import { Microchip } from "./domain/valueObjects";
 import { Dog } from "./domain/entities/Dog";
-import type { DogService } from "./domain/services/DogService";
+import type { DogWriter } from "./domain/repositories/DogWriter";
 import { DogValidator } from "./domain/validation/DogValidator";
 import {
   dogHasRecentGraveOccurrence,
@@ -94,8 +94,8 @@ export const create = orgMutation({
     await registerPrivateFile(ctx, organizationId, args.foto_perfil_storage_id, "dog_profile");
 
     const repository = DogRepository.fromContext(ctx, organizationId);
-    const service: DogService = new DogValidator(repository, repository);
-    const dogId = await service.save(organizationId, dog, actor._id);
+    const writer: DogWriter = new DogValidator(repository, repository);
+    const dogId = await writer.save(organizationId, dog, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -139,7 +139,7 @@ export const update = orgMutation({
       throw notFound("Animal");
     }
 
-    const updatedDog = current.dog;
+    const updatedDog = current;
     updatedDog.updateProfile(args);
 
     if (args.foto_perfil_storage_id) {
@@ -147,8 +147,8 @@ export const update = orgMutation({
       await registerPrivateFile(ctx, organizationId, args.foto_perfil_storage_id, "dog_profile");
     }
 
-    const service: DogService = new DogValidator(repository, repository);
-    await service.update(args.dogId, updatedDog, actor._id);
+    const writer: DogWriter = new DogValidator(repository, repository);
+    await writer.update(updatedDog, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -179,14 +179,14 @@ export const changeStatus = orgMutation({
       throw notFound("Animal");
     }
 
-    const dog = current.dog;
+    const dog = current;
     const transition = dog.changeStatus(args.status);
     if (!transition.changed) {
       return null;
     }
 
-    const service: DogService = new DogValidator(repository, repository);
-    await service.updateStatus(args.dogId, dog, actor._id);
+    const writer: DogWriter = new DogValidator(repository, repository);
+    await writer.updateStatus(dog, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -214,14 +214,13 @@ export const get = orgQuery({
       throw forbidden();
     }
 
-    const record = await DogRepository.fromContext(ctx, organizationId).findById(
+    const dog = await DogRepository.fromContext(ctx, organizationId).findDocumentById(
       args.dogId,
     );
-    if (!record) {
+    if (!dog) {
       return null;
     }
 
-    const dog = record.document;
     const filtered = filterDogForViewer(dog, actor.permissions);
     const grave_alert = await dogHasRecentGraveOccurrence(
       ctx,
@@ -336,11 +335,11 @@ export const microchipExists = orgQuery({
       return { exists: false, nome: null };
     }
 
-    const record = await DogRepository.fromContext(ctx, organizationId).findByMicrochip(
+    const dog = await DogRepository.fromContext(ctx, organizationId).findDocumentByMicrochip(
       microchip,
     );
 
-    return { exists: record !== null, nome: record?.document.nome ?? null };
+    return { exists: dog !== null, nome: dog?.nome ?? null };
   },
 });
 
@@ -361,14 +360,13 @@ export const findByMicrochip = orgQuery({
       return null;
     }
 
-    const record = await DogRepository.fromContext(ctx, organizationId).findByMicrochip(
+    const dog = await DogRepository.fromContext(ctx, organizationId).findDocumentByMicrochip(
       microchip,
     );
-    if (!record) {
+    if (!dog) {
       return null;
     }
 
-    const dog = record.document;
     const filtered = filterDogForViewer(dog, actor.permissions);
     const grave_alert = await dogHasRecentGraveOccurrence(
       ctx,

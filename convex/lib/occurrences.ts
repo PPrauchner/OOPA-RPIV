@@ -27,15 +27,6 @@ export const CREATE_PERMISSION_BY_CATEGORY: Record<OccurrenceCategory, Permissio
   denuncia_externa: "occurrences.create_outro",
 };
 
-export const HISTORY_AFFECTING_TYPE_NAMES = new Set([
-  "Adoção",
-  "Devolução a ONG",
-  "Transferência de Tutor",
-  "Abandono Suspeito",
-  "Obito",
-  "Fuga Confirmada",
-]);
-
 export function canCreateOccurrenceCategory(
   permissions: readonly string[],
   category: OccurrenceCategory,

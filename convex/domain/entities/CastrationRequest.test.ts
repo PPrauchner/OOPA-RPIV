@@ -155,6 +155,17 @@ describe("CastrationRequest.toNewDog", () => {
   });
 });
 
+describe("identidade da solicitação", () => {
+  it("a solicitação nova ainda não tem id, e a que vem do banco carrega o dela", () => {
+    const castrationId = "castration_requests_1" as Id<"castration_requests">;
+
+    expect(aguardando().id).toBeUndefined();
+    expect(
+      CastrationRequest.fromDocument({ ...aguardando().toDocument(), _id: castrationId }).id,
+    ).toBe(castrationId);
+  });
+});
+
 describe("persistência", () => {
   it("fromDocument → toDocument não perde nada", () => {
     const document: CastrationDocument = {

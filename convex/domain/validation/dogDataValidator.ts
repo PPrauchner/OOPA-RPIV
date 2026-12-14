@@ -1,14 +1,9 @@
-import type { Id } from "../../_generated/dataModel";
 import { conflict } from "../../errors";
 import type { Dog } from "../entities/Dog";
-import type { DogLookup } from "../services/DogService";
+import type { DogLookup } from "../repositories/DogLookup";
 import { DataValidator } from "./DataValidator";
 
-export type DogRulesInput = {
-  dog: Dog;
-  /** Na edição, o próprio animal não conta como duplicado. */
-  ownId?: Id<"dogs">;
-};
+export type DogRulesInput = { dog: Dog };
 
 /**
  * Unicidade do microchip dentro da ONG (isolamento multi-tenant).
@@ -22,13 +17,13 @@ export class DogUniqueMicrochipDataValidator extends DataValidator<DogRulesInput
     this.dogs = dogs;
   }
 
-  protected async handle({ dog, ownId }: DogRulesInput): Promise<void> {
+  protected async handle({ dog }: DogRulesInput): Promise<void> {
     if (!dog.microchip) {
       return;
     }
 
     const existingId = await this.dogs.findIdByMicrochip(dog.microchip);
-    if (existingId && existingId !== ownId) {
+    if (existingId && existingId !== dog.id) {
       throw conflict("Já existe um animal com este microchip.");
     }
   }

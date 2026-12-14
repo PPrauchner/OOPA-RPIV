@@ -1,13 +1,8 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type {
-  DatabaseReader,
-  DatabaseWriter,
-  MutationCtx,
-  QueryCtx,
-} from "../_generated/server";
 import { Bairro } from "../domain/entities/Bairro";
-import type { BairroLookup } from "../domain/services/BairroLookup";
+import type { BairroLookup } from "../domain/repositories/BairroLookup";
 import type { BairroNameLookup, BairroService } from "../domain/services/BairroService";
+import { type DbReader, type DbWriter, requireWriter } from "./database";
 
 export type BairroRecord = {
   id: Id<"bairros">;
@@ -15,7 +10,7 @@ export type BairroRecord = {
   bairro: Bairro;
 };
 
-type DatabaseContext = Pick<QueryCtx | MutationCtx, "db">;
+type DatabaseContext = { db: DbReader | DbWriter };
 
 function toRecord(document: Doc<"bairros">): BairroRecord {
   return {
@@ -26,13 +21,12 @@ function toRecord(document: Doc<"bairros">): BairroRecord {
 }
 
 /**
- * «repository» Leitura de bairros. Por enquanto só o que a ficha da ONG usa;
- * a fatia de Pessoas + bairros completa este repository.
+ * «repository» Leitura e escrita de bairros.
  */
 export class BairroRepository implements BairroLookup, BairroNameLookup, BairroService {
-  private readonly db: DatabaseReader | DatabaseWriter;
+  private readonly db: DbReader | DbWriter;
 
-  constructor(db: DatabaseReader | DatabaseWriter) {
+  constructor(db: DbReader | DbWriter) {
     this.db = db;
   }
 
@@ -79,7 +73,7 @@ export class BairroRepository implements BairroLookup, BairroNameLookup, BairroS
     organizationId: Id<"organizations">,
     bairro: Bairro,
   ): Promise<Id<"bairros">> {
-    return await this.writer().insert("bairros", {
+    return await requireWriter(this.db, "BairroRepository").insert("bairros", {
       organization_id: organizationId,
       ...bairro.toDocument(),
       criado_em: Date.now(),
@@ -87,18 +81,9 @@ export class BairroRepository implements BairroLookup, BairroNameLookup, BairroS
   }
 
   async update(id: Id<"bairros">, bairro: Bairro): Promise<void> {
-    await this.writer().patch(id, {
+    await requireWriter(this.db, "BairroRepository").patch(id, {
       ativo: bairro.ativo,
       atualizado_em: Date.now(),
     });
-  }
-
-  private writer(): DatabaseWriter {
-    if (!("insert" in this.db)) {
-      throw new Error(
-        "BairroRepository aberto só para leitura: quem chamou é uma query.",
-      );
-    }
-    return this.db;
   }
 }

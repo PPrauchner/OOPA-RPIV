@@ -16,13 +16,14 @@ import {
   canReadOccurrenceCategory,
   defaultAtribuivelForCategory,
   requireOccurrenceTypeByName,
-  HISTORY_AFFECTING_TYPE_NAMES,
   isSensitiveCategory,
   loadOccurrenceWithType,
   resolveSeverity,
   type OccurrenceCategory,
 } from "./lib/occurrences";
+import { OccurrenceEffectOnDog } from "./domain/services/OccurrenceEffectOnDog";
 import { notifyLegalOccurrence } from "./lib/notifications";
+import { RECTIFICATION_TYPE_NAME } from "./lib/occurrenceTypeNames";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { filterPersonSnapshotForViewer } from "./lib/people";
 import { applyHistoryForOccurrence } from "./lib/personDogHistory";
@@ -161,7 +162,7 @@ export const create = orgMutation({
       throw notFound("Tipo de ocorrência");
     }
 
-    if (type.nome === "Correção/Retificação") {
+    if (type.nome === RECTIFICATION_TYPE_NAME) {
       throw validationError("Use a ação de retificação para corrigir ocorrências.");
     }
 
@@ -231,7 +232,7 @@ export const create = orgMutation({
       );
     }
 
-    if (HISTORY_AFFECTING_TYPE_NAMES.has(type.nome)) {
+    if (OccurrenceEffectOnDog.hasEffect(type.nome)) {
       await applyHistoryForOccurrence(ctx, {
         dog,
         occurrenceId,
@@ -290,11 +291,11 @@ export const rectify = orgMutation({
     const rectificationType = await requireOccurrenceTypeByName(
       ctx,
       organizationId,
-      "Correção/Retificação",
+      RECTIFICATION_TYPE_NAME,
     );
     if (!rectificationType.ativo) {
       throw validationError(
-        'O tipo "Correção/Retificação" está inativo. Reative-o em Configurações para registrar retificações.',
+        `O tipo "${RECTIFICATION_TYPE_NAME}" está inativo. Reative-o em Configurações para registrar retificações.`,
       );
     }
 
@@ -404,7 +405,7 @@ export const get = orgQuery({
       .take(20);
 
     const can_rectify =
-      loaded.type.nome !== "Correção/Retificação" &&
+      loaded.type.nome !== RECTIFICATION_TYPE_NAME &&
       canCreateOccurrenceCategory(actor.permissions, "outro");
 
     const adoption_payload = loaded.adoption_payload
