@@ -1,18 +1,17 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import type { PersonSnapshot } from "../domain/entities/Occurrence";
+import type { OccurrenceCategory } from "../domain/entities/OccurrenceType";
 import { notFound, validationError } from "../errors";
 import { hasAllPermissions, hasPermission, type Permission } from "../permissions";
+import { readPersonSnapshot } from "../repositories/OccurrenceRepository";
+import { OccurrenceTypeRepository } from "../repositories/OccurrenceTypeRepository";
 
-export type OccurrenceCategory =
-  | "rotina"
-  | "clinica"
-  | "risco"
-  | "legal"
-  | "adocao"
-  | "outro"
-  | "denuncia_externa";
-
-export type Severity = Doc<"occurrences">["gravidade"];
+// Gravidade e atribuição são regra da entidade; seguem exportadas daqui para os
+// outros domínios (adoção) não mudarem.
+export { defaultAtribuivelForCategory, resolveSeverity } from "../domain/entities/Occurrence";
+export type { Severity } from "../domain/entities/Occurrence";
+export type { OccurrenceCategory };
 
 export const CREATE_PERMISSION_BY_CATEGORY: Record<OccurrenceCategory, Permission> = {
   rotina: "occurrences.create_rotina",
@@ -52,29 +51,6 @@ export function canReadOccurrenceCategory(
   }
 }
 
-export function defaultAtribuivelForCategory(category: OccurrenceCategory): boolean {
-  return category !== "rotina" && category !== "clinica";
-}
-
-export function resolveSeverity(
-  typeDefault: Severity,
-  requested: Severity | undefined,
-): Severity {
-  if (!requested) {
-    return typeDefault;
-  }
-
-  if (requested === "info") {
-    throw validationError("Gravidade informativa vem do tipo de ocorrência.");
-  }
-
-  if (requested !== "baixa" && requested !== "media" && requested !== "alta") {
-    throw validationError("Gravidade inválida.");
-  }
-
-  return requested;
-}
-
 export function isSensitiveCategory(category: OccurrenceCategory): boolean {
   return category === "risco" || category === "legal";
 }
@@ -82,31 +58,12 @@ export function isSensitiveCategory(category: OccurrenceCategory): boolean {
 export async function buildPersonSnapshot(
   ctx: Pick<QueryCtx, "db">,
   pessoaId: Id<"people">,
-): Promise<NonNullable<Doc<"occurrences">["pessoa_snapshot"]>> {
-  const pessoa = await ctx.db.get("people", pessoaId);
-  if (!pessoa) {
+): Promise<PersonSnapshot> {
+  const snapshot = await readPersonSnapshot(ctx.db, pessoaId);
+  if (!snapshot) {
     throw validationError("Pessoa não encontrada para snapshot.");
   }
-
-  const bairro = pessoa.bairro_id
-    ? await ctx.db.get("bairros", pessoa.bairro_id)
-    : null;
-
-  return {
-    nome_completo: pessoa.nome_completo,
-    cpf: pessoa.cpf,
-    rg: pessoa.rg,
-    telefone: pessoa.telefone,
-    email: pessoa.email,
-    endereco_logradouro: pessoa.endereco_logradouro,
-    endereco_numero: pessoa.endereco_numero,
-    endereco_complemento: pessoa.endereco_complemento,
-    endereco_cep: pessoa.endereco_cep,
-    bairro_id: pessoa.bairro_id,
-    bairro_nome: bairro?.nome,
-    data_nascimento: pessoa.data_nascimento,
-    observacoes: pessoa.observacoes,
-  };
+  return snapshot;
 }
 
 export async function getOccurrenceTypeByName(
@@ -114,12 +71,7 @@ export async function getOccurrenceTypeByName(
   organizationId: Id<"organizations">,
   nome: string,
 ): Promise<Doc<"occurrence_types"> | null> {
-  return await ctx.db
-    .query("occurrence_types")
-    .withIndex("by_organization_and_nome", (q) =>
-      q.eq("organization_id", organizationId).eq("nome", nome),
-    )
-    .unique();
+  return await new OccurrenceTypeRepository(ctx.db, organizationId).findDocumentByName(nome);
 }
 
 /**
@@ -139,27 +91,6 @@ export async function requireOccurrenceTypeByName(
     );
   }
   return type;
-}
-
-export type OccurrenceWithType = Doc<"occurrences"> & {
-  type: Doc<"occurrence_types">;
-};
-
-export async function loadOccurrenceWithType(
-  ctx: Pick<QueryCtx, "db">,
-  occurrenceId: Id<"occurrences">,
-): Promise<OccurrenceWithType | null> {
-  const occurrence = await ctx.db.get("occurrences", occurrenceId);
-  if (!occurrence) {
-    return null;
-  }
-
-  const type = await ctx.db.get("occurrence_types", occurrence.occurrence_type_id);
-  if (!type) {
-    return null;
-  }
-
-  return { ...occurrence, type };
 }
 
 export function categoryPermissionLabel(category: OccurrenceCategory): string {
