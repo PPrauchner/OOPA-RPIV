@@ -16,7 +16,12 @@ const PRIMEIRA = { _id: "org_1", nome: "ONG Primeira", slug: "primeira" };
 const SEGUNDA = { _id: "org_2", nome: "ONG Segunda", slug: "segunda" };
 let ongAtiva: typeof PRIMEIRA | null | undefined = PRIMEIRA;
 
-type Marca = { nome_exibido: string; logo_url: string | null; cor_marca: string | null };
+type Marca = {
+  nome_exibido: string;
+  logo_url: string | null;
+  cor_marca: string | null;
+  cor_superficie?: string | null;
+};
 
 /** A marca acompanha a ONG ativa, como `organization.brand` faz no backend. */
 let marcas: Record<string, Marca> = {};
@@ -151,13 +156,21 @@ describe("AppLayout", () => {
     expect(within(nav).getByRole("link", { name: "Calendário" })).toBeInTheDocument();
   });
 
-  it("abre o portal público de denúncias fora do app", () => {
+  it("abre o portal público de denúncias da ONG ativa fora do app", () => {
     renderLayout(ALL, "/occurrences");
 
     const nav = screen.getByRole("navigation", { name: "Navegação principal" });
     const portal = within(nav).getByRole("link", { name: "Portal de denúncias" });
-    expect(portal).toHaveAttribute("href", "/denuncia");
+    expect(portal).toHaveAttribute("href", "/o/primeira/denuncia");
     expect(portal).toHaveAttribute("target", "_blank");
+  });
+
+  it("esconde o portal de denúncias quando não há ONG ativa", () => {
+    ongAtiva = null;
+    renderLayout(ALL, "/occurrences");
+
+    const nav = screen.getByRole("navigation", { name: "Navegação principal" });
+    expect(within(nav).queryByRole("link", { name: "Portal de denúncias" })).not.toBeInTheDocument();
   });
 
   it("esconde módulos sem permissão, incluindo o título da seção", () => {
@@ -328,7 +341,15 @@ describe("AppLayout e a ONG ativa", () => {
 });
 
 describe("AppLayout e a marca da ONG ativa", () => {
-  const TOKENS_DE_MARCA = ["--primary", "--ring", "--sidebar-primary", "--sidebar-ring"];
+  const TOKENS_DE_MARCA = [
+    "--primary",
+    "--ring",
+    "--sidebar-primary",
+    "--sidebar-ring",
+    "--sidebar",
+    "--sidebar-accent",
+    "--sidebar-border",
+  ];
   const raiz = () => document.documentElement;
 
   function rerenderLayout(rerender: ReturnType<typeof render>["rerender"]) {
@@ -368,6 +389,18 @@ describe("AppLayout e a marca da ONG ativa", () => {
     for (const token of TOKENS_DE_MARCA) {
       expect(raiz().style.getPropertyValue(token)).toMatch(/^oklch\(/);
     }
+  });
+
+  it("pinta a casca com a cor de superficie da ONG ativa", () => {
+    marcas.org_1 = { ...marcas.org_1, cor_superficie: "#2f8f3a" };
+    renderLayout(ALL);
+
+    const matiz = (token: string) =>
+      Number(/ ([\d.]+)\)$/.exec(raiz().style.getPropertyValue(token))?.[1]);
+    // Verde na casca, azul no destaque.
+    expect(matiz("--sidebar")).toBeGreaterThan(120);
+    expect(matiz("--sidebar")).toBeLessThan(160);
+    expect(matiz("--primary")).toBeGreaterThan(220);
   });
 
   it("troca logo, nome e cor junto com a ONG ativa", () => {

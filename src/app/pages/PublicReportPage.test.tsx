@@ -1,16 +1,39 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { PublicReportPage } from "@/app/pages/PublicReportPage";
 
-const mockUseQuery = vi.fn();
-const mockUseMutation = vi.fn();
+type PortalStatusResult =
+  | { status: "active"; nome: string; nome_exibido: string }
+  | { status: "suspended"; nome: string; nome_exibido: string }
+  | { status: "not_found" }
+  | undefined;
+
+let portalStatusResult: PortalStatusResult = {
+  status: "active",
+  nome: "ONG OPAA",
+  nome_exibido: "OPAA",
+};
+let bairrosResult: Array<{ _id: string; nome: string }> | undefined = [
+  { _id: "bairro1", nome: "Centro" },
+];
+
 const mockCreateReport = vi.fn();
 
 vi.mock("convex/react", () => ({
-  useQuery: (...args: unknown[]): ReturnType<typeof mockUseQuery> => mockUseQuery(...args),
-  useMutation: (): ReturnType<typeof mockUseMutation> => mockUseMutation(),
+  useQuery: (reference: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(reference);
+    if (name.includes("portalStatus")) {
+      return portalStatusResult;
+    }
+    if (name.includes("listPublicOptions")) {
+      return bairrosResult;
+    }
+    return undefined;
+  },
+  useMutation: () => mockCreateReport,
 }));
 
 function renderPage(slug = "opaa") {
@@ -27,8 +50,12 @@ function renderPage(slug = "opaa") {
 describe("PublicReportPage", () => {
   beforeEach(() => {
     mockCreateReport.mockReset().mockResolvedValue("report1");
-    mockUseQuery.mockReturnValue([{ _id: "bairro1", nome: "Centro" }]);
-    mockUseMutation.mockReturnValue(mockCreateReport);
+    portalStatusResult = {
+      status: "active",
+      nome: "ONG OPAA",
+      nome_exibido: "OPAA",
+    };
+    bairrosResult = [{ _id: "bairro1", nome: "Centro" }];
   });
 
   it("permite denúncia anônima com apenas tipo e descrição, enviando o slug da ONG", async () => {
@@ -80,4 +107,60 @@ describe("PublicReportPage", () => {
       }),
     );
   });
+
+  it("exibe mensagem de organização não encontrada e nunca exibe o formulário quando o slug é inexistente ou inválido", () => {
+    portalStatusResult = { status: "not_found" };
+
+    renderPage("slug-inexistente");
+
+    expect(
+      screen.getByRole("heading", { name: /organização não encontrada/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/o endereço acessado não corresponde a nenhuma organização cadastrada/i),
+    ).toBeInTheDocument();
+
+    // O formulário nunca é renderizado
+    expect(
+      screen.queryByRole("heading", { name: /denúncia de maus-tratos ou abandono/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /enviar denúncia/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/o que você viu/i)).not.toBeInTheDocument();
+  });
+
+  it("exibe aviso de canal temporariamente indisponível e nunca exibe o formulário quando a ONG está suspensa", () => {
+    portalStatusResult = {
+      status: "suspended",
+      nome: "ONG Amigos dos Animais",
+      nome_exibido: "Amigos dos Animais",
+    };
+
+    renderPage("amigos-animais");
+
+    expect(
+      screen.getByRole("heading", { name: /canal temporariamente indisponível/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/amigos dos animais/i)).toBeInTheDocument();
+    expect(screen.getByText(/190/)).toBeInTheDocument();
+
+    // O formulário nunca é renderizado
+    expect(
+      screen.queryByRole("heading", { name: /denúncia de maus-tratos ou abandono/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /enviar denúncia/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/o que você viu/i)).not.toBeInTheDocument();
+  });
+
+  it("exibe estado de carregamento enquanto o status do portal carrega", () => {
+    portalStatusResult = undefined;
+
+    renderPage("opaa");
+
+    expect(screen.getByText(/carregando/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: /denúncia de maus-tratos ou abandono/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /enviar denúncia/i })).not.toBeInTheDocument();
+  });
 });
+

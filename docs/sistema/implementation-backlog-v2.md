@@ -7,7 +7,13 @@ tarefas executáveis o que está especificado em `docs/sistema/ajustes-cliente-m
 qualquer item daqui, os campos completos de cada tabela estão descritos por
 lá, não repetidos aqui em detalhe).
 
-## Estado atual (conferido no código em 2026-08-30)
+## Estado atual (reconciliado com `develop` em 2026-10-18)
+
+Esta revisão incorpora as entregas multi-tenant já integradas em `develop`.
+RF38, o portal público por slug (`/o/:slug/denuncia`), o seletor de ONG, o
+isolamento por builders (`orgQuery`/`orgMutation`), os catálogos por ONG, a
+personalização de marca e os modelos de permissão por ONG não são mais tarefas
+pendentes. Os documentos de diagramas não fazem parte desta revisão.
 
 Última fase de produto conferida no código: Fase 22. Conferência feita contra
 `convex/schema.ts`, funções em `convex/`, rotas em `src/app/routes.tsx` e
@@ -33,6 +39,14 @@ páginas/testes em `src/` — não contra o texto dos commits.
   módulo em `src/app/layouts/navigation.ts`, bottom nav de campo e testes).
 - **Fase 27:** primeira rodada de teste manual do produto no navegador, com as
   correções que ela produziu. Ver a seção "Fase 27" no fim deste arquivo.
+
+### Pendências reais após a integração
+
+Os itens ainda marcados como `[ ]` neste arquivo são incrementos específicos,
+não lacunas da fundação multi-tenant: testes dedicados de alguns fluxos de
+animais e componentes, editor manual de papéis em `PersonFormPage`, upload de
+PDF do termo de adoção na interface e derivação automática dos papéis
+`denunciante`, `solicitante_resgate` e `solicitante_castracao`.
 
 ## Como usar (fluxo com 3 pessoas)
 

@@ -119,6 +119,9 @@ export default defineSchema({
     // Administrador da plataforma (ADR 0001 / D03): opera o console da
     // plataforma fora de qualquer vinculo de ONG.
     platform_admin: v.optional(v.boolean()),
+    // Legado da issue #25: o atributo desceu para `memberships.receber_alertas_resgate`.
+    // Mantido como opcional no schema para documentos legados da base.
+    receber_alertas_resgate: v.optional(v.boolean()),
     // A ONG que a pessoa escolheu no seletor. E preferencia, nao permissao: a
     // resolucao so a honra se o vinculo ainda for efetivo e a ONG estiver
     // operante (ver `lib/memberships.ts`). Ausente enquanto ninguem escolheu.
@@ -280,11 +283,30 @@ export default defineSchema({
   occurrence_photos: defineTable({
     ...organizationField,
     occurrence_id: v.id("occurrences"),
+    // Opcional durante o backfill. Ausente significa acesso ao arquivo recusado.
+    occurrence_type_id: v.optional(v.id("occurrence_types")),
     storage_id: v.id("_storage"),
     descricao: v.optional(v.string()),
     criado_em: v.number(),
     criado_por: v.optional(v.id("users")),
   }).index("by_organization_and_occurrence", ["organization_id", "occurrence_id"]),
+
+  private_files: defineTable({
+    ...organizationField,
+    storage_id: v.id("_storage"),
+    kind: v.union(
+      v.literal("dog_profile"),
+      v.literal("adoption_document"),
+      v.literal("appointment_document"),
+      v.literal("medical_attachment"),
+      v.literal("public_report_photo"),
+      v.literal("rescue_photo"),
+      v.literal("dog_photo_asset"),
+      v.literal("occurrence_photo_asset"),
+    ),
+  })
+    .index("by_organization_storage_kind", ["organization_id", "storage_id", "kind"])
+    .index("by_storage_id", ["storage_id"]),
 
   person_dog_history: defineTable({
     ...organizationField,
@@ -416,6 +438,7 @@ export default defineSchema({
     email: v.optional(v.string()),
     logo_storage_id: v.optional(v.id("_storage")),
     cor_marca: v.optional(v.string()),
+    cor_superficie: v.optional(v.string()),
     atualizado_em: v.optional(v.number()),
     atualizado_por: v.optional(v.id("users")),
   }).index("by_organization", ["organization_id"]),

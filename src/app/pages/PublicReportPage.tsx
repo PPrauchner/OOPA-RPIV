@@ -1,7 +1,8 @@
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
+  AlertCircleIcon,
   AlertTriangleIcon,
   ClockIcon,
   EyeOffIcon,
@@ -13,6 +14,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { MultiPhotoUpload } from "@/components/MultiPhotoUpload";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -86,7 +88,11 @@ function FormSection({
 export function PublicReportPage() {
   const navigate = useNavigate();
   const { slug } = useParams<{ slug: string }>();
-  const bairros = useQuery(api.bairros.listPublicOptions, slug ? { slug } : "skip");
+  const portal = useQuery(api.publicReports.portalStatus, slug ? { slug } : "skip");
+  const bairros = useQuery(
+    api.bairros.listPublicOptions,
+    slug && portal?.status === "active" ? { slug } : "skip",
+  );
   const createReport = useMutation(api.publicReports.create);
 
   const [nomeDenunciante, setNomeDenunciante] = useState("");
@@ -136,6 +142,70 @@ export function PublicReportPage() {
       setSubmitting(false);
     }
   };
+
+  if (portal === undefined) {
+    return (
+      <div
+        aria-busy="true"
+        aria-live="polite"
+        className="flex min-h-[40vh] items-center justify-center"
+      >
+        <p className="text-sm text-muted-foreground">Carregando...</p>
+      </div>
+    );
+  }
+
+  if (portal.status === "not_found") {
+    return (
+      <Card className="mx-auto w-full max-w-lg border-destructive/20 bg-card p-6 text-center shadow-xs">
+        <div className="flex flex-col items-center gap-4">
+          <span className="flex size-14 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+            <AlertCircleIcon aria-hidden="true" className="size-7" />
+          </span>
+          <div className="flex flex-col gap-1.5">
+            <h1 className="font-heading text-xl font-bold tracking-tight">
+              Organização não encontrada
+            </h1>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              O endereço acessado não corresponde a nenhuma organização cadastrada.
+              Verifique se o link foi digitado corretamente.
+            </p>
+          </div>
+          <Button asChild className="mt-2" variant="outline">
+            <Link to="/login">Voltar ao início</Link>
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
+  if (portal.status === "suspended") {
+    return (
+      <Card className="mx-auto w-full max-w-lg border-warning/20 bg-card p-6 text-center shadow-xs">
+        <div className="flex flex-col items-center gap-4">
+          <span className="flex size-14 items-center justify-center rounded-full bg-warning/10 text-warning">
+            <AlertTriangleIcon aria-hidden="true" className="size-7" />
+          </span>
+          <div className="flex flex-col gap-1.5">
+            <h1 className="font-heading text-xl font-bold tracking-tight">
+              Canal temporariamente indisponível
+            </h1>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              O canal de denúncias de{" "}
+              <span className="font-semibold text-foreground">{portal.nome_exibido}</span> está
+              temporariamente indisponível no momento.
+            </p>
+          </div>
+          <div className="rounded-lg border bg-muted/40 p-3.5 text-left text-xs leading-relaxed text-muted-foreground">
+            <p>
+              Em caso de flagrante ou risco imediato à vida do animal, acione a Polícia Militar
+              pelo <span className="font-semibold text-foreground">190</span>.
+            </p>
+          </div>
+        </div>
+      </Card>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">

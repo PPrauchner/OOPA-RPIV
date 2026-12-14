@@ -49,6 +49,15 @@ export function unauthenticated(message = "Faça login para continuar.") {
   return new DomainError(ERROR_CODES.UNAUTHENTICATED, message);
 }
 
+/**
+ * `true` só para "sem sessão". Serve aos `catch` estreitos: quem trata ausência
+ * de sessão como valor vazio não pode, no mesmo balde, mascarar conta
+ * desativada ou qualquer outro erro de domínio.
+ */
+export function isUnauthenticated(error: unknown): boolean {
+  return error instanceof DomainError && error.data.code === ERROR_CODES.UNAUTHENTICATED;
+}
+
 export function userInactive(message = "Sua conta está inativa.") {
   return new DomainError(ERROR_CODES.USER_INACTIVE, message);
 }

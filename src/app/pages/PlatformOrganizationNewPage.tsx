@@ -1,5 +1,5 @@
-import { useMutation } from "convex/react";
-import { ArrowLeftIcon, Building2Icon, GlobeIcon } from "lucide-react";
+import { useAction, useMutation } from "convex/react";
+import { ArrowLeftIcon, Building2Icon, GlobeIcon, UserPlusIcon } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -12,13 +12,8 @@ import { Field } from "@/components/ui/field";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getErrorMessage } from "@/lib/auth-errors";
 import { maskCnpj, maskPhone } from "@/lib/masks";
-import {
-  validateCnpj,
-  validateEmail,
-  validatePhone,
-  validateRequired,
-  validateSlug,
-} from "@/lib/validations";
+import { Cnpj, Email, Phone, Slug } from "../../../convex/domain/valueObjects";
+import { validateRequired } from "@/lib/validations";
 
 function slugify(text: string): string {
   return text
@@ -34,6 +29,7 @@ function slugify(text: string): string {
 export function PlatformOrganizationNewPage() {
   const { user, isLoading: userLoading } = useCurrentUser();
   const createOrganization = useMutation(api.platform.createOrganization);
+  const inviteFirstCoordinator = useAction(api.platform.inviteFirstCoordinator);
   const navigate = useNavigate();
 
   const [nome, setNome] = useState("");
@@ -43,6 +39,10 @@ export function PlatformOrganizationNewPage() {
   const [cnpj, setCnpj] = useState("");
   const [email, setEmail] = useState("");
   const [telefone, setTelefone] = useState("");
+
+  const [coordNome, setCoordNome] = useState("");
+  const [coordEmail, setCoordEmail] = useState("");
+  const [coordTelefone, setCoordTelefone] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [generalError, setGeneralError] = useState<string | null>(null);
@@ -98,14 +98,14 @@ export function PlatformOrganizationNewPage() {
       return;
     }
 
-    const slugErr = validateSlug(slug);
+    const slugErr = Slug.validate(slug);
     if (slugErr) {
       setSlugError(slugErr);
       return;
     }
 
     if (cnpj.trim() !== "") {
-      const cnpjErr = validateCnpj(cnpj);
+      const cnpjErr = Cnpj.validate(cnpj);
       if (cnpjErr) {
         setCnpjError(cnpjErr);
         return;
@@ -113,7 +113,7 @@ export function PlatformOrganizationNewPage() {
     }
 
     if (email.trim() !== "") {
-      const emailErr = validateEmail(email);
+      const emailErr = Email.validate(email);
       if (emailErr) {
         setGeneralError(emailErr);
         return;
@@ -121,16 +121,36 @@ export function PlatformOrganizationNewPage() {
     }
 
     if (telefone.trim() !== "") {
-      const telErr = validatePhone(telefone);
+      const telErr = Phone.validate(telefone);
       if (telErr) {
         setGeneralError(telErr);
         return;
       }
     }
 
+    if (coordNome.trim() !== "" || coordEmail.trim() !== "") {
+      const coordNomeErr = validateRequired(coordNome);
+      if (coordNomeErr) {
+        setGeneralError("Informe o nome do primeiro coordenador.");
+        return;
+      }
+      const coordEmailErr = Email.validate(coordEmail);
+      if (coordEmailErr) {
+        setGeneralError(coordEmailErr);
+        return;
+      }
+      if (coordTelefone.trim() !== "") {
+        const coordTelErr = Phone.validate(coordTelefone);
+        if (coordTelErr) {
+          setGeneralError(coordTelErr);
+          return;
+        }
+      }
+    }
+
     setSubmitting(true);
     try {
-      await createOrganization({
+      const result = await createOrganization({
         nome: nome.trim(),
         cidade: cidade.trim(),
         slug: slug.trim(),
@@ -138,6 +158,24 @@ export function PlatformOrganizationNewPage() {
         email: email.trim() || undefined,
         telefone: telefone.trim() || undefined,
       });
+
+      if (coordNome.trim() && coordEmail.trim()) {
+        try {
+          await inviteFirstCoordinator({
+            organizationId: result.organizationId,
+            nome: coordNome.trim(),
+            email: coordEmail.trim(),
+            telefone: coordTelefone.trim() || undefined,
+          });
+        } catch (error) {
+          setGeneralError(
+            getErrorMessage(
+              error,
+              "A organização foi criada, mas o convite do coordenador não pôde ser enviado.",
+            ),
+          );
+        }
+      }
 
       void navigate("/platform/organizations");
     } catch (error) {
@@ -221,7 +259,7 @@ export function PlatformOrganizationNewPage() {
                 onChange={handleSlugChange}
                 placeholder="ex: ong-protetora"
                 required
-                validate={validateSlug}
+                validate={Slug.validate}
                 value={slug}
               />
               <div className="flex items-center gap-1.5 rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
@@ -254,7 +292,7 @@ export function PlatformOrganizationNewPage() {
                 mask={maskCnpj}
                 onChange={handleCnpjChange}
                 placeholder="00.000.000/0000-00"
-                validate={(val) => (val.trim() ? validateCnpj(val) : null)}
+                validate={(val) => (val.trim() ? Cnpj.validate(val) : null)}
                 value={cnpj}
               />
             </div>
@@ -269,7 +307,7 @@ export function PlatformOrganizationNewPage() {
                 }}
                 placeholder="contato@ong.org.br"
                 type="email"
-                validate={(val) => (val.trim() ? validateEmail(val) : null)}
+                validate={(val) => (val.trim() ? Email.validate(val) : null)}
                 value={email}
               />
 
@@ -282,8 +320,59 @@ export function PlatformOrganizationNewPage() {
                   setGeneralError(null);
                 }}
                 placeholder="(00) 00000-0000"
-                validate={(val) => (val.trim() ? validatePhone(val) : null)}
+                validate={(val) => (val.trim() ? Phone.validate(val) : null)}
                 value={telefone}
+              />
+            </div>
+
+            <div className="pt-3 border-t border-border flex flex-col gap-4">
+              <div className="flex items-center gap-2">
+                <UserPlusIcon aria-hidden="true" className="size-4 text-primary" />
+                <h3 className="text-sm font-semibold text-foreground">
+                  Primeiro Coordenador da ONG (Opcional)
+                </h3>
+              </div>
+              <p className="text-xs text-muted-foreground -mt-2">
+                Defina quem receberá o convite com permissão total para operar a organização. Você também poderá convidá-lo a qualquer momento pelo console.
+              </p>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  id="coordNome"
+                  label="Nome do Coordenador"
+                  onChange={(val) => {
+                    setCoordNome(val);
+                    setGeneralError(null);
+                  }}
+                  placeholder="Ex: Maria da Silva"
+                  value={coordNome}
+                />
+
+                <Field
+                  id="coordEmail"
+                  label="Email do Coordenador"
+                  onChange={(val) => {
+                    setCoordEmail(val);
+                    setGeneralError(null);
+                  }}
+                  placeholder="coordenador@ong.org"
+                  type="email"
+                  validate={(val) => (val.trim() ? Email.validate(val) : null)}
+                  value={coordEmail}
+                />
+              </div>
+
+              <Field
+                id="coordTelefone"
+                label="Telefone do Coordenador (opcional)"
+                mask={maskPhone}
+                onChange={(val) => {
+                  setCoordTelefone(val);
+                  setGeneralError(null);
+                }}
+                placeholder="(00) 00000-0000"
+                validate={(val) => (val.trim() ? Phone.validate(val) : null)}
+                value={coordTelefone}
               />
             </div>
 

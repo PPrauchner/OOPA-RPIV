@@ -9,6 +9,7 @@ import { requirePermission } from "./lib/auth";
 import { fanOutNotification } from "./lib/notifications";
 import { validateImageStorage } from "./lib/storage";
 import { hasPermission } from "./permissions";
+import { privateFilePath, registerPrivateFile } from "./lib/privateFiles";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 
 const SEVERITY_RANK: Record<string, number> = {
@@ -113,6 +114,7 @@ export const create = orgMutation({
 
     for (const storageId of args.photo_storage_ids) {
       await validateImageStorage(ctx, storageId);
+      await registerPrivateFile(ctx, organizationId, storageId, "rescue_photo");
     }
 
     const now = Date.now();
@@ -301,9 +303,9 @@ export const get = orgQuery({
     }
 
     const summary = await enrichRescue(ctx, rescue);
-    const fotosUrls = (
-      await Promise.all(rescue.fotos.map((storageId) => ctx.storage.getUrl(storageId)))
-    ).filter((url): url is string => url !== null);
+    const fotosUrls = (await Promise.all(
+      rescue.fotos.map((storageId) => privateFilePath(ctx, rescue.organization_id, storageId, "rescue_photo")),
+    )).filter((url): url is string => url !== null);
 
     return {
       ...summary,

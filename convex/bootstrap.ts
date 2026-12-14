@@ -3,12 +3,16 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+// Builder interno (ADR 0001, issue #72): o bootstrap de desenvolvimento cria a
+// primeira ONG e o primeiro admin — roda antes de existir qualquer vínculo.
+/* eslint-disable no-restricted-imports -- ver comentário acima */
 import {
   internalAction,
   internalMutation,
   internalQuery,
   type MutationCtx,
 } from "./_generated/server";
+/* eslint-enable no-restricted-imports */
 import {
   getMembership,
   insertMembership,

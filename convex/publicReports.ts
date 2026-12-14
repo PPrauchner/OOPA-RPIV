@@ -4,19 +4,26 @@ import { v } from "convex/values";
 import { recordAudit } from "./audit";
 import { publicReportStatusValidator } from "./domainValidators";
 import { forbidden, notFound, validationError } from "./errors";
-import { resolvePublicOrganization } from "./lib/organizations";
+import {
+  findOrganizationBySlug,
+  isOrganizationOperational,
+  isValidSlug,
+  normalizeSlug,
+  resolvePublicOrganization,
+} from "./lib/organizations";
 import { requireOccurrenceTypeByName } from "./lib/occurrences";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { MAX_PUBLIC_REPORT_PHOTOS, validateImageStorage } from "./lib/storage";
+import { privateFilePath, registerPrivateFile } from "./lib/privateFiles";
 import { hasPermission } from "./permissions";
-// Portal público (ADR 0001): `createUploadUrl` e `create` são o formulário de
+// Portal público (ADR 0001): `createUploadUrl`, `create`, `publicBrand` e `portalStatus` são o formulário de
 // denúncia em `/o/{slug}/denuncia`, usado por visitantes não logados — resolvem a ONG
 // por `resolvePublicOrganization` com o slug da URL, não por um vínculo autenticado. Ficam de
-// fora de `orgMutation` de propósito (ver o cabeçalho de
+// fora de `orgMutation`/`orgQuery` de propósito (ver o cabeçalho de
 // convex/lib/orgFunctions.ts para as outras exceções declaradas).
 // eslint-disable-next-line no-restricted-imports -- ver comentário acima
-import { mutation } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 
 /** Teto do contador da fila de triagem; acima disso a UI mostra "99+". */
 const PENDING_COUNT_CAP = 99;
@@ -109,6 +116,7 @@ export const create = mutation({
 
     for (const storageId of args.photo_storage_ids) {
       await validateImageStorage(ctx, storageId);
+      await registerPrivateFile(ctx, organizationId, storageId, "public_report_photo");
     }
 
     return await ctx.db.insert("public_reports", {
@@ -123,6 +131,109 @@ export const create = mutation({
       status: "novo",
       criado_em: Date.now(),
     });
+  },
+});
+
+const publicBrandValidator = v.object({
+  nome_exibido: v.string(),
+  logo_url: v.union(v.string(), v.null()),
+  cor_marca: v.union(v.string(), v.null()),
+});
+
+/**
+ * A marca da ONG no portal público (/o/{slug}/denuncia).
+ * Resolvida pelo slug da URL, sem autenticação, expondo estritamente
+ * a identidade visual e o nome público da organização.
+ */
+export const publicBrand = query({
+  args: {
+    slug: v.string(),
+  },
+  returns: v.union(publicBrandValidator, v.null()),
+  handler: async (ctx, args) => {
+    const normalized = normalizeSlug(args.slug);
+    if (!isValidSlug(normalized)) {
+      return null;
+    }
+
+    const organization = await findOrganizationBySlug(ctx, normalized);
+    if (!organization || !isOrganizationOperational(organization)) {
+      return null;
+    }
+
+    const settings = await ctx.db
+      .query("organization_settings")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organization._id))
+      .unique();
+
+    return {
+      nome_exibido: settings?.nome_fantasia?.trim() || organization.nome,
+      logo_url: settings?.logo_storage_id
+        ? await ctx.storage.getUrl(settings.logo_storage_id)
+        : null,
+      cor_marca: settings?.cor_marca ?? null,
+    };
+  },
+});
+
+const portalStatusValidator = v.union(
+  v.object({
+    status: v.literal("active"),
+    nome: v.string(),
+    nome_exibido: v.string(),
+  }),
+  v.object({
+    status: v.literal("suspended"),
+    nome: v.string(),
+    nome_exibido: v.string(),
+  }),
+  v.object({
+    status: v.literal("not_found"),
+  }),
+);
+
+/**
+ * Consulta pública do status do canal de denúncias da ONG pelo slug.
+ * Permite ao portal público exibir mensagens de erro adequadas e distintas
+ * para slug inválido/inexistente e para ONG suspensa (Decisão D27),
+ * impedindo a renderização do formulário nessas condições (Issue #46).
+ */
+export const portalStatus = query({
+  args: {
+    slug: v.string(),
+  },
+  returns: portalStatusValidator,
+  handler: async (ctx, args) => {
+    const normalized = normalizeSlug(args.slug);
+    if (!isValidSlug(normalized)) {
+      return { status: "not_found" as const };
+    }
+
+    const organization = await findOrganizationBySlug(ctx, normalized);
+    if (!organization) {
+      return { status: "not_found" as const };
+    }
+
+    const settings = await ctx.db
+      .query("organization_settings")
+      .withIndex("by_organization", (q) => q.eq("organization_id", organization._id))
+      .unique();
+
+    const nomeExibido = settings?.nome_fantasia?.trim() || organization.nome;
+
+    if (organization.situacao === "suspensa") {
+      return {
+        status: "suspended" as const,
+        nome: organization.nome,
+        nome_exibido: nomeExibido,
+      };
+    }
+
+    return {
+      status: "active" as const,
+      nome: organization.nome,
+      nome_exibido: nomeExibido,
+    };
   },
 });
 
@@ -165,7 +276,9 @@ export const list = orgQuery({
           : null;
         const photoUrls = (
           await Promise.all(
-            report.fotos.map((storageId) => ctx.storage.getUrl(storageId)),
+            report.fotos.map((storageId) =>
+              privateFilePath(ctx, organizationId, storageId, "public_report_photo"),
+            ),
           )
         ).filter((url): url is string => url !== null);
 

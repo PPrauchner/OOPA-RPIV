@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 
 import { api } from "../../../convex/_generated/api";
-import type { Id } from "../../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { EmptyState } from "@/components/EmptyState";
 import { FilterBar } from "@/components/FilterBar";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
@@ -27,29 +27,65 @@ const CATEGORY_OPTIONS = [
 
 const SEVERITY_OPTIONS = ["info", "baixa", "media", "alta"] as const;
 
+type Categoria = Doc<"occurrence_types">["categoria"];
+
+/**
+ * A retificação acha o tipo dela pelo nome (`occurrences.rectify`): renomeá-lo
+ * quebraria o fluxo. Ele pode ser desativado, mas não editado.
+ */
+const RECTIFICATION_TYPE_NAME = "Correção/Retificação";
+
 export function OccurrenceTypesSettingsPage() {
   const { can } = usePermissions();
   const [search, setSearch] = useState("");
   const [nome, setNome] = useState("");
-  const [categoria, setCategoria] = useState<(typeof CATEGORY_OPTIONS)[number]>("rotina");
+  const [categoria, setCategoria] = useState<Categoria>("rotina");
   const [requerFoto, setRequerFoto] = useState(false);
   const [gravidadePadrao, setGravidadePadrao] =
     useState<(typeof SEVERITY_OPTIONS)[number]>("info");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [editingId, setEditingId] = useState<Id<"occurrence_types"> | null>(null);
 
   const types = useQuery(
     api.occurrenceTypes.list,
     can("occurrence_types.manage") ? { search: search || undefined } : "skip",
   );
   const createType = useMutation(api.occurrenceTypes.create);
+  const updateType = useMutation(api.occurrenceTypes.update);
   const setActive = useMutation(api.occurrenceTypes.setActive);
 
   if (!can("occurrence_types.manage")) {
     return <PermissionDenied />;
   }
 
-  const handleCreate = async (event: React.FormEvent) => {
+  const resetForm = () => {
+    setEditingId(null);
+    setNome("");
+    setCategoria("rotina");
+    setRequerFoto(false);
+    setGravidadePadrao("info");
+  };
+
+  const startEdit = (type: NonNullable<typeof types>[number]) => {
+    setError(null);
+    setEditingId(type._id);
+    setNome(type.nome);
+    setCategoria(type.categoria);
+    setRequerFoto(type.requer_foto);
+    setGravidadePadrao(type.gravidade_padrao);
+  };
+
+  // `denuncia_externa` existe no domínio, mas não é oferecida na criação. Ao
+  // editar um tipo que já a usa, ela entra nas opções para o select mostrar o
+  // valor real em vez de trocá-lo em silêncio.
+  const categoryOptions: readonly Categoria[] = (CATEGORY_OPTIONS as readonly Categoria[]).includes(
+    categoria,
+  )
+    ? CATEGORY_OPTIONS
+    : [...CATEGORY_OPTIONS, categoria];
+
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
 
@@ -58,17 +94,28 @@ export function OccurrenceTypesSettingsPage() {
       return;
     }
 
+    const dados = {
+      nome: nome.trim(),
+      categoria,
+      requer_foto: requerFoto,
+      gravidade_padrao: gravidadePadrao,
+    };
+
     setSubmitting(true);
     try {
-      await createType({
-        nome: nome.trim(),
-        categoria,
-        requer_foto: requerFoto,
-        gravidade_padrao: gravidadePadrao,
-      });
-      setNome("");
-    } catch (createError) {
-      setError(getErrorMessage(createError, "Não foi possível criar o tipo."));
+      if (editingId) {
+        await updateType({ occurrenceTypeId: editingId, ...dados });
+      } else {
+        await createType(dados);
+      }
+      resetForm();
+    } catch (submitError) {
+      setError(
+        getErrorMessage(
+          submitError,
+          editingId ? "Não foi possível salvar o tipo." : "Não foi possível criar o tipo.",
+        ),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -90,8 +137,13 @@ export function OccurrenceTypesSettingsPage() {
         title="Tipos de ocorrência"
       />
 
-      <form className="flex max-w-xl flex-col gap-3" onSubmit={handleCreate}>
-        <h3 className="font-semibold">Novo tipo</h3>
+      <form className="flex max-w-xl flex-col gap-3" onSubmit={(event) => void handleSubmit(event)}>
+        <h3 className="font-semibold">{editingId ? "Editar tipo" : "Novo tipo"}</h3>
+        {editingId ? (
+          <p className="text-sm text-muted-foreground">
+            A alteração vale só para esta organização.
+          </p>
+        ) : null}
         <div className="flex flex-col gap-2">
           <Label htmlFor="type-nome">Nome</Label>
           <Input id="type-nome" onChange={(event) => setNome(event.target.value)} value={nome} />
@@ -102,12 +154,10 @@ export function OccurrenceTypesSettingsPage() {
             <select
               className="h-11 w-full appearance-none rounded-lg border border-input bg-card px-3 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               id="type-category"
-              onChange={(event) =>
-                setCategoria(event.target.value as (typeof CATEGORY_OPTIONS)[number])
-              }
+              onChange={(event) => setCategoria(event.target.value as Categoria)}
               value={categoria}
             >
-              {CATEGORY_OPTIONS.map((value) => (
+              {categoryOptions.map((value) => (
                 <option key={value} value={value}>
                   {value}
                 </option>
@@ -141,9 +191,16 @@ export function OccurrenceTypesSettingsPage() {
           />
           Exige foto
         </label>
-        <Button className="min-h-11 w-fit" disabled={submitting} type="submit">
-          {submitting ? "Salvando..." : "Criar tipo"}
-        </Button>
+        <div className="flex gap-2">
+          <Button className="min-h-11 w-fit" disabled={submitting} type="submit">
+            {submitting ? "Salvando..." : editingId ? "Salvar alterações" : "Criar tipo"}
+          </Button>
+          {editingId ? (
+            <Button className="min-h-11 w-fit" onClick={resetForm} type="button" variant="outline">
+              Cancelar
+            </Button>
+          ) : null}
+        </div>
       </form>
 
       <FilterBar className="border-t pt-5">
@@ -192,14 +249,27 @@ export function OccurrenceTypesSettingsPage() {
                   Permissão de criação: {type.required_permission}
                 </p>
               </div>
-              <Button
-                onClick={() => toggleActive(type._id, type.ativo)}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                {type.ativo ? "Desativar" : "Ativar"}
-              </Button>
+              <div className="flex gap-2">
+                {type.nome !== RECTIFICATION_TYPE_NAME ? (
+                  <Button
+                    aria-label={`Editar ${type.nome}`}
+                    onClick={() => startEdit(type)}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    Editar
+                  </Button>
+                ) : null}
+                <Button
+                  onClick={() => void toggleActive(type._id, type.ativo)}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {type.ativo ? "Desativar" : "Ativar"}
+                </Button>
+              </div>
             </li>
           ))}
         </ul>

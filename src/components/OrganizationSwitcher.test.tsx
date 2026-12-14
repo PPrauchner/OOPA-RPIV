@@ -11,10 +11,17 @@ type QueryReference = Parameters<typeof getFunctionName>[0];
 
 const mockUseQuery = vi.fn<(reference: QueryReference) => unknown>();
 const mockSetActiveOrganization = vi.fn();
+const mockUseCurrentUser = vi.fn(() => ({ isAuthenticated: true }));
 
+// Como o Convex: query pulada não roda e devolve `undefined`.
 vi.mock("convex/react", () => ({
-  useQuery: (reference: QueryReference) => mockUseQuery(reference),
+  useQuery: (reference: QueryReference, args: unknown) =>
+    args === "skip" ? undefined : mockUseQuery(reference),
   useMutation: () => mockSetActiveOrganization,
+}));
+
+vi.mock("@/hooks/useCurrentUser", () => ({
+  useCurrentUser: () => mockUseCurrentUser(),
 }));
 
 const PRIMEIRA = { _id: "org_1", nome: "ONG Primeira", slug: "primeira" };
@@ -46,6 +53,7 @@ function renderSwitcher(
 
 beforeEach(() => {
   mockUseQuery.mockReset();
+  mockUseCurrentUser.mockReturnValue({ isAuthenticated: true });
   mockSetActiveOrganization.mockReset();
   mockSetActiveOrganization.mockResolvedValue(null);
 });
@@ -54,6 +62,15 @@ describe("OrganizationSwitcher", () => {
   it("não mostra seletor nenhum para quem tem um vínculo só", () => {
     renderSwitcher([PRIMEIRA]);
 
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("sem conta resolvida, não chama as queries nem mostra o seletor", () => {
+    // `me` devolve null para conta desativada: isAuthenticated fica false.
+    mockUseCurrentUser.mockReturnValue({ isAuthenticated: false });
+    renderSwitcher([PRIMEIRA, SEGUNDA]);
+
+    expect(mockUseQuery).not.toHaveBeenCalled();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   });
 

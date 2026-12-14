@@ -4,6 +4,7 @@ import { ClockIcon, MapPinIcon, UserIcon } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { api } from "../../convex/_generated/api";
+import { FileImage } from "@/components/PrivateFile";
 import type { Id } from "../../convex/_generated/dataModel";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
@@ -177,7 +178,7 @@ export function PublicReportsTriagePanel() {
               {report.photo_urls.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
                   {report.photo_urls.map((url) => (
-                    <img
+                    <FileImage
                       alt="Foto enviada na denúncia"
                       className="size-20 rounded-lg border object-cover"
                       key={url}

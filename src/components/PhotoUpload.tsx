@@ -1,3 +1,4 @@
+import { FileImage } from "@/components/PrivateFile";
 import { ImagePlusIcon, Trash2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -72,7 +73,7 @@ export function PhotoUpload({
 
       {localPreview ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-          <img
+          <FileImage
             alt="Preview da foto"
             className="size-40 min-h-40 min-w-40 rounded-lg border object-cover"
             src={localPreview}

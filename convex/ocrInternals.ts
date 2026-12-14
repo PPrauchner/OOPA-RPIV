@@ -1,5 +1,9 @@
 import { v } from "convex/values";
 
+// Builder interno (ADR 0001, issue #72): servem à action de OCR. Leem a conta
+// ativa e gravam em `ocr_logs`, telemetria técnica que fica fora de `ORG_RULES`
+// de propósito (ver convex/lib/rowLevelSecurity.ts).
+// eslint-disable-next-line no-restricted-imports -- ver comentário acima
 import { internalMutation, internalQuery } from "./_generated/server";
 import { requireActiveUser } from "./lib/auth";
 

@@ -83,3 +83,123 @@ Esse pacote `«framework»` é gerado automaticamente pelo Convex a partir do sc
 | `«subsystem»` | Subsistema / código próprio do time (Frontend, Backend) |
 | `«framework»` | Biblioteca ou código gerado pelo Convex |
 | Destaque laranja | Conteúdo novo, introduzido pela mudança para multi-tenant |
+
+
+## 3. Arquitetura em Quatro Camadas (RP IV — Issue #130)
+
+Na refatoração de RP IV, a estrutura do sistema foi reorganizada e formalizada em **quatro camadas nomeadas com responsabilidades estritas**:
+
+```mermaid
+flowchart TD
+    subgraph Layer1["1. Apresentação (src/)"]
+        direction LR
+        UI["Páginas, Componentes React e Hooks
+(src/app, src/components, src/hooks)"]
+        UI_Val["Validadores de UI
+(src/lib/validations.ts)"]
+    end
+
+    subgraph Layer2["2. Aplicação (convex/*.ts)"]
+        direction LR
+        Mutations["Mutações, Queries e Actions
+(people.ts, dogs.ts, organization.ts, platform.ts)"]
+    end
+
+    subgraph Layer3["3. Domínio (convex/domain/)"]
+        direction TB
+        VO["Objetos de Valor Imutáveis
+(Cpf, Cnpj, Rg, Phone, Email,
+Cep, Address, Microchip, Slug, BrandColor)"]
+        Entities["Entidades com Operações Ricas
+(Person, Dog, Organization)"]
+        Chain["Cadeia de Responsabilidade
+(DataValidator e elos concretos)"]
+    end
+
+    subgraph Layer4["4. Infraestrutura (convex/lib/)"]
+        direction LR
+        MultiTenant["Isolamento Multi-Tenant
+(orgFunctions, auth.ts)"]
+        DBAdapters["Apoio a Banco e Storage
+(storage.ts, organizations.ts, people.ts)"]
+        ExternalServices["Serviços Externos
+(OCR, Resend)"]
+    end
+
+    %% Dependencies
+    Layer1 -->|invoca mutações| Layer2
+    Layer1 -.->|reutiliza validações puras de| VO
+
+    Layer2 -->|orquestra validação com| Chain
+    Layer2 -->|instancia e opera| Entities
+    Layer2 -->|utiliza infraestrutura| Layer4
+
+    Chain -->|aplica regras sobre| VO
+    Chain -->|consulta banco via| Layer4
+    Entities -->|compostas por| VO
+
+    classDef l1 fill:#e3f2fd,stroke:#1565c0,stroke-width:2px;
+    classDef l2 fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px;
+    classDef l3 fill:#fff3e0,stroke:#e65100,stroke-width:2px;
+    classDef l4 fill:#f3e5f5,stroke:#6a1b9a,stroke-width:2px;
+
+    class Layer1,UI,UI_Val l1;
+    class Layer2,Mutations l2;
+    class Layer3,VO,Entities,Chain l3;
+    class Layer4,MultiTenant,DBAdapters,ExternalServices l4;
+```
+
+### 3.1 Descrição das Quatro Camadas
+
+1. **Camada de Apresentação (`src/`)**:
+   - Composta por páginas, rotas, componentes shadcn/ui e hooks da SPA React.
+   - Fornece feedback instantâneo ao usuário enquanto ele digita nos formulários.
+   - **Eliminação de duplicação**: o frontend importa diretamente os mesmos Value Objects da Camada de Domínio (`Cpf.validate`, `Cnpj.validate`, `Phone.validate`, etc.). `src/lib/validations.ts` foi reduzido estritamente a helpers de UI (`validateRequired`), garantindo que qualquer alteração de regra ou texto de mensagem seja única para o sistema inteiro.
+
+2. **Camada de Aplicação (`convex/*.ts`)**:
+   - Pontos de entrada do backend Convex (`orgMutation`, `orgQuery`, `mutation`, `query`, `action`).
+   - Orquestra autorizações de acesso, monta a cadeia `DataValidator` para validar as operações, delega operações de estado para as entidades de domínio e persiste as alterações no banco de dados.
+
+3. **Camada de Domínio Puro (`convex/domain/`)**:
+   - Código TypeScript **100% puro**, agnóstico de frameworks e de bibliotecas externas.
+   - **Objetos de Valor (`convex/domain/valueObjects/`)**: `Cpf`, `Cnpj`, `Rg`, `Phone`, `Email`, `Cep`, `Address`, `Microchip`, `Slug` e `BrandColor`.
+   - **Entidades (`convex/domain/entities/`)**: `Person`, `Dog` e `Organization`, responsáveis pelas transições de estado (`changeStatus`), snapshots e cálculo de risco (`alertLevel`).
+   - **Cadeia de Responsabilidade (`convex/domain/validation/`)**: classe abstrata `DataValidator<T>` e elos concretos especializados.
+
+4. **Camada de Infraestrutura (`convex/lib/`)**:
+   - Adaptadores técnicos para banco de dados, storage de arquivos (`storage.ts`), isolamento multi-tenant (`orgFunctions.ts`, `auth.ts`), integração de OCR e e-mails.
+
+### 3.2 Regra de Lint para Fronteira de Domínio Puro
+
+Para garantir que a Camada de Domínio permaneça pura e que nenhum acoplamento acidental com o servidor Convex ou com o React seja introduzido, uma regra estrita de `no-restricted-imports` foi configurada no `eslint.config.js`:
+
+```javascript
+{
+  // Fronteira da Camada de Domínio (Issue #130)
+  files: [
+    "convex/domain/valueObjects/**/*.{ts,tsx}",
+    "convex/domain/entities/**/*.{ts,tsx}",
+  ],
+  rules: {
+    "no-restricted-imports": [
+      "error",
+      {
+        patterns: [
+          {
+            group: ["convex/server", "**/_generated/server", "**/_generated/server.js"],
+            message: "Objetos de valor e entidades de Domínio devem ser TypeScript puro e não podem depender do servidor Convex.",
+          },
+          {
+            group: ["react", "react-dom", "react/*", "react-dom/*"],
+            message: "A camada de Domínio não pode depender de React ou de bibliotecas de UI.",
+          },
+          {
+            group: ["**/lib/**", "../lib/**", "../../lib/**"],
+            message: "A camada de Domínio não pode depender de módulos de Infraestrutura (convex/lib).",
+          },
+        ],
+      },
+    ],
+  },
+}
+```

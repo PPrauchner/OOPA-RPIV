@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useParams } from "react-router-dom";
 
 import { api } from "../../../convex/_generated/api";
+import { FileImage } from "@/components/PrivateFile";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import { PageHeader } from "@/components/PageHeader";
@@ -131,7 +132,7 @@ export function RescueDetailPage() {
           <h3 className="font-semibold">Fotos</h3>
           <div className="flex flex-wrap gap-3">
             {rescue.fotos_urls.map((url) => (
-              <img
+                <FileImage
                 alt="Foto do resgate"
                 className="size-32 rounded-xl border object-cover"
                 key={url}

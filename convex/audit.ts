@@ -3,6 +3,10 @@ import { v, type Infer } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+// Builder interno (ADR 0001, issue #72): `recordAuditInternal` recebe a ONG
+// explícita de quem a chama (actions que já resolveram a organização) e só
+// grava em `audit_logs` com essa `organization_id`.
+// eslint-disable-next-line no-restricted-imports -- ver comentário acima
 import { internalMutation } from "./_generated/server";
 import { orgQuery } from "./lib/orgFunctions";
 import { entityTypeValidator } from "./domainValidators";
@@ -29,6 +33,14 @@ const auditActorValidator = v.object({
   nome: v.string(),
 });
 
+/**
+ * Grava um evento na trilha de auditoria **da ONG** `organizationId`.
+ *
+ * Só recebe eventos que têm uma ONG verdadeira em escopo. Evento da conta, que
+ * é global (a redefinição de senha, por exemplo), não passa por aqui: não se
+ * escolhe "uma ONG qualquer" para registrá-lo, como a ativa no seletor.
+ * Ver docs/adr/0002-evento-da-conta-fora-da-trilha-da-ong.md.
+ */
 export async function recordAudit(
   ctx: Pick<MutationCtx, "db">,
   args: {

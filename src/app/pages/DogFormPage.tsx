@@ -1,3 +1,4 @@
+import { FileImage } from "@/components/PrivateFile";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -25,7 +26,8 @@ import {
 } from "@/lib/domain-colors";
 import { formatMicrochip } from "@/lib/formatters";
 import { maskMicrochipInput } from "@/lib/masks";
-import { validateMicrochip, validateRequired } from "@/lib/validations";
+import { Microchip } from "../../../convex/domain/valueObjects";
+import { validateRequired } from "@/lib/validations";
 
 const STEPS = ["Identificação", "Características", "Saúde", "Foto", "Revisão"];
 
@@ -132,7 +134,7 @@ function DogFormContent({ isEdit, dogId, initial, initialMicrochip }: DogFormCon
   const { blocker, allowNavigation } = useDirtyFormGuard(isDirty);
   const markDirty = () => setIsDirty(true);
 
-  const microchipDigits = microchip.replace(/\D/g, "");
+  const microchipDigits = Microchip.normalize(microchip);
   const microchipCheck = useQuery(
     api.dogs.microchipExists,
     !isEdit && microchipDigits.length === 15 ? { microchip: microchipDigits } : "skip",
@@ -141,8 +143,9 @@ function DogFormContent({ isEdit, dogId, initial, initialMicrochip }: DogFormCon
 
   const canContinue = (() => {
     if (step === 0) {
+      const microchipError = microchip.trim() ? Microchip.validate(microchip) : null;
       const microchipOk =
-        isEdit || microchip.trim() === "" || (!validateMicrochip(microchip) && !microchipTaken);
+        isEdit || microchip.trim() === "" || (!microchipError && !microchipTaken);
       return !validateRequired(nome) && microchipOk;
     }
     if (step === 3) {
@@ -272,6 +275,9 @@ function DogFormContent({ isEdit, dogId, initial, initialMicrochip }: DogFormCon
                 <p className="text-sm text-muted-foreground">
                   Opcional — pode ser preenchido depois, quando o animal for chipado.
                 </p>
+              ) : null}
+              {microchip.trim() && Microchip.validate(microchip) ? (
+                <p className="text-sm text-destructive">{Microchip.validate(microchip)}</p>
               ) : null}
               {microchipTaken ? (
                 <p className="text-sm text-destructive">
@@ -412,7 +418,7 @@ function DogFormContent({ isEdit, dogId, initial, initialMicrochip }: DogFormCon
               {vacinasEmDia ? "Vacinas em dia" : "Vacinas pendentes"}
             </p>
             {fotoPreview ? (
-              <img
+              <FileImage
                 alt="Preview final"
                 className="size-40 min-h-40 min-w-40 rounded-xl border object-cover"
                 src={fotoPreview}

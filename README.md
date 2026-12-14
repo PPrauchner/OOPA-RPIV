@@ -105,6 +105,32 @@ processo. Ligado no deployment para poupar cota, ele faz a `OCR_SPACE_API_KEY`
 nunca ser lida e qualquer foto devolver o mesmo número — se ligar, desligue
 depois com `npx convex env remove OCR_PROVIDER`.
 
+**As specs autenticadas do Playwright** semeiam e entram no deployment do
+`.env.local`, então ele precisa:
+
+- das funções atuais (`npx convex dev` rodando ou rodado);
+- das variáveis do Convex Auth: `JWT_PRIVATE_KEY`, `JWKS` e `SITE_URL`;
+- de `E2E_SEED_ENABLED=true` (`npx convex env set E2E_SEED_ENABLED true`). É a
+  trava do `e2eSeed:reset`, que apaga as ONGs `e2e-*` e recria a conta de
+  teste — **nunca ligue em produção**.
+
+**Para testar à mão com duas ONGs**, rode o seed de desenvolvimento no seu
+deployment:
+
+```bash
+npx convex run devSeeds:seed '{"password": "uma-senha-sua"}'
+```
+
+Ele cria as ONGs `opaa-alegrete` e `patas-pelotas`, cada uma com equipe, cães,
+pessoas, ocorrências e catálogos próprios (bairros, tipos de ocorrência e
+modelos de permissão), e a conta `parceiro@dev.local`, com vínculo nas duas e
+permissões diferentes em cada. A equipe é `admin@opaa.dev.local`,
+`voluntario@opaa.dev.local`, `admin@patas.dev.local` e
+`voluntario@patas.dev.local`; todas as contas recebem a senha passada (sem ela,
+vale `BOOTSTRAP_ADMIN_PASSWORD` do deployment). Os nomes não se repetem entre as
+ONGs: qualquer nome da outra ONG na tela é vazamento. Rodar de novo só completa
+o que falta — não duplica nem apaga nada.
+
 Isto aqui é **desenvolvimento local**. Publicação em produção tem checklist
 próprio: [`docs/sistema/deploy-checklist.md`](docs/sistema/deploy-checklist.md).
 

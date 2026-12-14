@@ -1,3 +1,4 @@
+import { FileLink } from "@/components/PrivateFile";
 import { useConvex, useQuery } from "convex/react";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -228,14 +229,14 @@ export function ReportDetailPage() {
                               {celula.texto}
                             </Link>
                           ) : celula.href ? (
-                            <a
+                            <FileLink
                               className="underline"
                               href={celula.href}
                               rel="noreferrer"
                               target="_blank"
                             >
                               {celula.texto}
-                            </a>
+                            </FileLink>
                           ) : (
                             celula.texto
                           )}

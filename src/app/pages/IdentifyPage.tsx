@@ -18,6 +18,7 @@ import { getErrorMessage } from "@/lib/auth-errors";
 import { optimizeImageForOcr } from "@/lib/image-optimization";
 import { fileToBase64, normalizeOcrContentType } from "@/lib/ocr-client";
 import { maskMicrochipInput } from "@/lib/masks";
+import { Microchip } from "../../../convex/domain/valueObjects";
 
 type IdentifyStep = "idle" | "processing" | "confirm" | "searching";
 
@@ -60,11 +61,12 @@ export function IdentifyPage() {
 
   const handleManualSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const digits = manualChip.replace(/\D/g, "");
-    if (digits.length !== 15) {
-      setError("Informe os 15 dígitos do microchip.");
+    const chipError = Microchip.validate(manualChip);
+    if (chipError) {
+      setError(chipError);
       return;
     }
+    const digits = Microchip.normalize(manualChip);
     setConfirmChip(maskMicrochipInput(digits));
     setOcrWarning(null);
     setStep("confirm");

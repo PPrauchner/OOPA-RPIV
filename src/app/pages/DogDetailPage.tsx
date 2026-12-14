@@ -1,3 +1,4 @@
+import { FileImage } from "@/components/PrivateFile";
 import { useQuery } from "convex/react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -63,7 +64,7 @@ export function DogDetailPage() {
       <header className="flex flex-col gap-5">
         <div className="flex items-start gap-4 sm:gap-5">
           {dog.foto_perfil_url ? (
-            <img
+            <FileImage
               alt={`Foto de ${dog.nome}`}
               className="size-24 shrink-0 rounded-2xl border object-cover sm:size-32"
               src={dog.foto_perfil_url}

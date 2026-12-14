@@ -1,5 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { TWO_ORGANIZATIONS_STATE } from "./e2e/authState";
+
+// Specs autenticadas (`*.auth.spec.ts`) rodam num projeto só, depois do setup
+// que semeia a base: a ONG ativa é estado da conta no servidor, e quatro
+// viewports trocando a mesma conta em paralelo disputariam esse estado.
+const AUTHENTICATED_SPEC = /.*\.auth\.spec\.ts/;
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 30_000,
@@ -20,13 +27,31 @@ export default defineConfig({
   },
   projects: [
     {
+      name: "setup",
+      testMatch: /auth\.setup\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+      },
+    },
+    {
+      name: "authenticated",
+      testMatch: AUTHENTICATED_SPEC,
+      dependencies: ["setup"],
+      use: {
+        ...devices["Desktop Chrome"],
+        storageState: TWO_ORGANIZATIONS_STATE,
+      },
+    },
+    {
       name: "desktop-chrome",
+      testIgnore: AUTHENTICATED_SPEC,
       use: {
         ...devices["Desktop Chrome"],
       },
     },
     {
       name: "mobile-360",
+      testIgnore: AUTHENTICATED_SPEC,
       use: {
         browserName: "chromium",
         viewport: { width: 360, height: 740 },
@@ -36,6 +61,7 @@ export default defineConfig({
     },
     {
       name: "mobile-390",
+      testIgnore: AUTHENTICATED_SPEC,
       use: {
         browserName: "chromium",
         viewport: { width: 390, height: 844 },
@@ -45,6 +71,7 @@ export default defineConfig({
     },
     {
       name: "tablet-768",
+      testIgnore: AUTHENTICATED_SPEC,
       use: {
         browserName: "chromium",
         viewport: { width: 768, height: 1024 },

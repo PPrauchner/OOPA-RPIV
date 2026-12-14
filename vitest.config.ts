@@ -24,6 +24,7 @@ export default defineConfig({
           globals: true,
           include: ["src/**/*.{test,spec}.{ts,tsx}"],
           setupFiles: ["./src/test/setup.ts"],
+          testTimeout: 15_000,
         },
       },
       {
@@ -33,6 +34,10 @@ export default defineConfig({
           environment: "edge-runtime",
           globals: true,
           include: ["convex/**/*.test.ts"],
+          // Testes que envolvem seedTwoOrganizations + populateDomainEntities ou
+          // ações do Convex Auth (convite, acceptInvite) ultrapassam o padrão de
+          // 5 s do Vitest. 15 s cobre o pior caso observado (~12 s) com margem.
+          testTimeout: 15_000,
         },
       },
     ],

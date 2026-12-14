@@ -31,6 +31,12 @@ const occurrenceTypeOptionValidator = v.object({
   gravidade_padrao: severityValidator,
 });
 
+/**
+ * `occurrences.rectify` acha o tipo de retificação pelo nome. Renomear esse
+ * tipo, ou dar o nome dele a outro, quebraria a retificação da ONG.
+ */
+const RECTIFICATION_TYPE_NAME = "Correção/Retificação";
+
 function normalizeNome(nome: string): string {
   return nome.trim().replace(/\s+/g, " ");
 }
@@ -185,6 +191,10 @@ export const update = orgMutation({
     const nome = normalizeNome(args.nome);
     if (!nome) {
       throw validationError("Nome do tipo obrigatório.");
+    }
+
+    if (type.nome === RECTIFICATION_TYPE_NAME && nome !== RECTIFICATION_TYPE_NAME) {
+      throw validationError("O tipo de retificação não pode ser renomeado.");
     }
 
     const duplicate = (

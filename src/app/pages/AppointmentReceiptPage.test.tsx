@@ -80,6 +80,32 @@ describe("AppointmentReceiptPage", () => {
     expect(screen.getAllByText("R$ 80,00").length).toBeGreaterThanOrEqual(1);
   });
 
+  it("emite com os dados da ONG emissora e avisa se a ficha ainda nao foi revisada", () => {
+    mockUseQuery
+      .mockReset()
+      .mockReturnValueOnce(appointment)
+      .mockReturnValueOnce({
+        ...organization,
+        _id: null,
+        razao_social: "Patinhas do Sul",
+        nome_fantasia: undefined,
+        cnpj: "11444777000161",
+      });
+
+    renderPage();
+
+    expect(screen.getByText("Patinhas do Sul")).toBeInTheDocument();
+    expect(screen.getByText("CNPJ: 11.444.777/0001-61")).toBeInTheDocument();
+    expect(screen.getByText(/ainda não foram revisados/i)).toBeInTheDocument();
+  });
+
+  it("ficha revisada nao exibe aviso", () => {
+    renderPage();
+
+    expect(screen.queryByText(/ainda não foram revisados/i)).not.toBeInTheDocument();
+    expect(screen.getByText("CNPJ: 11.222.333/0001-81")).toBeInTheDocument();
+  });
+
   it("aciona a impressão do navegador", async () => {
     const user = userEvent.setup();
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined);
