@@ -1,5 +1,7 @@
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { validationError } from "../../errors";
 import { Address } from "../valueObjects/Address";
+import { Cep } from "../valueObjects/Cep";
 import { Cpf } from "../valueObjects/Cpf";
 import { Email } from "../valueObjects/Email";
 import { Phone } from "../valueObjects/Phone";
@@ -18,7 +20,18 @@ export type OccurrenceWithSeverity = {
   atribuivel_a_pessoa?: boolean;
 };
 
-export type PersonProps = {
+type SystemField = "_id" | "_creationTime";
+type ControlField =
+  | "organization_id"
+  | "criado_em"
+  | "criado_por"
+  | "atualizado_em"
+  | "atualizado_por";
+
+export type PersonDocument = Omit<Doc<"people">, SystemField | ControlField>;
+export type PersonInput = PersonDocument;
+
+type PersonProps = {
   nomeCompleto: string;
   cpf?: Cpf;
   rg?: Rg;
@@ -28,24 +41,7 @@ export type PersonProps = {
   bairroId?: Id<"bairros">;
   dataNascimento?: number;
   dataCadastroCadunico?: number;
-  papeis?: string[];
-  observacoes?: string;
-};
-
-export type PersonDocument = {
-  nome_completo: string;
-  cpf?: string;
-  rg?: string;
-  telefone?: string;
-  email?: string;
-  endereco_logradouro?: string;
-  endereco_numero?: string;
-  endereco_complemento?: string;
-  endereco_cep?: string;
-  bairro_id?: Id<"bairros">;
-  data_nascimento?: number;
-  data_cadastro_cadunico?: number;
-  papeis?: string[];
+  papeis?: PersonDocument["papeis"];
   observacoes?: string;
 };
 
@@ -79,7 +75,7 @@ export class Person {
   private _bairroId?: Id<"bairros">;
   private _dataNascimento?: number;
   private _dataCadastroCadunico?: number;
-  private _papeis: string[];
+  private _papeis: NonNullable<PersonDocument["papeis"]>;
   private _observacoes?: string;
 
   public constructor(props: PersonProps) {
@@ -96,21 +92,54 @@ export class Person {
     this._observacoes = props.observacoes?.trim() || undefined;
   }
 
+  /** Cria uma pessoa nova, validando presença e formato na ordem original. */
+  public static create(input: PersonInput): Person {
+    const nomeCompleto = input.nome_completo.trim();
+    if (!nomeCompleto) {
+      throw validationError("Nome completo obrigatório.");
+    }
+
+    const cpf = input.cpf?.trim() ? Cpf.create(input.cpf) : undefined;
+    const rg = input.rg?.trim() ? Rg.create(input.rg) : undefined;
+    const phone = input.telefone?.trim() ? Phone.create(input.telefone) : undefined;
+    const email = input.email?.trim() ? Email.create(input.email) : undefined;
+    const cep = input.endereco_cep?.trim() ? Cep.create(input.endereco_cep) : undefined;
+
+    return new Person({
+      nomeCompleto,
+      cpf,
+      rg,
+      phone,
+      email,
+      address: Address.create({
+        logradouro: input.endereco_logradouro,
+        numero: input.endereco_numero,
+        complemento: input.endereco_complemento,
+        cep,
+      }),
+      bairroId: input.bairro_id,
+      dataNascimento: input.data_nascimento,
+      dataCadastroCadunico: input.data_cadastro_cadunico,
+      papeis: input.papeis,
+      observacoes: input.observacoes,
+    });
+  }
+
   /**
    * Constrói a entidade a partir de documento do banco de dados (persistência plana).
    */
   public static fromDocument(doc: PersonDocument): Person {
     return new Person({
       nomeCompleto: doc.nome_completo,
-      cpf: doc.cpf ? Cpf.create(doc.cpf) : undefined,
-      rg: doc.rg ? Rg.create(doc.rg) : undefined,
-      phone: doc.telefone ? Phone.create(doc.telefone) : undefined,
-      email: doc.email ? Email.create(doc.email) : undefined,
-      address: Address.fromFlatFields({
-        endereco_logradouro: doc.endereco_logradouro,
-        endereco_numero: doc.endereco_numero,
-        endereco_complemento: doc.endereco_complemento,
-        endereco_cep: doc.endereco_cep,
+      cpf: doc.cpf ? Cpf.fromPersisted(doc.cpf) : undefined,
+      rg: doc.rg ? Rg.fromPersisted(doc.rg) : undefined,
+      phone: doc.telefone ? Phone.fromPersisted(doc.telefone) : undefined,
+      email: doc.email ? Email.fromPersisted(doc.email) : undefined,
+      address: Address.create({
+        logradouro: doc.endereco_logradouro,
+        numero: doc.endereco_numero,
+        complemento: doc.endereco_complemento,
+        cep: doc.endereco_cep ? Cep.fromPersisted(doc.endereco_cep) : undefined,
       }),
       bairroId: doc.bairro_id,
       dataNascimento: doc.data_nascimento,
@@ -125,19 +154,23 @@ export class Person {
    */
   public toDocument(): PersonDocument {
     const flatAddress = this._address.toFlatFields();
-    return {
+    const document = {
       nome_completo: this._nomeCompleto,
       cpf: this._cpf?.value,
       rg: this._rg?.value,
       telefone: this._phone?.value,
       email: this._email?.value,
-      ...flatAddress,
+      endereco_logradouro: flatAddress.endereco_logradouro,
+      endereco_numero: flatAddress.endereco_numero,
+      endereco_complemento: flatAddress.endereco_complemento,
+      endereco_cep: flatAddress.endereco_cep,
       bairro_id: this._bairroId,
       data_nascimento: this._dataNascimento,
       data_cadastro_cadunico: this._dataCadastroCadunico,
       papeis: [...this._papeis],
       observacoes: this._observacoes,
-    };
+    } satisfies Record<keyof PersonDocument, unknown>;
+    return document;
   }
 
   /**
@@ -162,7 +195,9 @@ export class Person {
   /**
    * Calcula o nível de alerta com base nas ocorrências atribuíveis à pessoa.
    */
-  public alertLevel(occurrences: readonly OccurrenceWithSeverity[]): PersonAlertSummary {
+  public alertLevel(
+    occurrences: readonly OccurrenceWithSeverity[],
+  ): PersonAlertSummary {
     const attributable = occurrences.filter(
       (occurrence) => occurrence.atribuivel_a_pessoa !== false,
     );
@@ -215,7 +250,7 @@ export class Person {
     return this._dataCadastroCadunico;
   }
 
-  public get papeis(): readonly string[] {
+  public get papeis(): Readonly<NonNullable<PersonDocument["papeis"]>> {
     return this._papeis;
   }
 

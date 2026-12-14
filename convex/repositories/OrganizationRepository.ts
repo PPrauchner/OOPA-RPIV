@@ -1,11 +1,11 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type { DatabaseReader, DatabaseWriter } from "../_generated/server";
 import { Organization, type OrganizationDocument } from "../domain/entities/Organization";
 import type { OrganizationProfile } from "../domain/entities/OrganizationProfile";
 import type { OrganizationLookup } from "../domain/repositories/OrganizationLookup";
 import type { OrganizationWriter } from "../domain/repositories/OrganizationWriter";
 import { Cnpj } from "../domain/valueObjects/Cnpj";
 import { Slug } from "../domain/valueObjects/Slug";
+import { type DbReader, type DbWriter, requireWriter } from "./database";
 
 /**
  * Projeção para a listagem do console da plataforma: os campos de domínio e os
@@ -49,9 +49,9 @@ export type OrganizationProfileSummary = {
  * quando a plataforma só suspende a ONG.
  */
 export class OrganizationRepository implements OrganizationWriter, OrganizationLookup {
-  private readonly db: DatabaseReader | DatabaseWriter;
+  private readonly db: DbReader | DbWriter;
 
-  constructor(db: DatabaseReader | DatabaseWriter) {
+  constructor(db: DbReader | DbWriter) {
     this.db = db;
   }
 
@@ -114,7 +114,8 @@ export class OrganizationRepository implements OrganizationWriter, OrganizationL
   }
 
   async save(organization: Organization, actorId?: Id<"users">): Promise<Id<"organizations">> {
-    const id = await this.writer().insert("organizations", {
+    const writer = requireWriter(this.db, "OrganizationRepository");
+    const id = await writer.insert("organizations", {
       ...organization.toDocument(),
       criado_em: Date.now(),
       criado_por: actorId,
@@ -130,9 +131,10 @@ export class OrganizationRepository implements OrganizationWriter, OrganizationL
     if (!id) {
       throw new Error("OrganizationRepository.update recebeu uma ONG que nunca foi gravada.");
     }
+    const writer = requireWriter(this.db, "OrganizationRepository");
     const changes = organization.changes();
     if (changes.organization) {
-      await this.writer().patch(id, {
+      await writer.patch(id, {
         ...organization.toDocument(),
         atualizado_em: Date.now(),
         atualizado_por: actorId,
@@ -143,13 +145,32 @@ export class OrganizationRepository implements OrganizationWriter, OrganizationL
     }
   }
 
+  /**
+   * Grava só a situação. Suspender e reativar não mexem em slug nem CNPJ, então
+   * não passam pelas regras de unicidade nem regravam a linha inteira: uma ONG
+   * antiga com CNPJ repetido continua podendo ser suspensa e reativada.
+   */
+  async updateStatus(organization: Organization, actorId?: Id<"users">): Promise<void> {
+    const id = organization.id;
+    if (!id) {
+      throw new Error(
+        "OrganizationRepository.updateStatus recebeu uma ONG que nunca foi gravada.",
+      );
+    }
+    await requireWriter(this.db, "OrganizationRepository").patch(id, {
+      situacao: organization.situacao,
+      atualizado_em: Date.now(),
+      atualizado_por: actorId,
+    });
+  }
+
   /** Atalho para seeds e testes que mudam um campo sem passar pela entidade. */
   async patchFields(
     id: Id<"organizations">,
     patch: OrganizationPatch,
     actorId?: Id<"users">,
   ): Promise<void> {
-    await this.writer().patch(id, {
+    await requireWriter(this.db, "OrganizationRepository").patch(id, {
       ...patch,
       atualizado_em: Date.now(),
       atualizado_por: actorId,
@@ -171,6 +192,7 @@ export class OrganizationRepository implements OrganizationWriter, OrganizationL
     profile: OrganizationProfile,
     actorId?: Id<"users">,
   ): Promise<void> {
+    const writer = requireWriter(this.db, "OrganizationRepository");
     const payload = {
       organization_id: organizationId,
       ...profile.toDocument(),
@@ -179,16 +201,9 @@ export class OrganizationRepository implements OrganizationWriter, OrganizationL
     };
     const existing = await this.findProfileDocument(organizationId);
     if (existing) {
-      await this.writer().patch(existing._id, payload);
+      await writer.patch(existing._id, payload);
       return;
     }
-    await this.writer().insert("organization_settings", payload);
-  }
-
-  private writer(): DatabaseWriter {
-    if (!("insert" in this.db)) {
-      throw new Error("OrganizationRepository aberto só para leitura: quem chamou é uma query.");
-    }
-    return this.db;
+    await writer.insert("organization_settings", payload);
   }
 }
