@@ -28,7 +28,10 @@ function setup(found: { bairro?: boolean; dog?: boolean; person?: boolean } = {}
       dogExists: vi.fn(() => Promise.resolve(found.dog ?? true)),
       personExists: vi.fn(() => Promise.resolve(found.person ?? true)),
     },
-    { isActive: vi.fn(() => Promise.resolve(found.bairro ?? true)) },
+    {
+      findById: vi.fn(() => Promise.resolve(null)),
+      isActive: vi.fn(() => Promise.resolve(found.bairro ?? true)),
+    },
     next,
   );
   return { validator, next };

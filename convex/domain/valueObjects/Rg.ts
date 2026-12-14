@@ -46,6 +46,11 @@ export class Rg {
     return new Rg(Rg.normalize(raw));
   }
 
+  /** Reidrata um valor gravado sem aplicar novamente as regras de criação. */
+  public static fromPersisted(this: void, value: string): Rg {
+    return new Rg(value);
+  }
+
   /**
    * Valor normalizado, formato persistido.
    */

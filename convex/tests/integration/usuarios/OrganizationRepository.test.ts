@@ -1,12 +1,15 @@
-/// <reference types="vite/client" />
+import { defineTestModules } from "../../support/testModules";
+
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 
-import { Organization } from "../domain/entities/Organization";
-import schema from "../schema";
-import { OrganizationRepository } from "./OrganizationRepository";
+import { Organization } from "../../../domain/entities/Organization";
+import { OrganizationRepository } from "../../../repositories/OrganizationRepository";
+import schema from "../../../schema";
 
-const modules = import.meta.glob("../**/*.ts");
+const modules = defineTestModules(
+  import.meta.glob(["../../../**/*.ts", "!../../../tests/**/*.test.ts"]),
+);
 
 const newOrganization = () =>
   Organization.create({

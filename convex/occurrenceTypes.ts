@@ -12,6 +12,7 @@ import {
   categoryPermissionLabel,
 } from "./lib/occurrences";
 import { hasPermission } from "./permissions";
+import { RECTIFICATION_TYPE_NAME } from "./lib/occurrenceTypeNames";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
 import { OccurrenceTypeRepository } from "./repositories/OccurrenceTypeRepository";
 
@@ -86,7 +87,7 @@ export const availableForCreate = orgQuery({
       .filter(
         (type) =>
           type.ativo &&
-          type.nome !== OccurrenceType.RECTIFICATION_NAME &&
+          type.nome !== RECTIFICATION_TYPE_NAME &&
           canCreateOccurrenceCategory(actor.permissions, type.categoria),
       )
       .sort((left, right) => left.nome.localeCompare(right.nome, "pt-BR"))

@@ -5,7 +5,6 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
 import { Occurrence } from "./domain/entities/Occurrence";
-import { OccurrenceType } from "./domain/entities/OccurrenceType";
 import type { DogWriter } from "./domain/repositories/DogWriter";
 import type { OccurrenceWriter } from "./domain/repositories/OccurrenceWriter";
 import { OccurrenceEffectOnDog } from "./domain/services/OccurrenceEffectOnDog";
@@ -26,6 +25,7 @@ import {
   type OccurrenceCategory,
 } from "./lib/occurrences";
 import { notifyLegalOccurrence } from "./lib/notifications";
+import { RECTIFICATION_TYPE_NAME } from "./lib/occurrenceTypeNames";
 import { normalizePaginationOpts } from "./lib/pagination";
 import { filterPersonSnapshotForViewer } from "./lib/people";
 import { validateImageStorage } from "./lib/storage";
@@ -290,11 +290,11 @@ export const rectify = orgMutation({
     const rectificationType = await requireOccurrenceTypeByName(
       ctx,
       organizationId,
-      OccurrenceType.RECTIFICATION_NAME,
+      RECTIFICATION_TYPE_NAME,
     );
     if (!rectificationType.ativo) {
       throw validationError(
-        'O tipo "Correção/Retificação" está inativo. Reative-o em Configurações para registrar retificações.',
+        `O tipo "${RECTIFICATION_TYPE_NAME}" está inativo. Reative-o em Configurações para registrar retificações.`,
       );
     }
 
@@ -374,7 +374,7 @@ export const get = orgQuery({
     const rectifications = await occurrences.listRectifications(loaded._id);
 
     const can_rectify =
-      type.nome !== OccurrenceType.RECTIFICATION_NAME &&
+      type.nome !== RECTIFICATION_TYPE_NAME &&
       canCreateOccurrenceCategory(actor.permissions, "outro");
 
     const adoption_payload = loaded.adoption_payload

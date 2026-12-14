@@ -1,11 +1,11 @@
-/// <reference types="vite/client" />
+import { defineTestModules } from "../../support/testModules";
+
 import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 
 import { api } from "../../../_generated/api";
 import schema from "../../../schema";
 import { asUser, ensureSeeds, seedAdmin } from "../../support/testHelpers";
-import { defineTestModules } from "../../support/testModules";
 
 const modules = defineTestModules(
   import.meta.glob(["../../../**/*.ts", "!../../../tests/**/*.test.ts"]),

@@ -1,5 +1,9 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import { validationError } from "../../errors";
+import {
+  isReservedOccurrenceTypeName,
+  RECTIFICATION_TYPE_NAME,
+} from "../shared/occurrenceTypeNames";
 
 type SystemField = "_id" | "_creationTime";
 type ControlField =
@@ -31,7 +35,7 @@ export class OccurrenceType {
    * A retificação acha o tipo dela pelo nome. Renomear esse tipo quebraria a
    * retificação da ONG.
    */
-  public static readonly RECTIFICATION_NAME = "Correção/Retificação";
+  public static readonly RECTIFICATION_NAME = RECTIFICATION_TYPE_NAME;
 
   private document: OccurrenceTypeDocument;
   private readonly _id: Id<"occurrence_types"> | undefined;
@@ -43,8 +47,12 @@ export class OccurrenceType {
 
   /** Tipo novo, já ativo. */
   public static create(input: OccurrenceTypeSettings & { nome: string }): OccurrenceType {
+    const nome = OccurrenceType.requireName(input.nome);
+    if (isReservedOccurrenceTypeName(nome)) {
+      throw validationError(`O nome "${nome}" é reservado pelo sistema.`);
+    }
     return new OccurrenceType({
-      nome: OccurrenceType.requireName(input.nome),
+      nome,
       categoria: input.categoria,
       requer_foto: input.requer_foto,
       gravidade_padrao: input.gravidade_padrao,
@@ -73,13 +81,27 @@ export class OccurrenceType {
 
   public rename(nome: string): void {
     const normalized = OccurrenceType.requireName(nome);
-    if (this.isRectification && normalized !== OccurrenceType.RECTIFICATION_NAME) {
-      throw validationError("O tipo de retificação não pode ser renomeado.");
+    if (isReservedOccurrenceTypeName(this.document.nome)) {
+      if (normalized !== this.document.nome) {
+        throw validationError(
+          `O tipo "${this.document.nome}" é usado pelo sistema e não pode ser renomeado.`,
+        );
+      }
+    } else if (isReservedOccurrenceTypeName(normalized)) {
+      throw validationError(`O nome "${normalized}" é reservado pelo sistema.`);
     }
     this.document = { ...this.document, nome: normalized };
   }
 
   public configure(settings: OccurrenceTypeSettings): void {
+    if (
+      isReservedOccurrenceTypeName(this.document.nome) &&
+      settings.categoria !== this.document.categoria
+    ) {
+      throw validationError(
+        `A categoria do tipo "${this.document.nome}" é usada pelo sistema e não pode ser alterada.`,
+      );
+    }
     this.document = {
       ...this.document,
       categoria: settings.categoria,

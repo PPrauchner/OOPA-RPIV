@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { MemoryRouter } from "react-router-dom";
 
 import { OccurrenceTypesSettingsPage } from "@/app/pages/OccurrenceTypesSettingsPage";
@@ -17,7 +18,8 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 vi.mock("convex/react", () => ({
   useQuery: (): ReturnType<typeof mockUseQuery> => mockUseQuery(),
-  useMutation: (): ReturnType<typeof mockUseMutation> => mockUseMutation(),
+  useMutation: (ref: FunctionReference<"mutation">): ReturnType<typeof mockUseMutation> =>
+    mockUseMutation(ref),
 }));
 
 const CASTRACAO = {
@@ -54,14 +56,16 @@ describe("OccurrenceTypesSettingsPage", () => {
     mockCreateType.mockReset().mockResolvedValue("type3");
     mockUpdateType.mockReset().mockResolvedValue(null);
     mockSetActive.mockReset().mockResolvedValue(null);
-    // Mesma ordem dos useMutation na página: create, update, setActive.
-    let call = 0;
-    mockUseMutation.mockImplementation(() => {
-      call += 1;
-      const index = call % 3;
-      if (index === 1) return mockCreateType;
-      if (index === 2) return mockUpdateType;
-      return mockSetActive;
+    // Escolhe a mutação pela referência, não pela ordem dos hooks na página.
+    const mutations: Record<string, typeof mockCreateType> = {
+      "occurrenceTypes:create": mockCreateType,
+      "occurrenceTypes:update": mockUpdateType,
+      "occurrenceTypes:setActive": mockSetActive,
+    };
+    mockUseMutation.mockImplementation((ref: FunctionReference<"mutation">) => {
+      const mutation = mutations[getFunctionName(ref)];
+      if (!mutation) throw new Error(`useMutation inesperado: ${getFunctionName(ref)}`);
+      return mutation;
     });
     mockUseQuery.mockReturnValue([CASTRACAO, RETIFICACAO]);
     mockUsePermissions.mockReturnValue({ can: () => true });
@@ -110,12 +114,36 @@ describe("OccurrenceTypesSettingsPage", () => {
     expect(mockUpdateType).not.toHaveBeenCalled();
   });
 
-  it("não oferece editar o tipo de retificação", () => {
+  it("tipo usado pelo sistema: edita gravidade, com nome e categoria travados", async () => {
+    const user = userEvent.setup();
     renderPage();
 
+    await user.click(screen.getByRole("button", { name: "Editar Correção/Retificação" }));
+    expect(screen.getByLabelText("Nome")).toBeDisabled();
+    expect(screen.getByLabelText("Categoria")).toBeDisabled();
     expect(
-      screen.queryByRole("button", { name: "Editar Correção/Retificação" }),
-    ).not.toBeInTheDocument();
+      screen.getByText("Este tipo é usado pelo sistema: nome e categoria não podem ser alterados."),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Gravidade padrao"), "media");
+    await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+
+    expect(mockUpdateType).toHaveBeenCalledWith({
+      occurrenceTypeId: "type2",
+      nome: "Correção/Retificação",
+      categoria: "outro",
+      requer_foto: false,
+      gravidade_padrao: "media",
+    });
+  });
+
+  it("tipo comum continua com nome e categoria editáveis", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole("button", { name: "Editar Castração" }));
+    expect(screen.getByLabelText("Nome")).toBeEnabled();
+    expect(screen.getByLabelText("Categoria")).toBeEnabled();
   });
 
   it("desativa um tipo", async () => {

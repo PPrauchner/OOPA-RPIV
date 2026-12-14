@@ -28,12 +28,29 @@ describe("OccurrenceType", () => {
     expect(() => OccurrenceType.create(input).rename(" ")).toThrow("Nome do tipo obrigatório.");
   });
 
-  it("não deixa renomear o tipo de retificação", () => {
-    const type = OccurrenceType.create({ ...input, nome: OccurrenceType.RECTIFICATION_NAME });
+  it("não deixa renomear nem trocar a categoria de tipos reservados", () => {
+    const type = OccurrenceType.fromDocument({
+      ...input,
+      categoria: "outro",
+      nome: OccurrenceType.RECTIFICATION_NAME,
+      ativo: true,
+    });
 
-    expect(() => type.rename("Outro nome")).toThrow("O tipo de retificação não pode ser renomeado.");
+    expect(() => type.rename("Outro nome")).toThrow(
+      /Correção\/Retificação.{0,4} é usado pelo sistema e não pode ser renomeado/,
+    );
+    expect(() =>
+      type.configure({
+        categoria: "rotina",
+        requer_foto: false,
+        gravidade_padrao: "info",
+      }),
+    ).toThrow(/categoria do tipo .{0,4}Correção\/Retificação.{0,4} é usada pelo sistema/);
     expect(type.nome).toBe(OccurrenceType.RECTIFICATION_NAME);
     expect(() => type.rename(OccurrenceType.RECTIFICATION_NAME)).not.toThrow();
+    expect(() =>
+      OccurrenceType.create({ ...input, nome: "Adoção" }),
+    ).toThrow(/Adoção.{0,4} é reservado pelo sistema/);
   });
 
   it("setActive diz se houve mudança", () => {

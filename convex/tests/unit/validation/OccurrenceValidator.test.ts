@@ -48,7 +48,10 @@ function lookups(
       dogExists: vi.fn(() => Promise.resolve(found.dog ?? true)),
       personExists: vi.fn(() => Promise.resolve(found.person ?? true)),
     },
-    bairros: { isActive: vi.fn(() => Promise.resolve(found.bairro ?? true)) },
+    bairros: {
+      findById: vi.fn(() => Promise.resolve(null)),
+      isActive: vi.fn(() => Promise.resolve(found.bairro ?? true)),
+    },
   };
 }
 

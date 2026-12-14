@@ -187,14 +187,11 @@ export const suspendOrganization = mutation({
     if (!organization) {
       throw notFound("Organização");
     }
-    // A regra "não suspender o que já está suspenso" é da entidade.
+    // A regra "não suspender o que já está suspenso" é da entidade. Troca de
+    // situação não muda slug nem CNPJ: vai direto ao repository, sem as regras
+    // de unicidade do validator.
     organization.suspend();
-    const writer: OrganizationWriter = new OrganizationValidator(
-      repository,
-      new BairroRepository(ctx.db),
-      repository,
-    );
-    await writer.update(organization, actor._id);
+    await repository.updateStatus(organization, actor._id);
     return null;
   },
 });
@@ -502,12 +499,7 @@ export const reactivateOrganization = mutation({
       throw notFound("Organização");
     }
     organization.reactivate();
-    const writer: OrganizationWriter = new OrganizationValidator(
-      repository,
-      new BairroRepository(ctx.db),
-      repository,
-    );
-    await writer.update(organization, actor._id);
+    await repository.updateStatus(organization, actor._id);
     return null;
   },
 });

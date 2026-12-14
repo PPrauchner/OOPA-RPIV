@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { Id } from "../../../_generated/dataModel";
 import { Address, Cpf, Email, Phone, Rg } from "../../../domain/valueObjects";
-import { Person } from "../../../domain/entities/Person";
+import { Person, type PersonDocument } from "../../../domain/entities/Person";
 
 describe("Entidade Person", () => {
-  const sampleDoc = {
+  const sampleDoc: PersonDocument = {
     nome_completo: "Maria da Silva",
     cpf: "52998224725",
     rg: "123456789",
@@ -38,6 +38,15 @@ describe("Entidade Person", () => {
     expect(exported).toEqual(sampleDoc);
   });
 
+  it("lê CPF persistido antigo sem aplicar a validação atual", () => {
+    expect(() =>
+      Person.fromDocument({
+        ...sampleDoc,
+        cpf: "12345678901",
+      }),
+    ).not.toThrow();
+  });
+
   it("gera snapshot congelado para ocorrências", () => {
     const person = Person.fromDocument(sampleDoc);
     const snap = person.snapshot("Centro");
@@ -68,10 +77,7 @@ describe("Entidade Person", () => {
     });
 
     it("retorna 'none' quando só há ocorrências baixas ou informativas", () => {
-      const alert = person.alertLevel([
-        { gravidade: "baixa" },
-        { gravidade: "info" },
-      ]);
+      const alert = person.alertLevel([{ gravidade: "baixa" }, { gravidade: "info" }]);
       expect(alert.level).toBe("none");
     });
 
@@ -87,10 +93,7 @@ describe("Entidade Person", () => {
     });
 
     it("retorna 'red' quando há pelo menos uma ocorrência alta", () => {
-      const alert = person.alertLevel([
-        { gravidade: "media" },
-        { gravidade: "alta" },
-      ]);
+      const alert = person.alertLevel([{ gravidade: "media" }, { gravidade: "alta" }]);
       expect(alert.level).toBe("red");
       expect(alert.altaCount).toBe(1);
       expect(alert.mediaCount).toBe(1);
