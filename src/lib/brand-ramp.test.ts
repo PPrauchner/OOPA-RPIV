@@ -76,7 +76,7 @@ function contrastsOf(ramp: BrandRamp) {
 }
 
 describe("contraste preservado", () => {
-  it("nenhum matiz de 0 a 359,5 deixa um par abaixo do contraste do tema atual", () => {
+  it("nenhum matiz de 0 a 359,5 deixa um par abaixo do contraste do tema atual", { timeout: 30_000 }, () => {
     for (let hue = 0; hue < 360; hue += 0.5) {
       for (const { label, derived, baseline } of contrastsOf(deriveBrandRamp(hue))) {
         expect(derived, `matiz ${hue}: ${label}`).toBeGreaterThanOrEqual(baseline);

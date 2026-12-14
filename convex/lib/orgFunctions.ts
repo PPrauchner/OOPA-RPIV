@@ -36,15 +36,14 @@
  *   ONG resolvida: usar o builder nelas seria circular.
  * - **Portal público** (`convex/publicReports.ts`, `convex/bairros.ts`): o
  *   formulário de denúncia em `/o/{slug}/denuncia` não exige login —
- *   `createUploadUrl`, `create`, `portalStatus`, `publicBrand` e `listPublicOptions` resolvem a
- *   ONG pelo slug da rota (`resolvePublicOrganization`, ver
- *   `convex/lib/organizations.ts`), não por um vínculo autenticado.
+ *   `createUploadUrl`, `create`, `portalStatus`, `publicBrand` e
+ *   `listPublicOptions` resolvem a ONG pelo slug da rota
+ *   (`resolvePublicOrganization`, ver `convex/lib/organizations.ts`),
+ *   não por um vínculo autenticado.
  * - **Console da plataforma** (`convex/platform.ts`): `listOrganizations`,
  *   `createOrganization`, `suspendOrganization` e `reactivateOrganization`,
  *   operados pelo administrador da plataforma, que não tem vínculo de domínio
  *   (issues #26 e #29). Cada uma exige `requirePlatformAdmin`.
- * - **Seed de desenvolvimento** (`convex/devSeeds.ts`): `seedDev` cria a ONG e
- *   os bairros de teste manual no navegador, antes de existir conta ou vínculo.
  *
  * ## Builders internos e actions
  *
@@ -53,7 +52,7 @@
  * recebem a ONG explícita de quem os chama, e cada arquivo declara o motivo no
  * import: cron (`adoptionFollowups.runDaily`), provisionamento
  * (`seeds.provisionOrganization`/`runInitialSeeds`/`syncBairros`), bootstrap
- * de desenvolvimento (`bootstrap.ts`), auditoria vinda de actions
+ * e seed de desenvolvimento (`bootstrap.ts`, `devSeeds.ts`), auditoria vinda de actions
  * (`audit.recordAuditInternal`), OCR (`ocrInternals.ts`), convite, reset e a
  * migração de contas legadas (`users.ts`) e a autorização da leitura de nota
  * fiscal (`appointments.authorizeNotaFiscalParse`).
@@ -69,7 +68,11 @@
  * consumidor previsto é a marca por ONG (#31/#33); até lá, ninguém paga nada
  * por ele estar disponível.
  */
-import { customCtx, customMutation, customQuery } from "convex-helpers/server/customFunctions";
+import {
+  customCtx,
+  customMutation,
+  customQuery,
+} from "convex-helpers/server/customFunctions";
 import type { CustomCtx } from "convex-helpers/server/customFunctions";
 
 import { getCurrentUser, requireSessionOrg } from "./auth";
@@ -97,7 +100,8 @@ async function resolveOrgContext(ctx: QueryCtx | MutationCtx) {
 export const orgQuery = customQuery(
   query,
   customCtx(async (ctx) => {
-    const { user, membership, organization, organizationId } = await resolveOrgContext(ctx);
+    const { user, membership, organization, organizationId } =
+      await resolveOrgContext(ctx);
     return {
       user,
       membership,
@@ -111,7 +115,8 @@ export const orgQuery = customQuery(
 export const orgMutation = customMutation(
   mutation,
   customCtx(async (ctx) => {
-    const { user, membership, organization, organizationId } = await resolveOrgContext(ctx);
+    const { user, membership, organization, organizationId } =
+      await resolveOrgContext(ctx);
     return {
       user,
       membership,

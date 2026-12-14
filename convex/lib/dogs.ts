@@ -5,26 +5,10 @@ import {
   dogSizeValidator,
   dogSpeciesValidator,
   dogStatusValidator,
-  isValidMicrochip,
-  normalizeMicrochip,
 } from "../domainValidators";
-import { validationError } from "../errors";
 import { hasPermission } from "../permissions";
 
 export const GRAVE_OCCURRENCE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
-
-export const dogFieldsValidator = {
-  microchip: (value: string) => normalizeMicrochip(value),
-  nome: (value: string) => value.trim(),
-};
-
-export function assertValidMicrochip(value: string): string {
-  const microchip = normalizeMicrochip(value);
-  if (!isValidMicrochip(microchip)) {
-    throw validationError("Microchip deve ter exatamente 15 dígitos numéricos.");
-  }
-  return microchip;
-}
 
 export async function dogHasRecentGraveOccurrence(
   ctx: Pick<QueryCtx, "db">,
