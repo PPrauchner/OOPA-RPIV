@@ -32,7 +32,7 @@ export const HISTORY_AFFECTING_TYPE_NAMES = new Set([
   "Devolução a ONG",
   "Transferência de Tutor",
   "Abandono Suspeito",
-  "Obito",
+  "Óbito",
   "Fuga Confirmada",
 ]);
 
