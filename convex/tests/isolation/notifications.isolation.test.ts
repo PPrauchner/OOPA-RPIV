@@ -1,17 +1,20 @@
-/// <reference types="vite/client" />
+import { defineTestModules } from "../support/testModules";
+
 import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 
-import { api } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
-import { assertIsolationContract, type Probe } from "./isolationContract";
-import { insertMembership } from "./lib/memberships";
-import { insertNotification } from "./lib/notifications";
-import { asUser, seedTwoOrganizations, type ConvexTestClient } from "./testHelpers";
-import schema from "./schema";
+import { api } from "../../_generated/api";
+import type { Id } from "../../_generated/dataModel";
+import type { MutationCtx } from "../../_generated/server";
+import { assertIsolationContract, type Probe } from "../../isolationContract";
+import { insertMembership } from "../../lib/memberships";
+import { insertNotification } from "../../lib/notifications";
+import schema from "../../schema";
+import { asUser, seedTwoOrganizations, type ConvexTestClient } from "../support/testHelpers";
 
-const modules = import.meta.glob("./**/*.ts");
+const modules = defineTestModules(
+  import.meta.glob(["../../**/*.ts", "!../../tests/**/*.test.ts"]),
+);
 
 /**
  * Notificações por ONG (issue #50).
