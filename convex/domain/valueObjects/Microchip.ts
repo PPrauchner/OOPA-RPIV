@@ -38,6 +38,11 @@ export class Microchip {
     return new Microchip(Microchip.normalize(raw));
   }
 
+  /** Reidrata um valor gravado sem aplicar novamente as regras de criação. */
+  public static fromPersisted(this: void, value: string): Microchip {
+    return new Microchip(value);
+  }
+
   public get value(): string {
     return this.normalizedValue;
   }

@@ -7,6 +7,7 @@ import {
   dogStatusValidator,
 } from "../domainValidators";
 import { hasPermission } from "../permissions";
+import { DogRepository } from "../repositories/DogRepository";
 
 export const GRAVE_OCCURRENCE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -17,16 +18,9 @@ export async function dogHasRecentGraveOccurrence(
   now: number,
 ): Promise<boolean> {
   const cutoff = now - GRAVE_OCCURRENCE_WINDOW_MS;
-  const occurrences = await ctx.db
-    .query("occurrences")
-    .withIndex("by_organization_and_dog", (q) =>
-      q.eq("organization_id", organizationId).eq("dog_id", dogId),
-    )
-    .collect();
-
-  return occurrences.some(
-    (occurrence) =>
-      occurrence.gravidade === "alta" && occurrence.data_ocorrencia >= cutoff,
+  return await DogRepository.fromContext(ctx, organizationId).hasGraveOccurrenceSince(
+    dogId,
+    cutoff,
   );
 }
 

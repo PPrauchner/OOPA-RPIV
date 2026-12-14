@@ -11,7 +11,8 @@ import {
 import { forbidden, notFound } from "./errors";
 import { Microchip } from "./domain/valueObjects";
 import { Dog } from "./domain/entities/Dog";
-import { dogDataValidator } from "./domain/validation/dogDataValidator";
+import type { DogWriter } from "./domain/repositories/DogWriter";
+import { DogValidator } from "./domain/validation/DogValidator";
 import {
   dogHasRecentGraveOccurrence,
   filterDogForViewer,
@@ -22,6 +23,7 @@ import { validateImageStorage } from "./lib/storage";
 import { privateFilePath, registerPrivateFile } from "./lib/privateFiles";
 import { hasPermission } from "./permissions";
 import { orgMutation, orgQuery } from "./lib/orgFunctions";
+import { DogRepository } from "./repositories/DogRepository";
 
 const dogSummaryValidator = v.object({
   _id: v.id("dogs"),
@@ -86,25 +88,14 @@ export const create = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "dogs.create");
 
-    const validator = dogDataValidator(ctx, organizationId, { isCreate: true });
-    await validator.validate(args);
+    const dog = Dog.create(args, { requireProfilePhoto: true });
 
     await validateImageStorage(ctx, args.foto_perfil_storage_id);
     await registerPrivateFile(ctx, organizationId, args.foto_perfil_storage_id, "dog_profile");
 
-    const dog = Dog.fromDocument({
-      ...args,
-      status_atual: "na_ong",
-    });
-    const data = dog.toDocument();
-
-    const now = Date.now();
-    const dogId = await ctx.db.insert("dogs", {
-      organization_id: organizationId,
-      ...data,
-      criado_em: now,
-      criado_por: actor._id,
-    });
+    const repository = DogRepository.fromContext(ctx, organizationId);
+    const writer: DogWriter = new DogValidator(repository, repository);
+    const dogId = await writer.save(organizationId, dog, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -142,35 +133,22 @@ export const update = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "dogs.edit");
 
-    const existing = await ctx.db.get("dogs", args.dogId);
-    if (!existing) {
+    const repository = DogRepository.fromContext(ctx, organizationId);
+    const current = await repository.findById(args.dogId);
+    if (!current) {
       throw notFound("Animal");
     }
 
-    const validator = dogDataValidator(ctx, organizationId, {
-      excludeDogId: args.dogId,
-      isCreate: false,
-    });
-    await validator.validate(args);
+    const updatedDog = current;
+    updatedDog.updateProfile(args);
 
     if (args.foto_perfil_storage_id) {
       await validateImageStorage(ctx, args.foto_perfil_storage_id);
       await registerPrivateFile(ctx, organizationId, args.foto_perfil_storage_id, "dog_profile");
     }
 
-    const updatedDog = Dog.fromDocument({
-      ...existing,
-      ...args,
-      foto_perfil_storage_id: args.foto_perfil_storage_id ?? existing.foto_perfil_storage_id,
-    });
-    const data = updatedDog.toDocument();
-
-    const now = Date.now();
-    await ctx.db.patch(args.dogId, {
-      ...data,
-      atualizado_em: now,
-      atualizado_por: actor._id,
-    });
+    const writer: DogWriter = new DogValidator(repository, repository);
+    await writer.update(updatedDog, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -195,23 +173,20 @@ export const changeStatus = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "dogs.change_status");
 
-    const dogDoc = await ctx.db.get("dogs", args.dogId);
-    if (!dogDoc) {
+    const repository = DogRepository.fromContext(ctx, organizationId);
+    const current = await repository.findById(args.dogId);
+    if (!current) {
       throw notFound("Animal");
     }
 
-    const dog = Dog.fromDocument(dogDoc);
+    const dog = current;
     const transition = dog.changeStatus(args.status);
     if (!transition.changed) {
       return null;
     }
 
-    const now = Date.now();
-    await ctx.db.patch(args.dogId, {
-      status_atual: transition.currentStatus,
-      atualizado_em: now,
-      atualizado_por: actor._id,
-    });
+    const writer: DogWriter = new DogValidator(repository, repository);
+    await writer.updateStatus(dog, actor._id);
 
     await recordAudit(ctx, {
       organizationId,
@@ -239,7 +214,9 @@ export const get = orgQuery({
       throw forbidden();
     }
 
-    const dog = await ctx.db.get("dogs", args.dogId);
+    const dog = await DogRepository.fromContext(ctx, organizationId).findDocumentById(
+      args.dogId,
+    );
     if (!dog) {
       return null;
     }
@@ -283,21 +260,10 @@ export const list = orgQuery({
     }
 
     const search = args.search?.trim().toLowerCase();
-    const baseQuery = args.status
-      ? ctx.db
-          .query("dogs")
-          .withIndex("by_organization_and_status", (q) =>
-            q.eq("organization_id", organizationId).eq("status_atual", args.status!),
-          )
-      : ctx.db
-          .query("dogs")
-          .withIndex("by_organization", (q) =>
-            q.eq("organization_id", organizationId),
-          );
-
-    const result = await baseQuery
-      .order("desc")
-      .paginate(normalizePaginationOpts(args.paginationOpts));
+    const result = await DogRepository.fromContext(ctx, organizationId).list(
+      normalizePaginationOpts(args.paginationOpts),
+      args.status,
+    );
 
     const page = (
       await Promise.all(
@@ -369,12 +335,9 @@ export const microchipExists = orgQuery({
       return { exists: false, nome: null };
     }
 
-    const dog = await ctx.db
-      .query("dogs")
-      .withIndex("by_organization_and_microchip", (q) =>
-        q.eq("organization_id", organizationId).eq("microchip", microchip),
-      )
-      .unique();
+    const dog = await DogRepository.fromContext(ctx, organizationId).findDocumentByMicrochip(
+      microchip,
+    );
 
     return { exists: dog !== null, nome: dog?.nome ?? null };
   },
@@ -397,13 +360,9 @@ export const findByMicrochip = orgQuery({
       return null;
     }
 
-    const dog = await ctx.db
-      .query("dogs")
-      .withIndex("by_organization_and_microchip", (q) =>
-        q.eq("organization_id", organizationId).eq("microchip", microchip),
-      )
-      .unique();
-
+    const dog = await DogRepository.fromContext(ctx, organizationId).findDocumentByMicrochip(
+      microchip,
+    );
     if (!dog) {
       return null;
     }

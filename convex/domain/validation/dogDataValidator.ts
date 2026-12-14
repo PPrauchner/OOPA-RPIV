@@ -1,106 +1,35 @@
-import type { Id } from "../../_generated/dataModel";
-import type { DatabaseReader } from "../../_generated/server";
-import { conflict, validationError } from "../../errors";
-import { Microchip } from "../valueObjects/Microchip";
+import { conflict } from "../../errors";
+import type { Dog } from "../entities/Dog";
+import type { DogLookup } from "../repositories/DogLookup";
 import { DataValidator } from "./DataValidator";
 
-export type DogValidationPayload = {
-  nome: string;
-  microchip?: string;
-  foto_perfil_storage_id?: Id<"_storage">;
-};
-
-export type DatabaseContext = {
-  db: DatabaseReader;
-};
+export type DogRulesInput = { dog: Dog };
 
 /**
- * 1º Elo: Verificação de campos obrigatórios do animal.
+ * Unicidade do microchip dentro da ONG (isolamento multi-tenant).
+ * Presença e formato já foram conferidos pela entidade `Dog`.
  */
-export class DogRequiredFieldsDataValidator extends DataValidator<DogValidationPayload> {
-  private readonly isCreate: boolean;
+export class DogUniqueMicrochipDataValidator extends DataValidator<DogRulesInput> {
+  private readonly dogs: DogLookup;
 
-  constructor(options?: { isCreate?: boolean }) {
+  constructor(dogs: DogLookup) {
     super();
-    this.isCreate = options?.isCreate ?? false;
+    this.dogs = dogs;
   }
 
-  protected handle(data: DogValidationPayload): void {
-    if (!data.nome || !data.nome.trim()) {
-      throw validationError("Nome obrigatório.");
-    }
-
-    if (this.isCreate && !data.foto_perfil_storage_id) {
-      throw validationError("Foto de perfil obrigatória.");
-    }
-  }
-}
-
-/**
- * 2º Elo: Verificação de formato do Microchip (se fornecido).
- */
-export class DogMicrochipFormatDataValidator extends DataValidator<DogValidationPayload> {
-  protected handle(data: DogValidationPayload): void {
-    if (data.microchip && data.microchip.trim().length > 0) {
-      Microchip.create(data.microchip);
-    }
-  }
-}
-
-/**
- * 3º Elo: Unicidade do Microchip dentro da ONG (isolamento multi-tenant).
- */
-export class DogUniqueMicrochipDataValidator extends DataValidator<DogValidationPayload> {
-  private readonly ctx: DatabaseContext;
-  private readonly organizationId: Id<"organizations">;
-  private readonly excludeDogId?: Id<"dogs">;
-
-  constructor(
-    ctx: DatabaseContext,
-    organizationId: Id<"organizations">,
-    excludeDogId?: Id<"dogs">,
-  ) {
-    super();
-    this.ctx = ctx;
-    this.organizationId = organizationId;
-    this.excludeDogId = excludeDogId;
-  }
-
-  protected async handle(data: DogValidationPayload): Promise<void> {
-    if (!data.microchip || !data.microchip.trim()) {
+  protected async handle({ dog }: DogRulesInput): Promise<void> {
+    if (!dog.microchip) {
       return;
     }
 
-    const normalized = Microchip.normalize(data.microchip);
-    const existing = await this.ctx.db
-      .query("dogs")
-      .withIndex("by_organization_and_microchip", (q) =>
-        q.eq("organization_id", this.organizationId).eq("microchip", normalized),
-      )
-      .unique();
-
-    if (existing && existing._id !== this.excludeDogId) {
+    const existingId = await this.dogs.findIdByMicrochip(dog.microchip);
+    if (existingId && existingId !== dog.id) {
       throw conflict("Já existe um animal com este microchip.");
     }
   }
 }
 
-/**
- * Fábrica da cadeia de validação de criação e edição de animal.
- */
-export function dogDataValidator(
-  ctx: DatabaseContext,
-  organizationId: Id<"organizations">,
-  options?: { excludeDogId?: Id<"dogs">; isCreate?: boolean },
-): DataValidator<DogValidationPayload> {
-  const required = new DogRequiredFieldsDataValidator({ isCreate: options?.isCreate });
-  const format = new DogMicrochipFormatDataValidator();
-  const uniqueMicrochip = new DogUniqueMicrochipDataValidator(
-    ctx,
-    organizationId,
-    options?.excludeDogId,
-  );
-
-  required.setNext(format).setNext(uniqueMicrochip);
-  return required;
+/** Fábrica da cadeia de regras de contexto do animal. */
+export function dogDataValidator(dogs: DogLookup): DataValidator<DogRulesInput> {
+  return new DogUniqueMicrochipDataValidator(dogs);
 }
