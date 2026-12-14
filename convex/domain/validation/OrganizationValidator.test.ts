@@ -12,6 +12,7 @@ const OTHER_ID = "organizations_2" as Id<"organizations">;
 const BAIRRO_ID = "bairros_1" as Id<"bairros">;
 
 const bairros = (active: boolean): BairroLookup => ({
+  findById: () => Promise.resolve(null),
   isActive: () => Promise.resolve(active),
 });
 

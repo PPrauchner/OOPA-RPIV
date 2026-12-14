@@ -57,6 +57,7 @@ sem estado que envolve mais de um agregado. Não é nome de elo da cadeia.
    - [ ] `fromDocument` usa `<ObjetoDeValor>.fromPersisted(...)`, nunca `create`
    - [ ] Regra de estado mora na raiz (ex.: `suspend()` recusa o que já está suspenso)
    - [ ] Operação da raiz marca o que mudou em `changes()`
+   - [ ] Troca de estado que não mexe em campo único (situação, ativo/inativo) **não** passa pelo validator: `entidade.suspend()` → `repository.updateStatus(raiz)`, que grava só esse campo
    - [ ] Campo que hoje é gravado como digitado continua gravado como digitado (normalizar é mudança de regra)
 2. **Interfaces** em `convex/domain/repositories/`
    - [ ] `<Agregado>Writer`: `save(raiz)` e, se houver alteração, `update(raiz)`
@@ -70,7 +71,8 @@ sem estado que envolve mais de um agregado. Não é nome de elo da cadeia.
    - [ ] Teste com consulta e `next` falsos: regra falhando **não** chama o próximo; tudo passando chama **uma vez**
 5. **Repository** em `convex/repositories/<Agregado>Repository.ts`
    - [ ] Recebe o `db` no construtor; nunca obtém um por conta própria
-   - [ ] Só importa **tipos** de `_generated/server` (`DatabaseReader`, `DatabaseWriter`)
+   - [ ] **Não importa `_generated/server`**, nem só o tipo: o `db` é tipado com `DbReader`/`DbWriter` de `convex/repositories/database.ts` (que vêm de `convex/server`)
+   - [ ] Gravação usa `requireWriter(this.db, "<Entidade>Repository")`, sem copiar a guarda para cada repository
    - [ ] `findById` devolve a raiz com as entidades internas
    - [ ] `save`/`update` gravam as tabelas do agregado; `update` só o que `changes()` aponta
    - [ ] Gravações acrescentam os campos de controle (`organization_id`, `criado_em`, `atualizado_por`...)

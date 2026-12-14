@@ -36,6 +36,11 @@ export class Cep {
     return new Cep(Cep.normalize(raw));
   }
 
+  /** Reidrata um valor gravado sem aplicar novamente as regras de criação. */
+  public static fromPersisted(this: void, value: string): Cep {
+    return new Cep(value);
+  }
+
   public get value(): string {
     return this.normalizedValue;
   }

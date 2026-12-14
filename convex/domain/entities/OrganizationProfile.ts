@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import { validationError } from "../../errors";
+import { optionalText } from "../shared/optionalText";
 import { BrandColor } from "../valueObjects/BrandColor";
 import { Cep } from "../valueObjects/Cep";
 import { Cnpj } from "../valueObjects/Cnpj";
@@ -47,10 +48,6 @@ type ProfileTexts = Pick<
   | "telefone"
   | "email"
 >;
-
-function optionalText(value: string | undefined): string | undefined {
-  return value?.trim() || undefined;
-}
 
 /**
  * «entity» Ficha cadastral e marca da ONG (tabela `organization_settings`): o

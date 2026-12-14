@@ -107,7 +107,7 @@ export const brand = orgQuery({
     const profile = (await new OrganizationRepository(ctx.db).findById(organizationId))?.profile;
 
     return {
-      nome_exibido: profile?.displayName(organization.nome) ?? organization.nome,
+      nome_exibido: profile ? profile.displayName(organization.nome) : organization.nome,
       logo_url: profile?.logoStorageId ? await ctx.storage.getUrl(profile.logoStorageId) : null,
       cor_marca: profile?.corMarca?.value ?? null,
       cor_superficie: profile?.corSuperficie?.value ?? null,
