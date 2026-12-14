@@ -7,11 +7,12 @@ import {
   dogSizeValidator,
   dogSpeciesValidator,
   dogStatusValidator,
-  normalizeMicrochip,
-} from "./domainValidators";
-import { conflict, forbidden, notFound, validationError } from "./errors";
+  } from "./domainValidators";
+import { forbidden, notFound } from "./errors";
+import { Microchip } from "./domain/valueObjects";
+import { Dog } from "./domain/entities/Dog";
+import { dogDataValidator } from "./domain/validation/dogDataValidator";
 import {
-  assertValidMicrochip,
   dogHasRecentGraveOccurrence,
   filterDogForViewer,
 } from "./lib/dogs";
@@ -85,51 +86,22 @@ export const create = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "dogs.create");
 
-    const microchip = args.microchip ? assertValidMicrochip(args.microchip) : undefined;
-    const nome = args.nome.trim();
-    if (!nome) {
-      throw validationError("Nome obrigatório.");
-    }
-
-    if (!args.foto_perfil_storage_id) {
-      throw validationError("Foto de perfil obrigatória.");
-    }
+    const validator = dogDataValidator(ctx, organizationId, { isCreate: true });
+    await validator.validate(args);
 
     await validateImageStorage(ctx, args.foto_perfil_storage_id);
     await registerPrivateFile(ctx, organizationId, args.foto_perfil_storage_id, "dog_profile");
 
-    if (microchip) {
-      const existing = await ctx.db
-        .query("dogs")
-        .withIndex("by_organization_and_microchip", (q) =>
-          q.eq("organization_id", organizationId).eq("microchip", microchip),
-        )
-        .unique();
-      if (existing) {
-        throw conflict("Já existe um animal com este microchip.");
-      }
-    }
+    const dog = Dog.fromDocument({
+      ...args,
+      status_atual: "na_ong",
+    });
+    const data = dog.toDocument();
 
     const now = Date.now();
     const dogId = await ctx.db.insert("dogs", {
       organization_id: organizationId,
-      microchip,
-      nome,
-      especie: args.especie,
-      sexo: args.sexo,
-      data_nascimento_aproximada: args.data_nascimento_aproximada,
-      porte: args.porte,
-      raca_aparente: args.raca_aparente?.trim() || undefined,
-      cor_pelagem: args.cor_pelagem?.trim() || undefined,
-      caracteristicas_visuais: args.caracteristicas_visuais?.trim() || undefined,
-      caracteristicas_comportamentais:
-        args.caracteristicas_comportamentais?.trim() || undefined,
-      condicoes_saude: args.condicoes_saude?.trim() || undefined,
-      castrado: args.castrado,
-      vacinas_em_dia: args.vacinas_em_dia,
-      foto_perfil_storage_id: args.foto_perfil_storage_id,
-      status_atual: "na_ong",
-      observacoes: args.observacoes?.trim() || undefined,
+      ...data,
       criado_em: now,
       criado_por: actor._id,
     });
@@ -140,7 +112,7 @@ export const create = orgMutation({
       action: "dogs.create",
       entityType: "dog",
       entityId: dogId,
-      summary: `${args.especie === "gato" ? "Gato" : "Cão"} cadastrado: ${nome} (${microchip})`,
+      summary: `${args.especie === "gato" ? "Gato" : "Cão"} cadastrado: ${dog.nome} (${dog.microchip?.value ?? "sem microchip"})`,
     });
 
     return dogId;
@@ -170,38 +142,32 @@ export const update = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "dogs.edit");
 
-    const dog = await ctx.db.get("dogs", args.dogId);
-    if (!dog) {
+    const existing = await ctx.db.get("dogs", args.dogId);
+    if (!existing) {
       throw notFound("Animal");
     }
 
-    const nome = args.nome.trim();
-    if (!nome) {
-      throw validationError("Nome obrigatório.");
-    }
+    const validator = dogDataValidator(ctx, organizationId, {
+      excludeDogId: args.dogId,
+      isCreate: false,
+    });
+    await validator.validate(args);
 
     if (args.foto_perfil_storage_id) {
       await validateImageStorage(ctx, args.foto_perfil_storage_id);
       await registerPrivateFile(ctx, organizationId, args.foto_perfil_storage_id, "dog_profile");
     }
 
+    const updatedDog = Dog.fromDocument({
+      ...existing,
+      ...args,
+      foto_perfil_storage_id: args.foto_perfil_storage_id ?? existing.foto_perfil_storage_id,
+    });
+    const data = updatedDog.toDocument();
+
     const now = Date.now();
     await ctx.db.patch(args.dogId, {
-      nome,
-      especie: args.especie,
-      sexo: args.sexo,
-      data_nascimento_aproximada: args.data_nascimento_aproximada,
-      porte: args.porte,
-      raca_aparente: args.raca_aparente?.trim() || undefined,
-      cor_pelagem: args.cor_pelagem?.trim() || undefined,
-      caracteristicas_visuais: args.caracteristicas_visuais?.trim() || undefined,
-      caracteristicas_comportamentais:
-        args.caracteristicas_comportamentais?.trim() || undefined,
-      condicoes_saude: args.condicoes_saude?.trim() || undefined,
-      castrado: args.castrado,
-      vacinas_em_dia: args.vacinas_em_dia,
-      foto_perfil_storage_id: args.foto_perfil_storage_id ?? dog.foto_perfil_storage_id,
-      observacoes: args.observacoes?.trim() || undefined,
+      ...data,
       atualizado_em: now,
       atualizado_por: actor._id,
     });
@@ -212,7 +178,7 @@ export const update = orgMutation({
       action: "dogs.update",
       entityType: "dog",
       entityId: args.dogId,
-      summary: `Animal atualizado: ${nome}`,
+      summary: `Animal atualizado: ${updatedDog.nome}`,
     });
 
     return null;
@@ -229,18 +195,20 @@ export const changeStatus = orgMutation({
     const { user: actor, organizationId } = ctx;
     requirePermission(actor, "dogs.change_status");
 
-    const dog = await ctx.db.get("dogs", args.dogId);
-    if (!dog) {
+    const dogDoc = await ctx.db.get("dogs", args.dogId);
+    if (!dogDoc) {
       throw notFound("Animal");
     }
 
-    if (dog.status_atual === args.status) {
+    const dog = Dog.fromDocument(dogDoc);
+    const transition = dog.changeStatus(args.status);
+    if (!transition.changed) {
       return null;
     }
 
     const now = Date.now();
     await ctx.db.patch(args.dogId, {
-      status_atual: args.status,
+      status_atual: transition.currentStatus,
       atualizado_em: now,
       atualizado_por: actor._id,
     });
@@ -252,7 +220,7 @@ export const changeStatus = orgMutation({
       entityType: "dog",
       entityId: args.dogId,
       summary: `Status alterado para ${args.status}: ${dog.nome}`,
-      metadata: { from: dog.status_atual, to: args.status },
+      metadata: { from: transition.previousStatus, to: transition.currentStatus },
     });
 
     return null;
@@ -396,7 +364,7 @@ export const microchipExists = orgQuery({
       throw forbidden();
     }
 
-    const microchip = normalizeMicrochip(args.microchip);
+    const microchip = Microchip.normalize(args.microchip);
     if (microchip.length !== 15) {
       return { exists: false, nome: null };
     }
@@ -424,7 +392,7 @@ export const findByMicrochip = orgQuery({
       throw forbidden();
     }
 
-    const microchip = normalizeMicrochip(args.microchip);
+    const microchip = Microchip.normalize(args.microchip);
     if (!microchip) {
       return null;
     }

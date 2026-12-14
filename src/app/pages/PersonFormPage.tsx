@@ -18,15 +18,8 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { getErrorMessage } from "@/lib/auth-errors";
 import { fetchAddressByCep, normalizeBairroName } from "@/lib/cep";
 import { maskCep, maskCpf, maskPhone, maskRg } from "@/lib/masks";
-import {
-  normalizeRg,
-  validateCep,
-  validateCpf,
-  validateEmail,
-  validatePhone,
-  validateRequired,
-  validateRg,
-} from "@/lib/validations";
+import { Cep, Cpf, Email, Phone, Rg } from "../../../convex/domain/valueObjects";
+import { validateRequired } from "@/lib/validations";
 
 /** Aplica um validador apenas quando o campo está preenchido (campos opcionais). */
 function optional(validate: (value: string) => string | null) {
@@ -142,9 +135,9 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
   const { blocker, allowNavigation } = useDirtyFormGuard(isDirty);
 
   // Checagem ao vivo de CPF/RG já cadastrados enquanto o usuário digita.
-  const cpfDigits = cpf.replace(/\D/g, "");
-  const rgNormalized = normalizeRg(rg);
-  const cpfReady = cpfDigits.length === 11 && !validateCpf(cpf);
+  const cpfDigits = Cpf.normalize(cpf);
+  const rgNormalized = Rg.normalize(rg);
+  const cpfReady = cpfDigits.length === 11 && !Cpf.validate(cpf);
   const rgReady = rgNormalized.length >= 5 && rgNormalized.length <= 9;
   const duplicateCheck = useQuery(
     api.people.checkDuplicate,
@@ -224,10 +217,10 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
 
     const checks = [
       validateRequired(nome),
-      cpf ? validateCpf(cpf) : null,
-      telefone ? validatePhone(telefone) : null,
-      email ? validateEmail(email) : null,
-      cep ? validateCep(cep) : null,
+      cpf ? Cpf.validate(cpf) : null,
+      telefone ? Phone.validate(telefone) : null,
+      email ? Email.validate(email) : null,
+      cep ? Cep.validate(cep) : null,
     ];
     const firstError = checks.find((message) => message);
     if (firstError) {
@@ -317,7 +310,7 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
                 label="CPF"
                 mask={maskCpf}
                 onChange={setCpf}
-                validate={optional(validateCpf)}
+                validate={optional(Cpf.validate)}
                 value={cpf}
               />
               {cpfTaken ? (
@@ -334,7 +327,7 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
                 label="RG"
                 mask={maskRg}
                 onChange={setRg}
-                validate={optional(validateRg)}
+                validate={optional(Rg.validate)}
                 value={rg}
               />
               {rgTaken ? (
@@ -379,7 +372,7 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
               label="Telefone"
               mask={maskPhone}
               onChange={setTelefone}
-              validate={optional(validatePhone)}
+              validate={optional(Phone.validate)}
               value={telefone}
             />
             <Field
@@ -387,7 +380,7 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
               label="Email"
               onChange={setEmail}
               type="email"
-              validate={optional(validateEmail)}
+              validate={optional(Email.validate)}
               value={email}
             />
           </div>
@@ -405,7 +398,7 @@ function PersonFormContent({ personId, isEdit, initial }: PersonFormContentProps
                 setCep(value);
                 setCepError(null);
               }}
-              validate={optional(validateCep)}
+              validate={optional(Cep.validate)}
               value={cep}
             />
             {cepError ? <p className="text-sm text-destructive">{cepError}</p> : null}
