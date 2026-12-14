@@ -8,13 +8,14 @@ import type { Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordAudit } from "./audit";
 import { Organization } from "./domain/entities/Organization";
-import type { OrganizationService } from "./domain/services/OrganizationService";
+import type { OrganizationWriter } from "./domain/repositories/OrganizationWriter";
 import { OrganizationValidator } from "./domain/validation/OrganizationValidator";
 import { Email } from "./domain/valueObjects/Email";
 import { organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
 import { hasTeamAccess, requirePlatformAdmin } from "./lib/auth";
 import { insertMembership, isMembershipEffective } from "./lib/memberships";
+import { BairroRepository } from "./repositories/BairroRepository";
 import { OrganizationRepository } from "./repositories/OrganizationRepository";
 import { generateRawToken, hashToken, INVITE_TTL_MS } from "./lib/tokens";
 import { moduleMapToPermissions, SEED_PERMISSION_TEMPLATES } from "./permissions";
@@ -112,20 +113,14 @@ export const listOrganizations = query({
   handler: async (ctx) => {
     await requirePlatformAdmin(ctx);
 
-    const records = await new OrganizationRepository(ctx.db).list();
+    const summaries = await new OrganizationRepository(ctx.db).listSummaries();
 
     return await Promise.all(
-      records.map(async ({ id, document, organization }) => {
+      summaries.map(async (summary) => ({
+        ...summary,
         // O coordenador vem de vínculos e convites (domínio de usuários, fora da fatia 0).
-        const coordenador = await getOrganizationCoordinator(ctx, id);
-        return {
-          ...organization.toDocument(),
-          _id: id,
-          _creationTime: document._creationTime,
-          criado_em: document.criado_em,
-          coordenador,
-        };
-      }),
+        coordenador: await getOrganizationCoordinator(ctx, summary._id),
+      })),
     );
   },
 });
@@ -156,8 +151,12 @@ export const createOrganization = mutation({
     // o repository grava. Qualquer erro sobe como DomainError até a tela.
     const organization = Organization.create(args);
     const repository = new OrganizationRepository(ctx.db);
-    const service: OrganizationService = new OrganizationValidator(repository, repository);
-    const organizationId = await service.save(organization, actor._id);
+    const writer: OrganizationWriter = new OrganizationValidator(
+      repository,
+      new BairroRepository(ctx.db),
+      repository,
+    );
+    const organizationId = await writer.save(organization, actor._id);
 
     // Provisionamento automático de catálogos padrão (RF37 / Issue #27)
     await provisionNewOrganization(ctx, organizationId);
@@ -184,15 +183,15 @@ export const suspendOrganization = mutation({
     const actor = await requirePlatformAdmin(ctx);
 
     const repository = new OrganizationRepository(ctx.db);
-    const record = await repository.findById(args.organizationId);
-    if (!record) {
+    const organization = await repository.findById(args.organizationId);
+    if (!organization) {
       throw notFound("Organização");
     }
     // A regra "não suspender o que já está suspenso" é da entidade. Troca de
     // situação não muda slug nem CNPJ: vai direto ao repository, sem as regras
     // de unicidade do validator.
-    record.organization.suspend();
-    await repository.updateStatus(record.id, record.organization, actor._id);
+    organization.suspend();
+    await repository.updateStatus(organization, actor._id);
     return null;
   },
 });
@@ -495,12 +494,12 @@ export const reactivateOrganization = mutation({
     const actor = await requirePlatformAdmin(ctx);
 
     const repository = new OrganizationRepository(ctx.db);
-    const record = await repository.findById(args.organizationId);
-    if (!record) {
+    const organization = await repository.findById(args.organizationId);
+    if (!organization) {
       throw notFound("Organização");
     }
-    record.organization.reactivate();
-    await repository.updateStatus(record.id, record.organization, actor._id);
+    organization.reactivate();
+    await repository.updateStatus(organization, actor._id);
     return null;
   },
 });

@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import { Bairro } from "../domain/entities/Bairro";
-import type { BairroLookup } from "../domain/services/BairroLookup";
+import type { BairroLookup } from "../domain/repositories/BairroLookup";
 import type { BairroNameLookup, BairroService } from "../domain/services/BairroService";
 import { type DbReader, type DbWriter, requireWriter } from "./database";
 
