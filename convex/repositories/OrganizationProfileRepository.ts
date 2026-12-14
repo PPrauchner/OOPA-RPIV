@@ -1,7 +1,7 @@
 import type { Id } from "../_generated/dataModel";
-import type { DatabaseReader, DatabaseWriter } from "../_generated/server";
 import { OrganizationProfile } from "../domain/entities/OrganizationProfile";
 import type { OrganizationProfileService } from "../domain/services/OrganizationProfileService";
+import { type DbReader, type DbWriter, requireWriter } from "./database";
 
 export type OrganizationProfileRecord = {
   id: Id<"organization_settings">;
@@ -14,9 +14,9 @@ export type OrganizationProfileRecord = {
  * `db` escopado da ONG ativa (regra 1 do PRD #147).
  */
 export class OrganizationProfileRepository implements OrganizationProfileService {
-  private readonly db: DatabaseReader | DatabaseWriter;
+  private readonly db: DbReader | DbWriter;
 
-  constructor(db: DatabaseReader | DatabaseWriter) {
+  constructor(db: DbReader | DbWriter) {
     this.db = db;
   }
 
@@ -43,7 +43,7 @@ export class OrganizationProfileRepository implements OrganizationProfileService
     profile: OrganizationProfile,
     actorId: Id<"users">,
   ): Promise<Id<"organization_settings">> {
-    const writer = this.writer();
+    const writer = requireWriter(this.db, "OrganizationProfileRepository");
     const payload = {
       organization_id: organizationId,
       ...profile.toDocument(),
@@ -56,12 +56,5 @@ export class OrganizationProfileRepository implements OrganizationProfileService
       return existing.id;
     }
     return await writer.insert("organization_settings", payload);
-  }
-
-  private writer(): DatabaseWriter {
-    if (!("insert" in this.db)) {
-      throw new Error("OrganizationProfileRepository aberto só para leitura: quem chamou é uma query.");
-    }
-    return this.db;
   }
 }

@@ -32,6 +32,7 @@ Leitura não passa pelo validator: `controller → repository.findX()`.
    - [ ] `create` confere presença e formato **na mesma ordem de antes** (o primeiro erro não pode mudar)
    - [ ] `fromDocument` usa `<ObjetoDeValor>.fromPersisted(...)`, nunca `create`
    - [ ] Regra de estado mora na entidade (ex.: `suspend()` recusa o que já está suspenso)
+   - [ ] Troca de estado que não mexe em campo único (situação, ativo/inativo) **não** passa pelo validator: `entidade.suspend()` → `repository.updateStatus(...)`, que grava só esse campo
    - [ ] Campo que hoje é gravado como digitado continua gravado como digitado (normalizar é mudança de regra)
 2. **Service** em `convex/domain/services/<Entidade>Service.ts`
    - [ ] As operações de escrita do domínio (`save`, `update`...)
@@ -45,7 +46,8 @@ Leitura não passa pelo validator: `controller → repository.findX()`.
    - [ ] Teste com consulta e `next` falsos: regra falhando **não** chama o próximo; tudo passando chama **uma vez**
 5. **Repository** em `convex/repositories/<Entidade>Repository.ts`
    - [ ] Recebe o `db` no construtor; nunca obtém um por conta própria
-   - [ ] Só importa **tipos** de `_generated/server` (`DatabaseReader`, `DatabaseWriter`)
+   - [ ] **Não importa `_generated/server`**, nem só o tipo: o `db` é tipado com `DbReader`/`DbWriter` de `convex/repositories/database.ts` (que vêm de `convex/server`)
+   - [ ] Gravação usa `requireWriter(this.db, "<Entidade>Repository")`, sem copiar a guarda para cada repository
    - [ ] Leituras devolvem a entidade (e o documento, se o controller precisar de campos de controle)
    - [ ] Gravações acrescentam os campos de controle (`organization_id`, `criado_em`, `atualizado_por`...)
 6. **Controller** (o módulo público, **sem renomear o arquivo**)
