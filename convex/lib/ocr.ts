@@ -1,8 +1,4 @@
-import {
-  isValidMicrochip,
-  MICROCHIP_LENGTH,
-  normalizeMicrochip,
-} from "../domainValidators";
+import { Microchip } from "../domain/valueObjects/Microchip";
 import { ERROR_CODES } from "../errors";
 
 export const MAX_OCR_IMAGE_BYTES = 1024 * 1024;
@@ -32,7 +28,7 @@ export function validateOcrImageInput(bytes: Uint8Array, contentType: string): v
 }
 
 export function needsManualReview(candidate: string | null, confidence: number): boolean {
-  if (!candidate || !isValidMicrochip(candidate)) {
+  if (!candidate || !Microchip.isValid(candidate)) {
     return true;
   }
 
@@ -45,8 +41,8 @@ export function parseMicrochipFromOcrText(text: string): OcrParseResult {
     return { candidate: null, confidence: 0, needsManualReview: true };
   }
 
-  const digitOnly = normalizeMicrochip(normalized);
-  if (digitOnly.length === MICROCHIP_LENGTH && /^\d{15}$/.test(digitOnly)) {
+  const digitOnly = Microchip.normalize(normalized);
+  if (digitOnly.length === Microchip.LENGTH && /^\d{15}$/.test(digitOnly)) {
     const hasNoise = normalized.replace(/[\d\s]/g, "").length > 0;
     const confidence = hasNoise ? 0.96 : 0.995;
     return {
@@ -58,8 +54,8 @@ export function parseMicrochipFromOcrText(text: string): OcrParseResult {
 
   const matches = [...normalized.matchAll(/(?<!\d)(\d[\d\s]{13,28}\d)(?!\d)/g)];
   const candidates = matches
-    .map((match) => normalizeMicrochip(match[1] ?? ""))
-    .filter((value) => value.length === MICROCHIP_LENGTH);
+    .map((match) => Microchip.normalize(match[1] ?? ""))
+    .filter((value) => value.length === Microchip.LENGTH);
 
   if (candidates.length === 1) {
     const candidate = candidates[0];
@@ -80,7 +76,7 @@ export function parseMicrochipFromOcrText(text: string): OcrParseResult {
     };
   }
 
-  if (digitOnly.length > 0 && digitOnly.length < MICROCHIP_LENGTH) {
+  if (digitOnly.length > 0 && digitOnly.length < Microchip.LENGTH) {
     return {
       candidate: digitOnly,
       confidence: 0.4,

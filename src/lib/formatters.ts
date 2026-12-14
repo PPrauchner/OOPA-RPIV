@@ -3,38 +3,67 @@ import {
   DOG_STATUS_LABELS,
   SEVERITY_LABELS,
 } from "@/lib/domain-colors";
+import {
+  Cep,
+  Cnpj,
+  Cpf,
+  Microchip,
+  Phone,
+  Rg,
+} from "../../convex/domain/valueObjects";
 
 export function formatMicrochip(value: string): string {
-  const digits = value.replace(/\D/g, "");
-  return digits.replace(/(\d{3})(?=\d)/g, "$1 ").trim();
+  if (!value) return "";
+  try {
+    return Microchip.create(value).formatted();
+  } catch {
+    return value;
+  }
 }
 
 export function formatCpf(value: string): string {
-  const digits = value.replace(/\D/g, "").slice(0, 11);
-  if (digits.length <= 3) return digits;
-  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
-  if (digits.length <= 9) {
-    return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+  if (!value) return "";
+  try {
+    return Cpf.create(value).formatted();
+  } catch {
+    return value;
   }
-  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
 }
 
 export function formatPhone(value: string): string {
-  const digits = value.replace(/\D/g, "").slice(0, 11);
-  if (digits.length <= 2) return digits;
-  if (digits.length <= 6) {
-    return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (!value) return "";
+  try {
+    return Phone.create(value).formatted();
+  } catch {
+    return value;
   }
-  if (digits.length <= 10) {
-    return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
-  }
-  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
 }
 
 export function formatCep(value: string): string {
-  const digits = value.replace(/\D/g, "").slice(0, 8);
-  if (digits.length <= 5) return digits;
-  return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+  if (!value) return "";
+  try {
+    return Cep.create(value).formatted();
+  } catch {
+    return value;
+  }
+}
+
+export function formatCnpj(value: string): string {
+  if (!value) return "";
+  try {
+    return Cnpj.create(value).formatted();
+  } catch {
+    return value;
+  }
+}
+
+export function formatRg(value: string): string {
+  if (!value) return "";
+  try {
+    return Rg.create(value).formatted();
+  } catch {
+    return value;
+  }
 }
 
 export function formatCurrency(value: number): string {

@@ -65,6 +65,11 @@ export class Cpf {
     return new Cpf(Cpf.normalize(raw));
   }
 
+  /** Reidrata um valor gravado sem aplicar novamente as regras de criação. */
+  public static fromPersisted(this: void, value: string): Cpf {
+    return new Cpf(value);
+  }
+
   /**
    * Valor normalizado (apenas 11 dígitos numéricos), formato persistido no banco.
    */

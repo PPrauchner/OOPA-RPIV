@@ -10,7 +10,8 @@ import { recordAudit } from "./audit";
 import { Organization } from "./domain/entities/Organization";
 import type { OrganizationWriter } from "./domain/repositories/OrganizationWriter";
 import { OrganizationValidator } from "./domain/validation/OrganizationValidator";
-import { isValidEmail, organizationStatusValidator } from "./domainValidators";
+import { Email } from "./domain/valueObjects/Email";
+import { organizationStatusValidator } from "./domainValidators";
 import { conflict, notFound, validationError } from "./errors";
 import { hasTeamAccess, requirePlatformAdmin } from "./lib/auth";
 import { insertMembership, isMembershipEffective } from "./lib/memberships";
@@ -186,14 +187,11 @@ export const suspendOrganization = mutation({
     if (!organization) {
       throw notFound("Organização");
     }
-    // A regra "não suspender o que já está suspenso" é da entidade.
+    // A regra "não suspender o que já está suspenso" é da entidade. Troca de
+    // situação não muda slug nem CNPJ: vai direto ao repository, sem as regras
+    // de unicidade do validator.
     organization.suspend();
-    const writer: OrganizationWriter = new OrganizationValidator(
-      repository,
-      new BairroRepository(ctx.db),
-      repository,
-    );
-    await writer.update(organization, actor._id);
+    await repository.updateStatus(organization, actor._id);
     return null;
   },
 });
@@ -407,10 +405,7 @@ export const inviteFirstCoordinator = action({
       throw validationError("Nome do coordenador deve ter pelo menos 2 caracteres.");
     }
 
-    const email = args.email.trim().toLowerCase();
-    if (!isValidEmail(email)) {
-      throw validationError("Email inválido.");
-    }
+    const email = Email.create(args.email).value;
 
     const rawToken = generateRawToken();
 
@@ -504,12 +499,7 @@ export const reactivateOrganization = mutation({
       throw notFound("Organização");
     }
     organization.reactivate();
-    const writer: OrganizationWriter = new OrganizationValidator(
-      repository,
-      new BairroRepository(ctx.db),
-      repository,
-    );
-    await writer.update(organization, actor._id);
+    await repository.updateStatus(organization, actor._id);
     return null;
   },
 });
